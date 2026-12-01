@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="gl_chatbot_res_config_settings_view" model="ir.ui.view">
+        <field name="name">gl_chatbot_res_config_settings_view.inherit</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="base.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="inside">
+                <app string="Chatbot" name="Chatbot" logo="/gl_chatbot/static/description/icon.png"
+                     groups="base.group_system">
+                    <block title="WhatsApp">
+                        <setting help="Configura /whatsapp/webhook como URL de devolución de llamada en Meta.">
+                            <field name="whatsapp_verify_token" password="True"/>
+                        </setting>
+                        <setting help="Meta firma los eventos recibidos con el secreto de la aplicación.">
+                            <field name="whatsapp_app_secret" password="True"/>
+                        </setting>
+                        <setting>
+                            <field name="whatsapp_token_api" password="True"/>
+                        </setting>
+                        <setting help="Identificador del número de empresa en Meta.">
+                            <field name="whatsapp_phone_number_id"/>
+                        </setting>
+                        <setting help="Versión de Graph API configurada en tu aplicación de Meta.">
+                            <field name="whatsapp_graph_version" placeholder="v27.0"/>
+                        </setting>
+                        <setting>
+                            <field name="whatsapp_redirect_uri"/>
+                        </setting>
+                    </block>
+                    <block title="OpenAI">
+                        <setting>
+                            <field name="openai_api_key" password="True"/>
+                        </setting>
+                    </block>
+                </app>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -1,0 +1,4 @@
+id,name,model_id,group_id/id,operation,domain
+access_whatsapp_chatroom_user,access.whatsapp.chatroom.user,whatsapp.chatroom,base.group_user,crud,
+access_whatsapp_chatmessage_user,access.whatsapp.chatmessage.user,whatsapp.chatmessage,base.group_user,crud,
+access_mensajes_automaticos,mensajes.automaticos,mensajes.automaticos,base.group_user,crud,

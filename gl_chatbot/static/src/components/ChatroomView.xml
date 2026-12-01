@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="gl_chatbot.ChatroomView">
+        <div class="o_chatroom_view">
+            <aside class="chatroom-list">
+                <div class="d-flex align-items-center justify-content-between p-2">
+                    <h4 class="m-0">Chats activos</h4>
+                    <button type="button" class="btn btn-outline-secondary" t-on-click="this.refresh"
+                            t-att-disabled="this.state.refreshing or this.state.sending" title="Actualizar chats">
+                        <i class="fa fa-refresh" aria-hidden="true"/>
+                    </button>
+                </div>
+                <ul class="list-group">
+                    <li t-foreach="this.state.rooms" t-as="room" t-key="room.id" class="list-group-item p-0">
+                        <button type="button" class="btn w-100 text-start rounded-0"
+                                t-att-class="{ 'btn-secondary': this.state.selected?.id === room.id }"
+                                t-att-disabled="this.state.refreshing or this.state.sending"
+                                t-on-click="() => this.selectRoom(room)">
+                            <strong class="d-block text-truncate" t-esc="room.name"/>
+                            <small class="d-block" t-esc="this.formatDate(room.last_message_time)"/>
+                            <span class="d-block text-truncate" t-esc="room.last_message || ''"/>
+                        </button>
+                    </li>
+                    <li t-if="!this.state.rooms.length" class="list-group-item text-muted">No hay chats disponibles.</li>
+                </ul>
+            </aside>
+
+            <main t-if="this.state.selected" class="chatroom-messages">
+                <div class="d-flex align-items-center justify-content-between gap-2 p-2">
+                    <h4 class="m-0 text-truncate" t-esc="this.state.selected.name"/>
+                    <button type="button" class="btn btn-outline-secondary" t-on-click="this.openChatroom"
+                            t-att-disabled="this.state.refreshing or this.state.sending">Abrir ficha</button>
+                </div>
+                <div class="chatroom-history">
+                    <p t-if="this.state.loading" class="text-center m-3">Cargando mensajes…</p>
+                    <ul t-else="" class="chatroom-message-list">
+                        <li t-foreach="this.state.messages" t-as="msg" t-key="msg.id"
+                            t-attf-class="chatroom-message-item chatroom-msg-{{ msg.sender || 'client' }}">
+                            <div t-esc="msg.message || ''"/>
+                            <span t-if="msg.media_filename and msg.media_filename !== msg.message"
+                                  class="d-block" t-esc="msg.media_filename"/>
+                            <small class="d-block text-end opacity-75" t-esc="this.formatDate(msg.timestamp)"/>
+                        </li>
+                    </ul>
+                </div>
+                <form class="chatroom-message-form p-2" t-on-submit.prevent="this.sendDraft">
+                    <fieldset t-att-disabled="this.state.sending or this.state.refreshing">
+                        <div t-if="this.state.showEmojis" class="chatroom-emoji-picker mb-2">
+                            <button t-foreach="this.emojis" t-as="emoji" t-key="emoji" type="button" class="btn btn-light"
+                                    t-on-click="() => this.insertEmoji(emoji)" t-esc="emoji"/>
+                        </div>
+                        <div t-if="this.state.file" class="d-flex align-items-center gap-2 mb-2">
+                            <img t-if="this.state.filePreview" t-att-src="this.state.filePreview" width="48" height="48"
+                                 class="object-fit-contain" alt="Vista previa del adjunto"/>
+                            <i t-else="" class="fa fa-paperclip" aria-hidden="true"/>
+                            <span class="text-truncate" t-esc="this.state.file.name"/>
+                            <button type="button" class="btn btn-sm btn-outline-danger" t-on-click="this.removeAttachment">
+                                Quitar archivo
+                            </button>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <input type="text" class="form-control" t-ref="this.input" t-model="this.draft"
+                                   placeholder="Escribe tu mensaje…" aria-label="Mensaje"
+                                   t-att-maxlength="this.state.file ? 1024 : 4096"/>
+                            <button type="button" class="btn btn-outline-secondary" title="Emojis"
+                                    t-att-aria-expanded="this.state.showEmojis"
+                                    t-on-click="() => this.state.showEmojis = !this.state.showEmojis">
+                                <i class="fa fa-smile-o" aria-hidden="true"/>
+                            </button>
+                            <input type="file" class="d-none" t-ref="this.fileInput" t-on-change="this.handleFileChange"
+                                   accept=".jpg,.jpeg,.png,.pdf,.xls,.xlsx"/>
+                            <button type="button" class="btn btn-outline-secondary" title="Adjuntar archivo"
+                                    t-on-click="this.openFilePicker">
+                                <i class="fa fa-paperclip" aria-hidden="true"/>
+                            </button>
+                            <button type="submit" class="btn btn-primary"
+                                    t-att-disabled="!this.draft().trim() and !this.state.file">
+                                <t t-if="this.state.sending">Enviando…</t>
+                                <t t-else="">Enviar</t>
+                            </button>
+                        </div>
+                    </fieldset>
+                </form>
+            </main>
+
+            <aside t-if="this.state.selected" class="chatroom-options">
+                <div class="nav nav-tabs mb-3">
+                    <button type="button" class="nav-link" t-att-class="{ active: this.state.activeTab === 'reply' }"
+                            t-on-click="() => this.state.activeTab = 'reply'">Respuestas</button>
+                    <button type="button" class="nav-link" t-att-class="{ active: this.state.activeTab === 'info' }"
+                            t-on-click="() => this.state.activeTab = 'info'">Cliente</button>
+                </div>
+                <div t-if="this.state.activeTab === 'reply'" class="p-3">
+                    <label for="gl_chatbot_suggestions" class="form-label">Respuesta rápida</label>
+                    <select id="gl_chatbot_suggestions" class="form-select mb-2" t-model="this.suggestionId">
+                        <option value="">Selecciona una respuesta rápida</option>
+                        <option t-foreach="this.state.suggestions" t-as="reply" t-key="reply.id"
+                                t-att-value="reply.id" t-esc="reply.name"/>
+                    </select>
+                    <p t-if="this.suggestion" class="border rounded p-2 text-break" t-esc="this.suggestion.contenido"/>
+                    <button type="button" class="btn btn-primary w-100" t-on-click="this.sendSuggestion"
+                            t-att-disabled="!this.suggestion or this.state.sending or this.state.refreshing">
+                        Enviar respuesta rápida
+                    </button>
+                    <hr/>
+                    <label for="gl_chatbot_custom_reply" class="form-label">Respuesta personalizada</label>
+                    <textarea id="gl_chatbot_custom_reply" class="form-control mb-2" rows="3" maxlength="4096"
+                              t-att-disabled="this.state.sending or this.state.refreshing" t-model="this.customReply"/>
+                    <button type="button" class="btn btn-primary w-100" t-on-click="this.sendCustomReply"
+                            t-att-disabled="!this.customReply().trim() or this.state.sending or this.state.refreshing">
+                        Enviar respuesta personalizada
+                    </button>
+                </div>
+                <div t-elif="!this.state.loading" class="p-3">
+                    <t t-if="this.state.partner">
+                        <div class="d-flex align-items-center gap-2 mb-3">
+                            <img class="rounded-circle" width="40" height="40" alt=""
+                                 t-att-src="'/web/image/res.partner/' + this.state.partner.id + '/avatar_128'"/>
+                            <button type="button" class="btn btn-link p-0 text-start" t-on-click="this.openPartner"
+                                    t-esc="this.state.partner.display_name"/>
+                        </div>
+                        <t t-if="this.state.canSell">
+                            <h5 t-if="this.state.orders.length">Documentos de venta</h5>
+                            <ul class="list-unstyled">
+                                <li t-foreach="this.state.orders" t-as="order" t-key="order.id">
+                                    <button type="button" class="btn btn-link p-0 text-start"
+                                            t-on-click="() => this.openOrder(order)">
+                                        <strong t-esc="order.name"/>
+                                        <span class="d-block" t-esc="this.getOrderState(order.state)"/>
+                                        <small class="d-block text-muted">
+                                            <t t-esc="this.formatOrderAmount(order)"/> · <t t-esc="this.formatDate(order.date_order)"/>
+                                        </small>
+                                    </button>
+                                </li>
+                            </ul>
+                            <button type="button" class="btn btn-outline-primary" t-on-click="this.createQuotation">
+                                Nueva cotización
+                            </button>
+                        </t>
+                    </t>
+                    <t t-else="">
+                        <p>No hay un contacto vinculado a esta conversación.</p>
+                        <button type="button" class="btn btn-outline-primary" t-on-click="this.openChatroom">
+                            Vincular contacto
+                        </button>
+                    </t>
+                </div>
+            </aside>
+        </div>
+    </t>
+</templates>

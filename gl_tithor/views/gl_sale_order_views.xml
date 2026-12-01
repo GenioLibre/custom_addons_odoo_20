@@ -44,7 +44,7 @@
                     <widget name="web_ribbon" title="Corte" invisible="done or state != 'cutting'"/>
                     <widget name="web_ribbon" title="Confección" invisible="done or state != 'sewing'"/>
                     <widget name="web_ribbon" title="Delivery" invisible="done or state != 'delivery'"/>
-                    <widget name="web_ribbon" title="Reposición" bg_color="text-bg-warning" invisible="state != 'replacement'"/>
+                    <widget name="web_ribbon" title="Reposiciones" bg_color="text-bg-warning" invisible="state != 'replacement'"/>
                     <div class="oe_title">
                         <h1>
                             <field name="name" readonly="done"/>
@@ -75,7 +75,7 @@
                                        options="{'accepted_file_extensions': '.jpeg,.jpg,.png'}"/>
                             </group>
                             <div class="text-end mt-2">
-                                <button name="action_next_stage" string="Pasar a Impresión" type="object" class="btn-primary" invisible="done"/>
+                                <button name="action_next_stage" string="Pasar a Impresión" type="object" class="btn-primary" invisible="done or state != 'design'"/>
                             </div>
                         </page>
                         <page string="Impresión" name="confection_printing">
@@ -90,8 +90,8 @@
                                 <field name="printing_notes" readonly="done"/>
                             </group>
                             <div class="text-end mt-2">
-                                <button name="action_previous_stage" string="Volver a Diseño" type="object" class="btn-secondary me-2" invisible="done"/>
-                                <button name="action_next_stage" string="Pasar a Corte" type="object" class="btn-primary" invisible="done"/>
+                                <button name="action_previous_stage" string="Volver a Diseño" type="object" class="btn-secondary me-2" invisible="done or state != 'printing'"/>
+                                <button name="action_next_stage" string="Pasar a Corte" type="object" class="btn-primary" invisible="done or state != 'printing'"/>
                             </div>
                         </page>
                         <page string="Corte" name="confection_cutting">
@@ -99,8 +99,8 @@
                                 <field name="cut_location" readonly="done"/>
                             </group>
                             <div class="text-end mt-2">
-                                <button name="action_previous_stage" string="Volver a Impresión" type="object" class="btn-secondary me-2" invisible="done"/>
-                                <button name="action_next_stage" string="Pasar a Confección" type="object" class="btn-primary" invisible="done"/>
+                                <button name="action_previous_stage" string="Volver a Impresión" type="object" class="btn-secondary me-2" invisible="done or state != 'cutting'"/>
+                                <button name="action_next_stage" string="Pasar a Confección" type="object" class="btn-primary" invisible="done or state != 'cutting'"/>
                             </div>
                         </page>
                         <page string="Confección" name="confection_sewing">
@@ -110,8 +110,8 @@
                                 <field name="sewing_photo" widget="image" readonly="done"/>
                             </group>
                             <div class="text-end mt-2">
-                                <button name="action_previous_stage" string="Volver a Corte" type="object" class="btn-secondary me-2" invisible="done"/>
-                                <button name="action_next_stage" string="Pasar a Delivery" type="object" class="btn-primary" invisible="done"/>
+                                <button name="action_previous_stage" string="Volver a Corte" type="object" class="btn-secondary me-2" invisible="done or state != 'sewing'"/>
+                                <button name="action_next_stage" string="Pasar a Delivery" type="object" class="btn-primary" invisible="done or state != 'sewing'"/>
                             </div>
                         </page>
                         <page string="Delivery" name="confection_delivery">
@@ -123,17 +123,19 @@
                                 <field name="delivery_code" readonly="done"/>
                             </group>
                             <div class="text-end mt-2">
-                                <button name="action_previous_stage" string="Volver a Confección" type="object" class="btn-secondary me-2" invisible="done"/>
-                                <button name="action_complete_order" string="Pedido Completo" type="object" class="btn-success btn-lg" invisible="done or state != 'delivery'"/>
+                                <button name="action_next_stage" string="Pasar a Reposiciones" type="object" class="btn-primary" invisible="done or state != 'delivery'"/>
                             </div>
                         </page>
                         <page string="Reposiciones" name="confection_replacements">
-                            <field name="replacement_line_ids">
+                            <field name="replacement_line_ids" readonly="done">
                                 <list editable="bottom">
                                     <field name="detail" string="Detalle"/>
                                     <field name="stage" string="Etapa"/>
                                 </list>
                             </field>
+                            <div class="text-end mt-2">
+                                <button name="action_complete_order" string="Pedido completado" type="object" class="btn-success btn-lg" invisible="done or state != 'replacement'"/>
+                            </div>
                         </page>
                     </notebook>
                 </sheet>

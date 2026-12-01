@@ -1,0 +1,97 @@
+.o_chatroom_view {
+    display: grid;
+    grid-template-columns: minmax(12rem, 1fr) minmax(21rem, 2fr) minmax(15rem, 1.2fr);
+    gap: 0.75rem;
+    height: 100%;
+    min-height: 0;
+    padding: 0.75rem;
+    overflow: auto;
+}
+
+.o_chatroom_view .chatroom-list,
+.o_chatroom_view .chatroom-options {
+    min-width: 0;
+    overflow: auto;
+}
+
+.o_chatroom_view .chatroom-messages {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.o_chatroom_view .chatroom-history {
+    flex: 1;
+    min-height: 10rem;
+    overflow: auto;
+    background: #eee6dc url('/gl_chatbot/static/src/img/fondo_whatsapp.jpg') center / cover;
+    border-radius: 0.5rem 0.5rem 0 0;
+}
+
+.o_chatroom_view .chatroom-message-list {
+    display: flex;
+    flex-direction: column;
+    padding: 0.75rem;
+    margin: 0;
+    list-style: none;
+}
+
+.o_chatroom_view .chatroom-message-item {
+    align-self: flex-start;
+    max-width: 85%;
+    margin-bottom: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    background: #fff;
+    color: #212529;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.o_chatroom_view .chatroom-msg-user {
+    align-self: flex-end;
+    background: #dcf8c6;
+}
+
+.o_chatroom_view .chatroom-msg-bot {
+    align-self: flex-end;
+    background: #e6f3ff;
+}
+
+.o_chatroom_view .chatroom-message-form {
+    border: var(--bs-border-width) solid var(--bs-border-color);
+    border-radius: 0 0 0.5rem 0.5rem;
+}
+
+.o_chatroom_view .chatroom-emoji-picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+@media (max-width: 1000px) {
+    .o_chatroom_view {
+        grid-template-columns: minmax(10rem, 1fr) minmax(19rem, 2fr);
+        grid-template-rows: minmax(20rem, 1fr) auto;
+    }
+
+    .o_chatroom_view .chatroom-options {
+        grid-column: 2;
+    }
+}
+
+@media (max-width: 600px) {
+    .o_chatroom_view {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(20rem, 1fr) auto;
+    }
+
+    .o_chatroom_view .chatroom-list {
+        max-height: 13rem;
+    }
+
+    .o_chatroom_view .chatroom-options {
+        grid-column: 1;
+    }
+}

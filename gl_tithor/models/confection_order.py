@@ -24,7 +24,7 @@ class GlConfectionOrder(models.Model):
         ('cutting', 'Corte'),
         ('sewing', 'Confección'),
         ('delivery', 'Delivery'),
-        ('replacement', 'Reposición'),
+        ('replacement', 'Reposiciones'),
         ('done', 'Cerrado'),
     ], string='Etapa', default='design', required=True, copy=False)
     sent_date = fields.Date(string='Enviado a Confección', default=fields.Date.context_today, copy=False, readonly=True)
@@ -72,7 +72,7 @@ class GlConfectionOrder(models.Model):
     delivery_notes = fields.Text(string='Notas')
     delivery_voucher = fields.Image(string='Voucher')
     delivery_code = fields.Char(string='Código')
-    done = fields.Boolean(string='Pedido Completo', copy=False)
+    done = fields.Boolean(string='Pedido completado', copy=False)
     replacement_line_ids = fields.One2many(
         'gl.confection.replacement.line',
         'confection_order_id',
@@ -96,22 +96,6 @@ class GlConfectionOrder(models.Model):
                     if copies.keys() & set(order[field].ids)
                 }
                 super(GlConfectionOrder, order).write(values)
-
-    def _sync_replacement_state(self):
-        if self.env.context.get('skip_replacement_state_sync'):
-            return
-        for order in self:
-            lines = order.replacement_line_ids
-            pending_lines = lines.filtered(lambda line: line.stage != 'delivered')
-            values = {}
-            if pending_lines:
-                values = {'state': 'replacement', 'done': False}
-            elif lines and order.state == 'replacement':
-                values = {'state': 'done', 'done': True}
-            elif not lines and order.state == 'replacement':
-                values = {'state': 'delivery', 'done': False}
-            if values:
-                order.with_context(skip_replacement_state_sync=True).write(values)
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -152,6 +136,7 @@ class GlConfectionOrder(models.Model):
             'printing': 'cutting',
             'cutting': 'sewing',
             'sewing': 'delivery',
+            'delivery': 'replacement',
         }
         for record in self:
             if record.done:
@@ -164,7 +149,6 @@ class GlConfectionOrder(models.Model):
             'printing': 'design',
             'cutting': 'printing',
             'sewing': 'cutting',
-            'delivery': 'sewing',
         }
         for record in self:
             if record.done:
@@ -173,30 +157,27 @@ class GlConfectionOrder(models.Model):
         return True
 
     def action_complete_order(self):
+        if any(order.state != 'replacement' for order in self):
+            raise UserError(_("Solo puedes cerrar pedidos en la etapa de Reposiciones."))
         if self.replacement_line_ids.filtered(lambda line: line.stage != 'delivered'):
             raise UserError(_("Entrega todas las reposiciones antes de cerrar el pedido."))
-        if any(order.state != 'delivery' for order in self):
-            raise UserError(_("Solo puedes cerrar pedidos en la etapa de Delivery."))
         return self.write({'state': 'done', 'done': True})
 
     def action_reopen_order(self):
-        for order in self.filtered('done'):
-            pending = order.replacement_line_ids.filtered(lambda line: line.stage != 'delivered')
-            order.write({'state': 'replacement' if pending else 'delivery', 'done': False})
-        return True
+        return self.filtered('done').write({'state': 'replacement', 'done': False})
 
     @api.depends('sent_date', 'delivery_date', 'done')
     def _compute_schedule_status(self):
         today = fields.Date.context_today(self)
         for record in self:
-            if not record.sent_date or not record.delivery_date:
-                record.schedule_status = False
-                record.delivery_days_left = False
-                continue
-
             if record.done:
                 record.schedule_status = 'green'
                 record.delivery_days_left = 'Completado'
+                continue
+
+            if not record.sent_date or not record.delivery_date:
+                record.schedule_status = False
+                record.delivery_days_left = False
                 continue
 
             total_days = max((record.delivery_date - record.sent_date).days, 1)
@@ -245,21 +226,3 @@ class GlConfectionReplacementLine(models.Model):
         ('sewing', 'Confección'),
         ('delivered', 'Entregado'),
     ], string='Etapa', required=True, default='printing')
-
-    @api.model_create_multi
-    def create(self, vals_list):
-        records = super().create(vals_list)
-        records.mapped('confection_order_id')._sync_replacement_state()
-        return records
-
-    def write(self, vals):
-        orders = self.mapped('confection_order_id')
-        result = super().write(vals)
-        (orders | self.mapped('confection_order_id'))._sync_replacement_state()
-        return result
-
-    def unlink(self):
-        orders = self.mapped('confection_order_id')
-        result = super().unlink()
-        orders._sync_replacement_state()
-        return result
