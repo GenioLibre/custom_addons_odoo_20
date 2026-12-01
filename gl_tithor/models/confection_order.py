@@ -72,7 +72,7 @@ class GlConfectionOrder(models.Model):
     delivery_notes = fields.Text(string='Notas')
     delivery_voucher = fields.Image(string='Voucher')
     delivery_code = fields.Char(string='Código')
-    done = fields.Boolean(string='Pedido completado', copy=False)
+    done = fields.Boolean(string='Pedido cerrado', copy=False)
     replacement_line_ids = fields.One2many(
         'gl.confection.replacement.line',
         'confection_order_id',

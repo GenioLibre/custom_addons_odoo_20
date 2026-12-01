@@ -134,7 +134,7 @@
                                 </list>
                             </field>
                             <div class="text-end mt-2">
-                                <button name="action_complete_order" string="Pedido completado" type="object" class="btn-success btn-lg" invisible="done or state != 'replacement'"/>
+                                <button name="action_complete_order" string="Cerrar pedido" type="object" class="btn-primary" invisible="done or state != 'replacement'"/>
                             </div>
                         </page>
                     </notebook>
