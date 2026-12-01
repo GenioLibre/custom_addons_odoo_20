@@ -149,6 +149,8 @@ class GlConfectionOrder(models.Model):
             'printing': 'design',
             'cutting': 'printing',
             'sewing': 'cutting',
+            'delivery': 'sewing',
+            'replacement': 'delivery',
         }
         for record in self:
             if record.done:

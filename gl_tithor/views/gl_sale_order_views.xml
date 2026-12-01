@@ -123,6 +123,7 @@
                                 <field name="delivery_code" readonly="done"/>
                             </group>
                             <div class="text-end mt-2">
+                                <button name="action_previous_stage" string="Volver a Confección" type="object" class="btn-secondary me-2" invisible="done or state != 'delivery'"/>
                                 <button name="action_next_stage" string="Pasar a Reposiciones" type="object" class="btn-primary" invisible="done or state != 'delivery'"/>
                             </div>
                         </page>
@@ -134,6 +135,7 @@
                                 </list>
                             </field>
                             <div class="text-end mt-2">
+                                <button name="action_previous_stage" string="Volver a Delivery" type="object" class="btn-secondary me-2" invisible="done or state != 'replacement'"/>
                                 <button name="action_complete_order" string="Cerrar pedido" type="object" class="btn-primary" invisible="done or state != 'replacement'"/>
                             </div>
                         </page>
