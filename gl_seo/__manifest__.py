@@ -1,0 +1,37 @@
+# -*- coding: utf-8 -*-
+{
+    'name': 'GenioLibre - Odoo SEO',
+    'version': '20.0.1.0.0',
+    'author': 'GenioLibre',
+    'website': 'https://geniolibre.com',
+    'summary': 'Auditoría SEO con IA local para webs WordPress alojadas en WHM/cPanel.',
+    'description': """
+Odoo SEO
+========
+* Conecta un servidor WHM y descubre las cuentas cPanel con WordPress.
+* Conecta cada WordPress mediante el plugin "GL SEO Connector" (REST + Application Password).
+* Lee Google Search Console, GA4, Tag Manager y PageSpeed Insights (solo lectura).
+* Rastrea cada web, aplica reglas SEO deterministas y usa una IA local
+  (OpenAI-compatible: Ollama / vLLM) solo para redactar propuestas.
+* Propuestas de cambio (títulos, metas Yoast, alt de imágenes, robots, llms.txt)
+  con aprobación, aplicación, rollback y medición de impacto.
+""",
+    'application': True,
+    'license': 'LGPL-3',
+    'category': 'Marketing',
+    'depends': ['base', 'base_setup', 'mail'],
+    'external_dependencies': {'python': ['requests', 'google-auth']},
+    'data': [
+        'security/gl_seo_security.xml',
+        'security/ir.access.csv',
+        'data/ir_cron.xml',
+        'views/gl_seo_server_views.xml',
+        'views/gl_seo_website_views.xml',
+        'views/gl_seo_page_views.xml',
+        'views/gl_seo_audit_views.xml',
+        'views/gl_seo_proposal_views.xml',
+        'views/res_config_settings_views.xml',
+        'views/gl_seo_menus.xml',
+    ],
+    'installable': True,
+}

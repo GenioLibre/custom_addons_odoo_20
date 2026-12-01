@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_gl_seo_audit_list" model="ir.ui.view">
+        <field name="name">gl.seo.audit.list</field>
+        <field name="model">gl.seo.audit</field>
+        <field name="arch" type="xml">
+            <list create="false">
+                <field name="date"/>
+                <field name="website_id"/>
+                <field name="score"/>
+                <field name="pages_crawled"/>
+                <field name="critical_count" string="Críticos"/>
+                <field name="high_count" string="Altos"/>
+                <field name="issue_count" string="Problemas"/>
+                <field name="tokens_used" optional="show"/>
+                <field name="duration" optional="hide"/>
+                <field name="state" widget="badge" decoration-success="state == 'done'" decoration-danger="state == 'error'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_gl_seo_audit_form" model="ir.ui.view">
+        <field name="name">gl.seo.audit.form</field>
+        <field name="model">gl.seo.audit</field>
+        <field name="arch" type="xml">
+            <form create="false" edit="false">
+                <header>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="website_id"/>
+                            <field name="date"/>
+                            <field name="score"/>
+                        </group>
+                        <group>
+                            <field name="pages_crawled"/>
+                            <field name="duration"/>
+                            <field name="tokens_used"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-danger" role="alert" invisible="not error_message">
+                        <field name="error_message"/>
+                    </div>
+                    <notebook>
+                        <page string="Resumen" name="summary">
+                            <field name="summary" nolabel="1"/>
+                        </page>
+                        <page string="Problemas" name="issues">
+                            <field name="issue_ids">
+                                <list>
+                                    <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
+                                           decoration-warning="severity == 'medium'"/>
+                                    <field name="url" widget="url"/>
+                                    <field name="message"/>
+                                    <field name="recommendation"/>
+                                    <field name="fixable"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Propuestas" name="proposals">
+                            <field name="proposal_ids"/>
+                        </page>
+                        <page string="Datos técnicos" name="raw" groups="gl_seo.group_gl_seo_manager">
+                            <field name="site_data" nolabel="1"/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_gl_seo_issue_list" model="ir.ui.view">
+        <field name="name">gl.seo.issue.list</field>
+        <field name="model">gl.seo.issue</field>
+        <field name="arch" type="xml">
+            <list create="false">
+                <field name="website_id"/>
+                <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
+                       decoration-warning="severity == 'medium'"/>
+                <field name="code" optional="hide"/>
+                <field name="url" widget="url"/>
+                <field name="message"/>
+                <field name="recommendation"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_gl_seo_issue_search" model="ir.ui.view">
+        <field name="name">gl.seo.issue.search</field>
+        <field name="model">gl.seo.issue</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="website_id"/>
+                <field name="code"/>
+                <field name="message"/>
+                <filter name="filter_important" string="Críticos y altos" domain="[('severity', 'in', ('critical', 'high'))]"/>
+                <group>
+                    <filter name="group_website" string="Web" context="{'group_by': 'website_id'}"/>
+                    <filter name="group_code" string="Tipo" context="{'group_by': 'code'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_gl_seo_audit" model="ir.actions.act_window">
+        <field name="name">Auditorías</field>
+        <field name="res_model">gl.seo.audit</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

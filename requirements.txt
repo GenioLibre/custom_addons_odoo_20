@@ -1,1 +1,4 @@
 # Dependencias Python globales para módulos personalizados de Odoo 20
+requests
+# gl_seo
+google-auth

@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_gl_seo_page_list" model="ir.ui.view">
+        <field name="name">gl.seo.page.list</field>
+        <field name="model">gl.seo.page</field>
+        <field name="arch" type="xml">
+            <list decoration-danger="status_code != 200">
+                <field name="website_id" optional="hide"/>
+                <field name="url" widget="url"/>
+                <field name="status_code"/>
+                <field name="title" optional="show"/>
+                <field name="title_length" string="Largo título" optional="show"/>
+                <field name="meta_length" string="Largo meta" optional="show"/>
+                <field name="word_count" optional="show"/>
+                <field name="img_missing_alt_count" optional="show"/>
+                <field name="gsc_clicks"/>
+                <field name="gsc_impressions"/>
+                <field name="gsc_ctr" optional="show"/>
+                <field name="gsc_position"/>
+                <field name="issue_count" string="Problemas"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_gl_seo_page_form" model="ir.ui.view">
+        <field name="name">gl.seo.page.form</field>
+        <field name="model">gl.seo.page</field>
+        <field name="arch" type="xml">
+            <form create="false">
+                <sheet>
+                    <div class="oe_title">
+                        <h2><field name="url" widget="url" readonly="1"/></h2>
+                    </div>
+                    <group>
+                        <group string="On-page">
+                            <field name="title"/>
+                            <field name="title_length"/>
+                            <field name="meta_description"/>
+                            <field name="meta_length"/>
+                            <field name="focus_keyword"/>
+                            <field name="h1"/>
+                            <field name="canonical"/>
+                            <field name="schema_types"/>
+                        </group>
+                        <group string="Rendimiento">
+                            <field name="status_code"/>
+                            <field name="response_ms"/>
+                            <field name="word_count"/>
+                            <field name="img_missing_alt_count"/>
+                            <field name="gsc_clicks"/>
+                            <field name="gsc_impressions"/>
+                            <field name="gsc_ctr"/>
+                            <field name="gsc_position"/>
+                            <field name="wp_id"/>
+                            <field name="wp_type"/>
+                            <field name="last_crawl"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Problemas">
+                            <field name="issue_ids" readonly="1">
+                                <list>
+                                    <field name="audit_id"/>
+                                    <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
+                                           decoration-warning="severity == 'medium'"/>
+                                    <field name="message"/>
+                                    <field name="recommendation"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Propuestas">
+                            <field name="proposal_ids" readonly="1"/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+</odoo>

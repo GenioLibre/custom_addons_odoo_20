@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_gl_seo_root" name="SEO" web_icon="gl_seo,static/description/icon.png"
+              groups="gl_seo.group_gl_seo_user" sequence="60"/>
+
+    <menuitem id="menu_gl_seo_websites" name="Webs" parent="menu_gl_seo_root" action="action_gl_seo_website" sequence="10"/>
+    <menuitem id="menu_gl_seo_proposals" name="Propuestas" parent="menu_gl_seo_root" action="action_gl_seo_proposal" sequence="20"/>
+    <menuitem id="menu_gl_seo_audits" name="Auditorías" parent="menu_gl_seo_root" action="action_gl_seo_audit" sequence="30"/>
+
+    <menuitem id="menu_gl_seo_config" name="Configuración" parent="menu_gl_seo_root" sequence="90"
+              groups="gl_seo.group_gl_seo_manager"/>
+    <menuitem id="menu_gl_seo_servers" name="Servidores WHM" parent="menu_gl_seo_config" action="action_gl_seo_server" sequence="10"/>
+    <menuitem id="menu_gl_seo_settings" name="Ajustes" parent="menu_gl_seo_config" action="action_gl_seo_settings" sequence="20"/>
+</odoo>

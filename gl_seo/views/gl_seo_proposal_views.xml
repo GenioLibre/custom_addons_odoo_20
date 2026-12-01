@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_gl_seo_proposal_list" model="ir.ui.view">
+        <field name="name">gl.seo.proposal.list</field>
+        <field name="model">gl.seo.proposal</field>
+        <field name="arch" type="xml">
+            <list create="false" decoration-muted="state in ('rejected', 'reverted')" decoration-danger="state == 'error'">
+                <field name="create_date" string="Fecha" optional="show"/>
+                <field name="website_id"/>
+                <field name="proposal_type"/>
+                <field name="name"/>
+                <field name="new_seo_title" optional="show"/>
+                <field name="new_alt" optional="hide"/>
+                <field name="clicks_delta" optional="show"/>
+                <field name="state" widget="badge" decoration-info="state == 'proposed'"
+                       decoration-success="state == 'applied'" decoration-warning="state == 'approved'"/>
+                <button name="action_approve_and_apply" type="object" string="Aprobar y aplicar" icon="fa-check"
+                        invisible="state != 'proposed'"/>
+                <button name="action_reject" type="object" string="Rechazar" icon="fa-times"
+                        invisible="state not in ('proposed', 'approved')"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_gl_seo_proposal_search" model="ir.ui.view">
+        <field name="name">gl.seo.proposal.search</field>
+        <field name="model">gl.seo.proposal</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="website_id"/>
+                <field name="name"/>
+                <filter name="filter_proposed" string="Pendientes de revisar" domain="[('state', '=', 'proposed')]"/>
+                <filter name="filter_applied" string="Aplicadas" domain="[('state', '=', 'applied')]"/>
+                <filter name="filter_error" string="Con error" domain="[('state', '=', 'error')]"/>
+                <group>
+                    <filter name="group_website" string="Web" context="{'group_by': 'website_id'}"/>
+                    <filter name="group_type" string="Tipo" context="{'group_by': 'proposal_type'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_gl_seo_proposal_form" model="ir.ui.view">
+        <field name="name">gl.seo.proposal.form</field>
+        <field name="model">gl.seo.proposal</field>
+        <field name="arch" type="xml">
+            <form create="false">
+                <header>
+                    <button name="action_approve_and_apply" type="object" string="Aprobar y aplicar" class="btn-primary"
+                            invisible="state != 'proposed'"/>
+                    <button name="action_apply" type="object" string="Aplicar" class="btn-primary"
+                            invisible="state != 'approved'"/>
+                    <button name="action_approve" type="object" string="Reintentar" invisible="state != 'error'"/>
+                    <button name="action_reject" type="object" string="Rechazar"
+                            invisible="state not in ('proposed', 'approved', 'error')"/>
+                    <button name="action_revert" type="object" string="Revertir en WordPress"
+                            invisible="state != 'applied'" confirm="Se restaurarán los valores originales en WordPress."/>
+                    <field name="state" widget="statusbar" statusbar_visible="proposed,approved,applied"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h2><field name="name"/></h2>
+                    </div>
+                    <div class="alert alert-danger" role="alert" invisible="not error_message">
+                        <field name="error_message"/>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="website_id" readonly="1"/>
+                            <field name="proposal_type" readonly="1"/>
+                            <field name="page_id" readonly="1" invisible="not page_id"/>
+                            <field name="target_url" widget="url" readonly="1" invisible="not target_url"/>
+                        </group>
+                        <group>
+                            <field name="applied_date" invisible="not applied_date"/>
+                            <field name="applied_by" invisible="not applied_by"/>
+                            <field name="audit_id" readonly="1"/>
+                        </group>
+                    </group>
+                    <field name="reason" readonly="1" invisible="not reason" class="text-muted"/>
+
+                    <group string="Título y meta (puedes editar la propuesta antes de aplicar)"
+                           invisible="proposal_type != 'post_meta'">
+                        <group string="Actual">
+                            <field name="old_seo_title" readonly="1"/>
+                            <field name="old_meta_description" readonly="1"/>
+                            <field name="old_focus_keyword" readonly="1"/>
+                        </group>
+                        <group string="Propuesto">
+                            <field name="new_seo_title" readonly="state not in ('proposed', 'approved')"/>
+                            <field name="new_title_length" string="Caracteres"/>
+                            <field name="new_meta_description" readonly="state not in ('proposed', 'approved')"/>
+                            <field name="new_meta_length" string="Caracteres"/>
+                            <field name="new_focus_keyword" readonly="state not in ('proposed', 'approved')"/>
+                        </group>
+                    </group>
+
+                    <group string="Texto alternativo" invisible="proposal_type != 'image_alt'">
+                        <field name="target_url" widget="image_url" readonly="1" options="{'size': [240, 240]}" string="Imagen"/>
+                        <field name="old_alt" readonly="1"/>
+                        <field name="new_alt" readonly="state not in ('proposed', 'approved')"/>
+                    </group>
+
+                    <group string="robots.txt" invisible="proposal_type != 'robots'">
+                        <field name="old_ai_policy" readonly="1"/>
+                        <field name="new_ai_policy" readonly="state not in ('proposed', 'approved')"/>
+                        <field name="old_content" readonly="1" string="Reglas extra actuales"/>
+                        <field name="new_content" readonly="state not in ('proposed', 'approved')" string="Reglas extra propuestas"/>
+                    </group>
+
+                    <group string="llms.txt" invisible="proposal_type != 'llms'">
+                        <field name="old_content" readonly="1"/>
+                        <field name="new_content" readonly="state not in ('proposed', 'approved')"/>
+                    </group>
+
+                    <group string="Impacto (Search Console, 28 días antes / después)"
+                           invisible="proposal_type != 'post_meta' or state not in ('applied', 'reverted')">
+                        <group>
+                            <field name="clicks_before"/>
+                            <field name="impressions_before"/>
+                            <field name="position_before"/>
+                        </group>
+                        <group>
+                            <field name="clicks_after"/>
+                            <field name="impressions_after"/>
+                            <field name="position_after"/>
+                            <field name="impact_measured"/>
+                        </group>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_gl_seo_proposal" model="ir.actions.act_window">
+        <field name="name">Propuestas</field>
+        <field name="res_model">gl.seo.proposal</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_filter_proposed': 1}</field>
+    </record>
+
+    <record id="action_gl_seo_proposal_approve_apply" model="ir.actions.server">
+        <field name="name">Aprobar y aplicar</field>
+        <field name="model_id" ref="model_gl_seo_proposal"/>
+        <field name="binding_model_id" ref="model_gl_seo_proposal"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">records.filtered(lambda r: r.state == 'proposed').action_approve_and_apply()</field>
+    </record>
+</odoo>

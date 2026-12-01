@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_gl_seo_website_list" model="ir.ui.view">
+        <field name="name">gl.seo.website.list</field>
+        <field name="model">gl.seo.website</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="url" widget="url"/>
+                <field name="account_id" optional="show"/>
+                <field name="last_score" string="Puntuación"/>
+                <field name="pending_proposal_count" string="Propuestas"/>
+                <field name="next_audit_date" optional="show"/>
+                <field name="connection_state" widget="badge" decoration-success="connection_state == 'ok'"
+                       decoration-danger="connection_state == 'error'" decoration-muted="connection_state == 'pending'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_gl_seo_website_search" model="ir.ui.view">
+        <field name="name">gl.seo.website.search</field>
+        <field name="model">gl.seo.website</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="url"/>
+                <filter name="filter_ok" string="Conectadas" domain="[('connection_state', '=', 'ok')]"/>
+                <filter name="filter_pending" string="Sin conectar" domain="[('connection_state', '!=', 'ok')]"/>
+                <separator/>
+                <filter name="filter_archived" string="Archivadas" domain="[('active', '=', False)]"/>
+                <group>
+                    <filter name="group_server" string="Servidor" context="{'group_by': 'server_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_gl_seo_website_form" model="ir.ui.view">
+        <field name="name">gl.seo.website.form</field>
+        <field name="model">gl.seo.website</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_test_connection" type="object" string="Probar conexión WordPress"
+                            class="btn-secondary" groups="gl_seo.group_gl_seo_manager"/>
+                    <button name="action_run_audit" type="object" string="Auditar ahora" class="btn-primary"
+                            invisible="connection_state != 'ok'" groups="gl_seo.group_gl_seo_manager"
+                            confirm="La auditoría puede tardar varios minutos. ¿Continuar?"/>
+                    <field name="connection_state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_last_audit" type="object" class="oe_stat_button" icon="fa-tachometer">
+                            <field name="last_score" widget="statinfo" string="Puntuación"/>
+                        </button>
+                        <button name="action_view_proposals" type="object" class="oe_stat_button" icon="fa-magic">
+                            <field name="pending_proposal_count" widget="statinfo" string="Propuestas"/>
+                        </button>
+                        <button name="action_view_pages" type="object" class="oe_stat_button" icon="fa-file-text-o">
+                            <field name="page_count" widget="statinfo" string="Páginas"/>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Archivada" bg_color="text-bg-danger" invisible="active"/>
+                    <field name="active" invisible="1"/>
+                    <div class="oe_title">
+                        <h1><field name="name"/></h1>
+                        <field name="url" widget="url" placeholder="https://midominio.com"/>
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="not search_engines_blocked">
+                        WordPress tiene activado "Disuadir a los motores de búsqueda". La web no se indexará.
+                    </div>
+                    <div class="alert alert-danger" role="alert" invisible="not last_error">
+                        <field name="last_error"/>
+                    </div>
+                    <notebook>
+                        <page string="Negocio" name="business">
+                            <group>
+                                <field name="business_description" placeholder="Qué vendes, a quién, en qué te diferencias..."/>
+                                <field name="target_keywords" placeholder="hotel en tarapoto&#10;bungalows tarapoto"/>
+                                <field name="location"/>
+                                <field name="language"/>
+                                <field name="competitors"/>
+                            </group>
+                        </page>
+                        <page string="WordPress" name="wordpress">
+                            <group>
+                                <group string="Credenciales">
+                                    <field name="wp_user"/>
+                                    <field name="wp_app_password" password="True"/>
+                                    <div colspan="2" class="text-muted">
+                                        WordPress &gt; Usuarios &gt; Perfil &gt; Contraseñas de aplicación.
+                                        Requiere el plugin "GL SEO Connector" activo.
+                                    </div>
+                                </group>
+                                <group string="Instalación">
+                                    <field name="wp_version"/>
+                                    <field name="yoast_version"/>
+                                    <field name="connector_version"/>
+                                    <field name="server_id"/>
+                                    <field name="account_id"/>
+                                    <field name="document_root"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Google" name="google">
+                            <group>
+                                <field name="gsc_site_url" placeholder="sc-domain:midominio.com"/>
+                                <field name="ga4_property_id"/>
+                                <field name="gtm_account_id"/>
+                                <field name="gtm_container_id"/>
+                            </group>
+                        </page>
+                        <page string="Automatización" name="automation">
+                            <group>
+                                <group string="Frecuencia y consumo">
+                                    <field name="audit_interval_days"/>
+                                    <field name="next_audit_date"/>
+                                    <field name="max_pages"/>
+                                    <field name="ai_page_limit"/>
+                                    <field name="ai_image_limit"/>
+                                    <field name="cooldown_days"/>
+                                </group>
+                                <group string="Cambios">
+                                    <field name="ai_policy"/>
+                                    <field name="auto_apply_alt"/>
+                                    <field name="auto_apply_meta"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Métricas" name="metrics">
+                            <field name="metric_ids" readonly="1">
+                                <list>
+                                    <field name="date"/>
+                                    <field name="clicks"/>
+                                    <field name="impressions"/>
+                                    <field name="position"/>
+                                    <field name="organic_sessions"/>
+                                    <field name="organic_conversions"/>
+                                    <field name="psi_performance"/>
+                                    <field name="lcp_ms"/>
+                                    <field name="inp_ms"/>
+                                    <field name="cls"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Auditorías" name="audits">
+                            <field name="audit_ids" readonly="1">
+                                <list>
+                                    <field name="date"/>
+                                    <field name="score"/>
+                                    <field name="pages_crawled"/>
+                                    <field name="critical_count" string="Críticos"/>
+                                    <field name="high_count" string="Altos"/>
+                                    <field name="tokens_used"/>
+                                    <field name="state" widget="badge"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_gl_seo_website" model="ir.actions.act_window">
+        <field name="name">Webs</field>
+        <field name="res_model">gl.seo.website</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

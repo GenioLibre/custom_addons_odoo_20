@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_gl_seo_server_list" model="ir.ui.view">
+        <field name="name">gl.seo.server.list</field>
+        <field name="model">gl.seo.server</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="host"/>
+                <field name="whm_version"/>
+                <field name="account_count" string="Cuentas"/>
+                <field name="website_count" string="Webs"/>
+                <field name="last_sync"/>
+                <field name="state" widget="badge" decoration-success="state == 'ok'" decoration-danger="state == 'error'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_gl_seo_server_form" model="ir.ui.view">
+        <field name="name">gl.seo.server.form</field>
+        <field name="model">gl.seo.server</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_test_connection" type="object" string="Probar conexión" class="btn-secondary"
+                            groups="gl_seo.group_gl_seo_manager"/>
+                    <button name="action_sync_accounts" type="object" string="Sincronizar cuentas y detectar WordPress"
+                            class="btn-primary" groups="gl_seo.group_gl_seo_manager"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_websites" type="object" class="oe_stat_button" icon="fa-globe">
+                            <field name="website_count" widget="statinfo" string="Webs"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="Servidor principal"/></h1>
+                    </div>
+                    <group>
+                        <group string="Conexión WHM">
+                            <field name="host" placeholder="server.midominio.com"/>
+                            <field name="port"/>
+                            <field name="whm_user"/>
+                            <field name="api_token" password="True"/>
+                            <field name="verify_ssl"/>
+                        </group>
+                        <group string="Estado">
+                            <field name="whm_version"/>
+                            <field name="last_sync"/>
+                            <field name="last_error" invisible="not last_error"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Cuentas cPanel">
+                            <field name="account_ids">
+                                <list>
+                                    <field name="cpanel_user"/>
+                                    <field name="main_domain"/>
+                                    <field name="suspended"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_gl_seo_server" model="ir.actions.act_window">
+        <field name="name">Servidores WHM</field>
+        <field name="res_model">gl.seo.server</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

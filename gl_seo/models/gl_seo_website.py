@@ -1,0 +1,537 @@
+# -*- coding: utf-8 -*-
+import json
+import logging
+import time
+from datetime import timedelta
+
+import requests
+
+from odoo import api, fields, models
+from odoo.exceptions import UserError
+
+from ..services import rules
+from ..services.ai_client import AiClient, AiError
+from ..services.crawler import Crawler
+from ..services.google_client import GoogleClient, GoogleError
+from ..services.wp_client import WpClient, WpError
+
+_logger = logging.getLogger(__name__)
+MANAGER = 'gl_seo.group_gl_seo_manager'
+
+META_CODES = {'title_missing', 'title_short', 'title_long', 'desc_missing', 'desc_length'}
+GSC_DELAY_DAYS = 3  # Search Console tarda ~2-3 días en consolidar datos
+
+
+class GlSeoWebsite(models.Model):
+    _name = 'gl.seo.website'
+    _description = 'Web WordPress'
+    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _order = 'name'
+
+    name = fields.Char(required=True, tracking=True)
+    active = fields.Boolean(default=True)
+    url = fields.Char(string='URL', required=True, help='URL canónica, con https://')
+    server_id = fields.Many2one('gl.seo.server', string='Servidor WHM', ondelete='set null', index=True)
+    account_id = fields.Many2one('gl.seo.account', string='Cuenta cPanel', ondelete='set null')
+    document_root = fields.Char(readonly=True)
+
+    # ---------------------------------------------------------- WordPress
+    wp_user = fields.Char(string='Usuario WordPress', groups=MANAGER)
+    wp_app_password = fields.Char(string='Application Password', groups=MANAGER, copy=False)
+    connection_state = fields.Selection(
+        [('pending', 'Sin conectar'), ('ok', 'Conectada'), ('error', 'Error')], default='pending', tracking=True)
+    last_error = fields.Text(readonly=True)
+    wp_version = fields.Char(readonly=True)
+    yoast_version = fields.Char(readonly=True)
+    connector_version = fields.Char(readonly=True)
+    search_engines_blocked = fields.Boolean(readonly=True, help='"Disuadir a los motores de búsqueda" activo.')
+
+    # -------------------------------------------------- Contexto de negocio
+    business_description = fields.Text(string='Descripción del negocio',
+                                       help='Qué vende, a quién, diferenciales. La IA lo usa como contexto.')
+    target_keywords = fields.Text(string='Keywords objetivo', help='Una por línea, de más a menos importante.')
+    location = fields.Char(string='Ubicación / mercado', help='Ej: Lima, Perú')
+    language = fields.Char(string='Idioma', default='es')
+    competitors = fields.Text(string='Competidores', help='URLs, una por línea.')
+
+    # --------------------------------------------------------------- Google
+    gsc_site_url = fields.Char(string='Propiedad Search Console',
+                               help='"sc-domain:midominio.com" o "https://midominio.com/"')
+    ga4_property_id = fields.Char(string='ID propiedad GA4', help='Solo el número, ej: 412345678')
+    gtm_account_id = fields.Char(string='GTM Account ID')
+    gtm_container_id = fields.Char(string='GTM Container ID', help='ID numérico interno, no GTM-XXXX')
+
+    # ------------------------------------------------------- Configuración
+    ai_policy = fields.Selection([
+        ('unmanaged', 'No gestionar'),
+        ('allow_all', 'Permitir todos los bots de IA'),
+        ('allow_search', 'Permitir búsqueda IA, bloquear entrenamiento'),
+        ('block_all', 'Bloquear todos los bots de IA'),
+    ], string='Política bots IA', default='allow_search', tracking=True)
+    max_pages = fields.Integer(string='Máx. páginas a rastrear', default=200)
+    ai_page_limit = fields.Integer(string='Máx. páginas por auditoría a la IA', default=15,
+                                   help='Límite de consumo: solo las N páginas con más impresiones y problemas.')
+    ai_image_limit = fields.Integer(string='Máx. imágenes por auditoría a la IA', default=20)
+    audit_interval_days = fields.Integer(string='Auditar cada (días)', default=7)
+    next_audit_date = fields.Datetime(string='Próxima auditoría', default=fields.Datetime.now, copy=False)
+    cooldown_days = fields.Integer(string='Días sin tocar una página tras un cambio', default=30)
+    auto_apply_alt = fields.Boolean(string='Aplicar alt de imágenes sin aprobación')
+    auto_apply_meta = fields.Boolean(string='Aplicar títulos/metas sin aprobación',
+                                     help='No recomendado: mejor revisar antes.')
+
+    # ----------------------------------------------------------- Relaciones
+    page_ids = fields.One2many('gl.seo.page', 'website_id', string='Páginas')
+    audit_ids = fields.One2many('gl.seo.audit', 'website_id', string='Auditorías')
+    proposal_ids = fields.One2many('gl.seo.proposal', 'website_id', string='Propuestas')
+    metric_ids = fields.One2many('gl.seo.metric', 'website_id', string='Métricas')
+    last_audit_id = fields.Many2one('gl.seo.audit', compute='_compute_stats')
+    last_score = fields.Integer(string='Puntuación', compute='_compute_stats')
+    page_count = fields.Integer(compute='_compute_stats')
+    pending_proposal_count = fields.Integer(compute='_compute_stats')
+
+    _url_uniq = models.Constraint('UNIQUE(url)', 'Esta URL ya está registrada.')
+
+    @api.depends('audit_ids.state', 'audit_ids.score', 'proposal_ids.state', 'page_ids')
+    def _compute_stats(self):
+        for rec in self:
+            done = rec.audit_ids.filtered(lambda a: a.state == 'done').sorted('date', reverse=True)
+            rec.last_audit_id = done[:1]
+            rec.last_score = done[:1].score
+            rec.page_count = len(rec.page_ids)
+            rec.pending_proposal_count = len(rec.proposal_ids.filtered(lambda p: p.state == 'proposed'))
+
+    @api.onchange('url')
+    def _onchange_url(self):
+        if self.url:
+            self.url = self.url.strip().rstrip('/')
+            if not self.url.startswith('http'):
+                self.url = 'https://' + self.url
+
+    # ============================================================ clientes
+    def _wp(self):
+        self.ensure_one()
+        rec = self.sudo()
+        if not rec.wp_user or not rec.wp_app_password:
+            raise UserError(self.env._('Configura usuario y Application Password de WordPress en "%s".', rec.name))
+        return WpClient(rec.url, rec.wp_user, rec.wp_app_password)
+
+    @api.model
+    def _get_ai_client(self):
+        icp = self.env['ir.config_parameter'].sudo()
+        return AiClient(
+            icp.get_str('gl_seo.ai_base_url'),
+            icp.get_str('gl_seo.ai_model') or 'qwen3:32b',
+            api_key=icp.get_str('gl_seo.ai_api_key'),
+            vision_model=icp.get_str('gl_seo.ai_vision_model'),
+        )
+
+    @api.model
+    def _get_google_client(self):
+        icp = self.env['ir.config_parameter'].sudo()
+        return GoogleClient(icp.get_str('gl_seo.google_sa_json'), icp.get_str('gl_seo.psi_api_key'))
+
+    def _business_ctx(self):
+        return {
+            'web': self.name,
+            'negocio': (self.business_description or '')[:800],
+            'keywords': [k.strip() for k in (self.target_keywords or '').splitlines() if k.strip()][:10],
+            'ubicacion': self.location or '',
+            'idioma': self.language or 'es',
+        }
+
+    # ============================================================ acciones
+    def action_test_connection(self):
+        for rec in self:
+            try:
+                st = rec._wp().status()
+            except WpError as e:
+                rec.write({'connection_state': 'error', 'last_error': str(e)})
+                raise UserError(str(e))
+            rec.write({
+                'connection_state': 'ok', 'last_error': False,
+                'wp_version': st.get('wp_version'),
+                'yoast_version': st.get('yoast_version') or False,
+                'connector_version': st.get('connector_version'),
+                'search_engines_blocked': not st.get('blog_public', True),
+            })
+            if not st.get('yoast_version'):
+                rec.message_post(body=self.env._('Yoast SEO no está activo: las metas no se podrán editar.'))
+        return True
+
+    def action_run_audit(self):
+        for rec in self:
+            rec._run_cycle()
+        return self.action_view_last_audit() if len(self) == 1 else True
+
+    def action_view_last_audit(self):
+        self.ensure_one()
+        audit = self.audit_ids.sorted('date', reverse=True)[:1]
+        return {'type': 'ir.actions.act_window', 'res_model': 'gl.seo.audit', 'res_id': audit.id,
+                'view_mode': 'form'} if audit else True
+
+    def action_view_proposals(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window', 'name': self.env._('Propuestas'), 'res_model': 'gl.seo.proposal',
+            'view_mode': 'list,form', 'domain': [('website_id', '=', self.id)],
+            'context': {'search_default_filter_proposed': 1},
+        }
+
+    def action_view_pages(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window', 'name': self.env._('Páginas'), 'res_model': 'gl.seo.page',
+            'view_mode': 'list,form', 'domain': [('website_id', '=', self.id)],
+        }
+
+    # ================================================================ cron
+    @api.model
+    def _cron_run_audits(self):
+        due = self.search([('connection_state', '=', 'ok'), ('next_audit_date', '<=', fields.Datetime.now())])
+        Cron = self.env['ir.cron']
+        Cron._commit_progress(remaining=len(due))
+        for site in due:
+            try:
+                site._run_cycle()
+            except Exception as e:  # noqa: BLE001 - un sitio no debe frenar a los demás
+                self.env.cr.rollback()
+                _logger.exception('GL SEO: fallo auditando %s', site.url)
+                site.write({'last_error': str(e)[:2000],
+                            'next_audit_date': fields.Datetime.now() + timedelta(days=1)})
+            if not Cron._commit_progress(1):
+                break
+
+    # ============================================================== ciclo
+    def _run_cycle(self):
+        """Métricas -> rastreo -> reglas -> propuestas IA -> resumen."""
+        self.ensure_one()
+        t0 = time.time()
+        audit = self.env['gl.seo.audit'].create({'website_id': self.id})
+        ai = None
+        try:
+            site = self._crawl_and_store(audit)
+            site.update(self._sync_metrics())
+            site_issues = rules.site_rules(site)
+            audit._add_issues(site_issues)
+            page_issues = {}
+            for page in self.page_ids.filtered(lambda p: p.last_audit_id == audit):
+                iss = rules.page_rules(json.loads(page.raw_data or '{}'))
+                page_issues[page.url] = iss
+                audit._add_issues(iss, page=page)
+            try:
+                ai = self._get_ai_client()
+                self._generate_proposals(audit, site, ai)
+                self._auto_apply(audit)
+                audit.summary = self._make_summary(audit, ai)
+            except AiError as e:
+                audit.message_post(body=self.env._('IA no disponible, solo reglas: %s', str(e)))
+            audit.write({
+                'state': 'done',
+                'score': rules.score(site_issues, page_issues),
+                'site_data': json.dumps(site, ensure_ascii=False, default=str)[:20000],
+                'duration': round(time.time() - t0),
+                'tokens_used': ai.tokens_used if ai else 0,
+            })
+        except (WpError, GoogleError, requests.RequestException) as e:
+            audit.write({'state': 'error', 'error_message': str(e)})
+            self.last_error = str(e)
+        self.next_audit_date = fields.Datetime.now() + timedelta(days=self.audit_interval_days or 7)
+        return audit
+
+    # ------------------------------------------------------------ métricas
+    def _sync_metrics(self):
+        """Lee Google (si está configurado) y guarda una foto. Devuelve datos para las reglas."""
+        out = {}
+        try:
+            g = self._get_google_client()
+        except GoogleError as e:
+            _logger.info('GL SEO: Google no configurado: %s', e)
+            return out
+        end = fields.Date.today() - timedelta(days=GSC_DELAY_DAYS)
+        start = end - timedelta(days=27)
+        vals = {'website_id': self.id, 'date': end}
+        if self.gsc_site_url and g.session:
+            try:
+                vals.update(g.gsc_totals(self.gsc_site_url, start, end))
+                by_page = g.gsc_by_page(self.gsc_site_url, start, end)
+                for page in self.page_ids:
+                    row = by_page.get(page.url) or by_page.get(page.url.rstrip('/') + '/') or {}
+                    page.write({
+                        'gsc_clicks': row.get('clicks', 0), 'gsc_impressions': row.get('impressions', 0),
+                        'gsc_ctr': row.get('ctr', 0) * 100, 'gsc_position': row.get('position', 0),
+                    })
+            except GoogleError as e:
+                self.message_post(body='Search Console: %s' % e)
+        if self.ga4_property_id and g.session:
+            try:
+                vals.update(g.ga4_totals(self.ga4_property_id, start, end))
+            except GoogleError as e:
+                self.message_post(body='GA4: %s' % e)
+        if self.gtm_account_id and self.gtm_container_id and g.session:
+            try:
+                out['gtm_tags'] = g.gtm_live_tags(self.gtm_account_id, self.gtm_container_id)
+            except GoogleError as e:
+                self.message_post(body='Tag Manager: %s' % e)
+        try:
+            psi = g.pagespeed(self.url)
+            out['pagespeed'] = psi
+            vals.update({'psi_performance': psi['performance'], 'lcp_ms': psi['lcp_ms'] or 0,
+                         'inp_ms': psi['inp_ms'] or 0, 'cls': psi['cls'] or 0})
+        except (GoogleError, requests.RequestException) as e:
+            _logger.info('GL SEO: PageSpeed falló para %s: %s', self.url, e)
+        self.env['gl.seo.metric'].create(vals)
+        return out
+
+    # ------------------------------------------------------------- rastreo
+    def _crawl_and_store(self, audit):
+        crawler = Crawler(self.url, max_pages=self.max_pages or 200)
+        site = crawler.site_checks()
+        urls = crawler.sitemap_urls(site['sitemap_url']) if site.get('sitemap_url') else []
+        if self.url not in [u.rstrip('/') for u in urls]:
+            urls.insert(0, self.url + '/')
+        # Mapa URL -> post de WordPress (para poder editar)
+        wp_map = {}
+        if self.connection_state == 'ok':
+            page_num = 1
+            while True:
+                batch = self._wp().list_posts(page=page_num)
+                for item in batch.get('items', []):
+                    wp_map[item['url'].rstrip('/')] = item
+                if page_num >= batch.get('pages', 1):
+                    break
+                page_num += 1
+        Page = self.env['gl.seo.page']
+        for url in urls:
+            data = crawler.analyze_page(url)
+            if url.rstrip('/') == self.url.rstrip('/'):
+                site['home_schema_types'] = data.get('schema_types', [])
+            page = Page.search([('website_id', '=', self.id), ('url', '=', url)], limit=1)
+            wp = wp_map.get(url.rstrip('/'), {})
+            vals = {
+                'website_id': self.id,
+                'url': url,
+                'last_audit_id': audit.id,
+                'last_crawl': fields.Datetime.now(),
+                'status_code': data.get('status_code'),
+                'title': data.get('title'),
+                'meta_description': data.get('meta_description'),
+                'h1': ' | '.join(data.get('h1') or []),
+                'canonical': data.get('canonical'),
+                'word_count': data.get('word_count', 0),
+                'img_missing_alt_count': len(data.get('img_missing_alt') or []),
+                'schema_types': ', '.join(data.get('schema_types') or []),
+                'response_ms': data.get('response_ms'),
+                'raw_data': json.dumps(data, ensure_ascii=False),
+                'wp_id': wp.get('id') or False,
+                'wp_type': wp.get('type') or False,
+                'focus_keyword': wp.get('focus_keyword') or False,
+            }
+            new_hash = data.get('content_hash')
+            vals['content_changed'] = bool(page and new_hash and page.content_hash != new_hash)
+            vals['content_hash'] = new_hash
+            if page:
+                page.write(vals)
+            else:
+                Page.create(vals)
+        audit.pages_crawled = len(urls)
+        return site
+
+    # ---------------------------------------------------------- propuestas
+    def _page_in_cooldown(self, page, ptype):
+        limit = fields.Datetime.now() - timedelta(days=self.cooldown_days or 30)
+        return bool(self.env['gl.seo.proposal'].search_count([
+            ('page_id', '=', page.id), ('proposal_type', '=', ptype), '|',
+            ('state', 'in', ('proposed', 'approved')),
+            '&', ('state', 'in', ('applied', 'reverted', 'rejected')), ('create_date', '>=', limit),
+        ]))
+
+    def _generate_proposals(self, audit, site, ai):
+        Proposal = self.env['gl.seo.proposal']
+        biz = self._business_ctx()
+        g = None
+        try:
+            g = self._get_google_client()
+        except GoogleError:
+            pass
+        end = fields.Date.today() - timedelta(days=GSC_DELAY_DAYS)
+        start = end - timedelta(days=27)
+
+        # 1) Títulos y metas (Yoast) — solo páginas editables, con issues, priorizadas por impresiones
+        meta_pages = audit.issue_ids.filtered(lambda i: i.code in META_CODES and i.page_id.wp_id).page_id
+        meta_pages = meta_pages.filtered(lambda p: not self._page_in_cooldown(p, 'post_meta'))
+        meta_pages = meta_pages.sorted(lambda p: (p.gsc_impressions, p.content_changed), reverse=True)
+        used_titles = {(t or '').lower() for t in self.page_ids.mapped('title') if t}
+        for page in meta_pages[:self.ai_page_limit]:
+            raw = json.loads(page.raw_data or '{}')
+            queries = []
+            if g and g.session and self.gsc_site_url:
+                try:
+                    queries = g.gsc_top_queries(self.gsc_site_url, start, end, page_url=page.url, limit=8)
+                except GoogleError:
+                    queries = []
+            ctx = dict(biz, url=page.url, title=page.title, meta_description=page.meta_description,
+                       h1=raw.get('h1'), excerpt=raw.get('excerpt', '')[:500], focus_keyword=page.focus_keyword,
+                       queries=queries,
+                       problemas=[i.message for i in audit.issue_ids if i.page_id == page])
+            try:
+                res = ai.page_meta(ctx)
+            except AiError as e:
+                _logger.warning('GL SEO: IA falló en %s: %s', page.url, e)
+                continue
+            new_title = (res.get('seo_title') or '').strip()
+            new_desc = (res.get('meta_description') or '').strip()
+            if not new_title and not new_desc:
+                continue
+            if new_title == (page.title or '') and new_desc == (page.meta_description or ''):
+                continue
+            if new_title and new_title != (page.title or '') and new_title.lower() in used_titles:
+                _logger.info('GL SEO: título duplicado descartado para %s: %s', page.url, new_title)
+                continue
+            used_titles.add(new_title.lower())
+            Proposal.create({
+                'website_id': self.id, 'audit_id': audit.id, 'page_id': page.id,
+                'proposal_type': 'post_meta', 'wp_object_id': page.wp_id,
+                'old_seo_title': page.title, 'new_seo_title': new_title or page.title,
+                'old_meta_description': page.meta_description,
+                'new_meta_description': new_desc or page.meta_description,
+                'old_focus_keyword': page.focus_keyword, 'new_focus_keyword': res.get('focus_keyword'),
+                'reason': res.get('reason'),
+                'clicks_before': page.gsc_clicks, 'impressions_before': page.gsc_impressions,
+                'position_before': page.gsc_position,
+            })
+
+        # 2) Alt de imágenes (biblioteca de medios)
+        if audit.issue_ids.filtered(lambda i: i.code == 'img_alt') and self.connection_state == 'ok':
+            media = self._wp().list_media(per_page=self.ai_image_limit or 20, missing_alt=True).get('items', [])
+            pending = set(Proposal.search([('website_id', '=', self.id), ('proposal_type', '=', 'image_alt'),
+                                           ('state', 'in', ('proposed', 'approved'))]).mapped('wp_object_id'))
+            for m in media:
+                if m['id'] in pending:
+                    continue
+                img = None
+                if ai.vision_model:
+                    try:
+                        r = requests.get(m.get('thumb_url') or m['url'], timeout=20)
+                        img = r.content if r.ok and len(r.content) < 4_000_000 else None
+                    except requests.RequestException:
+                        img = None
+                ctx = dict(biz, archivo=m.get('filename'), titulo=m.get('title'),
+                           usada_en=m.get('parent_title'))
+                try:
+                    res = ai.image_alt(ctx, image_bytes=img)
+                except AiError:
+                    continue
+                if res.get('alt'):
+                    Proposal.create({
+                        'website_id': self.id, 'audit_id': audit.id, 'proposal_type': 'image_alt',
+                        'wp_object_id': m['id'], 'target_url': m['url'],
+                        'old_alt': m.get('alt') or '', 'new_alt': res['alt'][:200],
+                    })
+
+        # 3) robots.txt: política IA + sitemap (determinista, sin IA)
+        codes = set(audit.issue_ids.mapped('code'))
+        limit = fields.Datetime.now() - timedelta(days=self.cooldown_days or 30)
+
+        def open_site(ptype):
+            return Proposal.search_count([
+                ('website_id', '=', self.id), ('proposal_type', '=', ptype), '|',
+                ('state', 'in', ('proposed', 'approved')), ('create_date', '>=', limit)])
+        if self.connection_state == 'ok' and codes & {'ai_policy_missing', 'robots_no_sitemap', 'robots_missing'} \
+                and self.ai_policy != 'unmanaged' and not open_site('robots'):
+            current = self._wp().get_robots()
+            extra = current.get('extra_rules') or ''
+            if site.get('sitemap_url') and 'sitemap:' not in extra.lower() and 'robots_no_sitemap' in codes:
+                extra = (extra + '\nSitemap: %s' % site['sitemap_url']).strip()
+            Proposal.create({
+                'website_id': self.id, 'audit_id': audit.id, 'proposal_type': 'robots',
+                'target_url': self.url + '/robots.txt',
+                'old_content': current.get('extra_rules') or '', 'new_content': extra,
+                'old_ai_policy': current.get('ai_policy') or 'unmanaged', 'new_ai_policy': self.ai_policy,
+                'reason': 'Definir política de bots de IA y declarar sitemap.',
+            })
+
+        # 4) llms.txt
+        if self.connection_state == 'ok' and 'llms_missing' in codes and not open_site('llms'):
+            key_pages = self.page_ids.filtered(lambda p: p.status_code == 200).sorted(
+                'gsc_impressions', reverse=True)[:25]
+            ctx = dict(biz, url=self.url,
+                       paginas=[{'url': p.url, 'titulo': p.title, 'descripcion': (p.meta_description or '')[:140]}
+                                for p in key_pages])
+            try:
+                res = ai.llms_txt(ctx)
+            except AiError:
+                res = {}
+            if res.get('content'):
+                Proposal.create({
+                    'website_id': self.id, 'audit_id': audit.id, 'proposal_type': 'llms',
+                    'target_url': self.url + '/llms.txt',
+                    'old_content': (self._wp().get_llms() or {}).get('content') or '',
+                    'new_content': res['content'],
+                })
+
+    def _auto_apply(self, audit):
+        props = audit.proposal_ids.filtered(lambda p: p.state == 'proposed' and (
+            (p.proposal_type == 'image_alt' and self.auto_apply_alt) or
+            (p.proposal_type == 'post_meta' and self.auto_apply_meta)))
+        for p in props:
+            p.state = 'approved'
+            p.action_apply()
+
+    def _make_summary(self, audit, ai):
+        prev = self.audit_ids.filtered(lambda a: a.state == 'done' and a.id != audit.id).sorted(
+            'date', reverse=True)[:1]
+        metrics = self.metric_ids.sorted('date', reverse=True)[:2]
+        counts = {}
+        for i in audit.issue_ids:
+            key = '%s|%s|%s' % (i.severity, i.code, i.message if not i.page_id else '')
+            counts[key] = counts.get(key, 0) + 1
+        top = sorted(counts.items(), key=lambda kv: (rules.SEVERITY_WEIGHT[kv[0].split('|')[0]], kv[1]),
+                     reverse=True)[:20]
+        ctx = {
+            'web': self.name,
+            'puntuacion_anterior': prev.score if prev else None,
+            'paginas': audit.pages_crawled,
+            'problemas': [{'severidad': k.split('|')[0], 'codigo': k.split('|')[1],
+                           'detalle': k.split('|')[2], 'paginas': n} for k, n in top],
+            'metricas': [{'fecha': str(m.date), 'clics': m.clicks, 'impresiones': m.impressions,
+                          'posicion': round(m.position, 1), 'sesiones_organicas': m.organic_sessions,
+                          'lcp_ms': m.lcp_ms} for m in metrics],
+            'propuestas_nuevas': len(audit.proposal_ids),
+        }
+        return ai.audit_summary(ctx).get('summary') or ''
+
+    # ------------------------------------------------------------- impacto
+    @api.model
+    def _cron_measure_impact(self):
+        """Compara GSC 28 días antes vs 28 días después de aplicar cada cambio de metas."""
+        limit = fields.Datetime.now() - timedelta(days=28 + GSC_DELAY_DAYS)
+        props = self.env['gl.seo.proposal'].search([
+            ('state', '=', 'applied'), ('impact_measured', '=', False), ('proposal_type', '=', 'post_meta'),
+            ('applied_date', '<=', limit)], limit=200)
+        try:
+            g = self._get_google_client()
+        except GoogleError:
+            return
+        for p in props:
+            site = p.website_id
+            if not site.gsc_site_url or not p.page_id:
+                p.impact_measured = True
+                continue
+            applied = p.applied_date.date()
+            filt = [{'dimension': 'page', 'operator': 'equals', 'expression': p.page_id.url}]
+            try:
+                before = g.gsc_query(site.gsc_site_url, applied - timedelta(days=28), applied - timedelta(days=1),
+                                     filters=filt)
+                after = g.gsc_query(site.gsc_site_url, applied + timedelta(days=1), applied + timedelta(days=28),
+                                    filters=filt)
+            except GoogleError as e:
+                _logger.info('GL SEO: impacto no medido para %s: %s', p.id, e)
+                continue
+            b = before[0] if before else {}
+            a = after[0] if after else {}
+            p.write({
+                'clicks_before': b.get('clicks', 0), 'impressions_before': b.get('impressions', 0),
+                'position_before': b.get('position', 0),
+                'clicks_after': a.get('clicks', 0), 'impressions_after': a.get('impressions', 0),
+                'position_after': a.get('position', 0), 'impact_measured': True,
+            })

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form_gl_seo" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.gl.seo</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="base.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="inside">
+                <app data-string="SEO" string="SEO" name="gl_seo" logo="/gl_seo/static/description/icon.png"
+                     groups="gl_seo.group_gl_seo_manager">
+                    <block title="Servidor de IA (local, OpenAI-compatible)" name="gl_seo_ai">
+                        <setting string="Endpoint" help="Ollama: http://IP:11434 · vLLM: http://IP:8000">
+                            <field name="gl_seo_ai_base_url"/>
+                        </setting>
+                        <setting string="Modelos" help="Nombre exacto como aparece en 'ollama list'.">
+                            <div class="content-group">
+                                <div class="row"><label for="gl_seo_ai_model" class="col-lg-4 o_light_label"/>
+                                    <field name="gl_seo_ai_model"/></div>
+                                <div class="row"><label for="gl_seo_ai_vision_model" class="col-lg-4 o_light_label"/>
+                                    <field name="gl_seo_ai_vision_model"/></div>
+                                <div class="row"><label for="gl_seo_ai_api_key" class="col-lg-4 o_light_label"/>
+                                    <field name="gl_seo_ai_api_key" password="True"/></div>
+                            </div>
+                            <button name="action_gl_seo_test_ai" type="object" string="Probar IA" class="btn-link"
+                                    icon="oi-arrow-right"/>
+                        </setting>
+                    </block>
+                    <block title="Google (solo lectura)" name="gl_seo_google">
+                        <setting string="Cuenta de servicio"
+                                 help="Pega el JSON completo. Añade su email como lector en Search Console, GA4 y Tag Manager.">
+                            <field name="gl_seo_google_sa_json" password="True"/>
+                        </setting>
+                        <setting string="PageSpeed Insights" help="API key de Google Cloud con PageSpeed Insights API habilitada.">
+                            <field name="gl_seo_psi_api_key" password="True"/>
+                        </setting>
+                    </block>
+                </app>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="action_gl_seo_settings" model="ir.actions.act_window">
+        <field name="name">Ajustes</field>
+        <field name="res_model">res.config.settings</field>
+        <field name="view_mode">form</field>
+        <field name="view_id" ref="res_config_settings_view_form_gl_seo"/>
+        <field name="context">{'module': 'gl_seo'}</field>
+    </record>
+</odoo>
