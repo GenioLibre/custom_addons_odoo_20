@@ -32,6 +32,7 @@
         <field name="arch" type="xml">
             <form string="Confección">
                 <header>
+                    <button name="action_open_portal" string="Ver portal del cliente" type="object" class="btn-secondary" icon="fa-globe"/>
                     <button name="action_reopen_order" string="Reabrir" type="object" class="btn-primary" invisible="not done"/>
                     <field name="state"
                            widget="statusbar"
@@ -63,6 +64,16 @@
                             <field name="delivery_date" readonly="done"/>
                             <field name="delivery_days_left" string="Entrega" readonly="1"/>
                             <field name="schedule_status" invisible="1"/>
+                        </group>
+                    </group>
+                    <group string="Portal del cliente">
+                        <group colspan="2">
+                            <field name="portal_url" widget="CopyClipboardChar" invisible="not portal_url"/>
+                            <div colspan="2">
+                                <button name="action_generate_portal_url" string="Generar enlace" type="object" class="btn-primary" icon="fa-link" invisible="portal_url"/>
+                                <button name="action_regenerate_portal_url" string="Regenerar enlace" type="object" class="btn-link" icon="fa-refresh" invisible="not portal_url"
+                                        confirm="El enlace anterior dejará de funcionar. ¿Continuar?"/>
+                            </div>
                         </group>
                     </group>
                     <notebook>

@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="confection_portal_page" name="Portal de confección Tithor">
+        <html lang="es">
+        <head>
+            <meta charset="utf-8"/>
+            <meta name="viewport" content="width=device-width, initial-scale=1"/>
+            <meta name="robots" content="noindex, nofollow"/>
+            <title t-esc="'Pedido %s · Tithor' % order.name"/>
+            <link rel="preconnect" href="https://fonts.googleapis.com"/>
+            <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+            <style>
+                :root { --navy:#2c3153; --navy-2:#3b4170; --yellow:#f8d843; --bg:#f4f5f9; --text:#2c3153; --muted:#6b7090; --line:#e3e5ee; }
+                * { box-sizing:border-box; }
+                body { margin:0; font-family:'Montserrat',Arial,sans-serif; background:var(--bg); color:var(--text); }
+                .topbar { background:#fff; border-bottom:4px solid var(--yellow); }
+                .topbar .wrap { display:flex; align-items:center; justify-content:space-between; padding:18px 20px; }
+                .topbar img { height:40px; }
+                .topbar .tag { font-size:12px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+                .wrap { max-width:980px; margin:0 auto; padding:0 20px; }
+                .hero { background:linear-gradient(135deg,var(--navy) 0%,var(--navy-2) 100%); color:#fff; padding:40px 0 90px; }
+                .hero small { color:var(--yellow); font-weight:700; letter-spacing:.14em; text-transform:uppercase; font-size:12px; }
+                .hero h1 { margin:8px 0 6px; font-size:34px; font-weight:800; }
+                .hero p { margin:0; opacity:.85; }
+                .badge { display:inline-block; margin-top:18px; background:var(--yellow); color:var(--navy); font-weight:700; padding:8px 16px; border-radius:999px; font-size:14px; }
+                .card { background:#fff; border-radius:16px; box-shadow:0 10px 30px rgba(44,49,83,.08); padding:28px; margin-bottom:22px; }
+                .overlap { margin-top:-60px; }
+                .card h2 { margin:0 0 18px; font-size:18px; font-weight:700; display:flex; align-items:center; gap:10px; }
+                .card h2:before { content:''; width:6px; height:20px; background:var(--yellow); border-radius:3px; }
+                .progress-head { display:flex; justify-content:space-between; font-weight:600; font-size:14px; margin-bottom:8px; }
+                .bar { height:10px; background:var(--line); border-radius:999px; overflow:hidden; margin-bottom:28px; }
+                .bar span { display:block; height:100%; background:linear-gradient(90deg,var(--yellow),#ffe777); border-radius:999px; }
+                .steps { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; position:relative; }
+                .step { text-align:center; position:relative; }
+                .step:not(:last-child):after { content:''; position:absolute; top:22px; left:calc(50% + 26px); right:calc(-50% + 26px); height:3px; background:var(--line); border-radius:2px; }
+                .step.done:not(:last-child):after { background:var(--navy); }
+                .dot { width:46px; height:46px; margin:0 auto 10px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:800; border:3px solid var(--line); background:#fff; color:var(--muted); }
+                .step.done .dot { background:var(--navy); border-color:var(--navy); color:var(--yellow); }
+                .step.current .dot { background:var(--yellow); border-color:var(--navy); color:var(--navy); box-shadow:0 0 0 6px rgba(248,216,67,.35); }
+                .step .lbl { font-size:13px; font-weight:700; }
+                .step.pending .lbl { color:var(--muted); font-weight:500; }
+                .now { margin-top:26px; background:#fffbe6; border-left:5px solid var(--yellow); padding:14px 18px; border-radius:10px; font-size:14px; }
+                .now b { color:var(--navy); }
+                .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:18px; }
+                .kv span { display:block; font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); font-weight:600; margin-bottom:4px; }
+                .kv b { font-size:16px; }
+                table { width:100%; border-collapse:collapse; font-size:14px; }
+                th { text-align:left; font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); padding:10px 8px; border-bottom:2px solid var(--line); }
+                td { padding:12px 8px; border-bottom:1px solid var(--line); }
+                td.num, th.num { text-align:right; white-space:nowrap; }
+                .cols { display:grid; grid-template-columns:2fr 1fr; gap:22px; }
+                .mockup img { width:100%; border-radius:12px; border:1px solid var(--line); }
+                footer { background:var(--navy); color:#c9cbe0; text-align:center; padding:26px 20px; font-size:13px; margin-top:20px; }
+                footer b { color:var(--yellow); }
+                @media (max-width:760px) {
+                    .hero h1 { font-size:26px; }
+                    .steps { grid-template-columns:1fr; gap:0; }
+                    .step { display:flex; align-items:center; gap:14px; text-align:left; padding:8px 0; }
+                    .step .dot { margin:0; flex:0 0 46px; }
+                    .step:not(:last-child):after { top:58px; left:21px; right:auto; width:3px; height:calc(100% - 46px); }
+                    .cols { grid-template-columns:1fr; }
+                    .card { padding:20px; }
+                }
+            </style>
+        </head>
+        <body>
+            <div class="topbar"><div class="wrap">
+                <img src="/gl_tithor/static/src/img/tithor_logo.png" alt="Tithor"/>
+                <span class="tag">Seguimiento de pedido</span>
+            </div></div>
+
+            <section class="hero"><div class="wrap">
+                <small>Orden de confección</small>
+                <h1 t-esc="order.name"/>
+                <p>Hola <t t-esc="order.partner_id.name or 'cliente'"/>, aquí puedes ver en tiempo real el avance de tu pedido.</p>
+                <span class="badge">
+                    <t t-if="order.state == 'done'">✓ Pedido entregado</t>
+                    <t t-else="">Etapa actual: <t t-esc="current_step['label']"/></t>
+                </span>
+            </div></section>
+
+            <main class="wrap">
+                <div class="card overlap">
+                    <h2>Proceso de tu pedido</h2>
+                    <div class="progress-head"><span>Avance general</span><span t-esc="'%s%%' % progress"/></div>
+                    <div class="bar"><span t-attf-style="width: #{progress}%"/></div>
+                    <div class="steps">
+                        <t t-foreach="steps" t-as="step">
+                            <div t-attf-class="step #{step['status']}">
+                                <div class="dot">
+                                    <t t-if="step['status'] == 'done'">✓</t>
+                                    <t t-else="" t-esc="step['num']"/>
+                                </div>
+                                <div class="lbl" t-esc="step['label']"/>
+                            </div>
+                        </t>
+                    </div>
+                    <div class="now"><b t-esc="current_step['label'] + ':'"/> <t t-esc="current_step['desc']"/></div>
+                </div>
+
+                <div class="card">
+                    <h2>Información del pedido</h2>
+                    <div class="grid">
+                        <div class="kv"><span>Cliente</span><b t-esc="order.partner_id.name or '-'"/></div>
+                        <div class="kv"><span>Orden de venta</span><b t-esc="order.sale_order_id.name"/></div>
+                        <div class="kv"><span>Fecha del pedido</span><b t-esc="order.sale_date_order and order.sale_date_order.strftime('%d/%m/%Y') or '-'"/></div>
+                        <div class="kv"><span>Inicio de producción</span><b t-esc="order.sent_date and order.sent_date.strftime('%d/%m/%Y') or '-'"/></div>
+                        <div class="kv"><span>Entrega estimada</span><b t-esc="order.delivery_date and order.delivery_date.strftime('%d/%m/%Y') or '-'"/></div>
+                        <div class="kv" t-if="order.delivery_days_left"><span>Estado de entrega</span><b t-esc="order.delivery_days_left"/></div>
+                        <div class="kv" t-if="delivery_label"><span>Tipo de envío</span><b t-esc="delivery_label"/></div>
+                        <div class="kv" t-if="order.delivery_code"><span>Código de envío</span><b t-esc="order.delivery_code"/></div>
+                    </div>
+                </div>
+
+                <div t-attf-class="#{'cols' if order.mockup_image else ''}">
+                    <div class="card">
+                        <h2>Detalle de prendas</h2>
+                        <table>
+                            <thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Total</th></tr></thead>
+                            <tbody>
+                                <tr t-foreach="lines" t-as="line">
+                                    <td t-esc="line.name"/>
+                                    <td class="num" t-esc="'%g' % line.product_uom_qty"/>
+                                    <td class="num" t-out="line.price_total" t-options="{'widget': 'monetary', 'display_currency': order.currency_id}"/>
+                                </tr>
+                            </tbody>
+                            <tfoot><tr>
+                                <td colspan="2" style="text-align:right;font-weight:700;border:0">Total</td>
+                                <td class="num" style="font-weight:800;border:0" t-out="order.sale_amount_total" t-options="{'widget': 'monetary', 'display_currency': order.currency_id}"/>
+                            </tr></tfoot>
+                        </table>
+                    </div>
+                    <div class="card mockup" t-if="order.mockup_image">
+                        <h2>Diseño</h2>
+                        <img t-attf-src="/confeccion/#{order.id}/#{token}/mockup" alt="Diseño del pedido"/>
+                    </div>
+                </div>
+            </main>
+
+            <footer>
+                <b>TITHOR</b> · Gracias por tu confianza. Actualizado el <t t-esc="today.strftime('%d/%m/%Y')"/>.
+            </footer>
+        </body>
+        </html>
+    </template>
+</odoo>

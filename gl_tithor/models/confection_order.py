@@ -1,3 +1,4 @@
+import uuid
 from datetime import timedelta
 
 from odoo import _, api, fields, models
@@ -79,6 +80,31 @@ class GlConfectionOrder(models.Model):
         string='Reposiciones',
         copy=True,
     )
+    portal_token = fields.Char(string='Token del portal', copy=False, readonly=True, groups='base.group_user')
+    portal_url = fields.Char(string='Enlace para el cliente', compute='_compute_portal_url')
+
+    @api.depends('portal_token')
+    def _compute_portal_url(self):
+        base_url = self.env['ir.config_parameter'].sudo().get_param('web.base.url', '')
+        for order in self:
+            order.portal_url = (
+                f"{base_url}/confeccion/{order.id}/{order.portal_token}" if order.portal_token else False
+            )
+
+    def action_generate_portal_url(self):
+        for order in self.filtered(lambda o: not o.portal_token):
+            order.portal_token = uuid.uuid4().hex
+        return True
+
+    def action_regenerate_portal_url(self):
+        for order in self:
+            order.portal_token = uuid.uuid4().hex
+        return True
+
+    def action_open_portal(self):
+        self.ensure_one()
+        self.action_generate_portal_url()
+        return {'type': 'ir.actions.act_url', 'url': self.portal_url, 'target': 'new'}
 
     def _bind_confection_attachments(self):
         for order in self:

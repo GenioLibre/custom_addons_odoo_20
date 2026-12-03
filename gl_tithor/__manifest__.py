@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': "TITHOR - Custom Development",
-    'version': '20.0.1.1.2',
+    'version': '20.0.1.2.0',
     'author': 'GenioLibre',
 
     'summary': """
@@ -28,6 +28,7 @@
         'views/gl_sale_order_line_views.xml',
         'views/gl_purchase_order_views.xml',
 
+        'views/gl_confection_portal_templates.xml',
         'report/gl_print_recibo_venta.xml',
         'report/gl_sale_pre_quote.xml',
         'report/gl_sale_order_report.xml',
