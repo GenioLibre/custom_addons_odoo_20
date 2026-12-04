@@ -37,8 +37,8 @@ class GlConfectionPortal(http.Controller):
             steps.append({'label': label, 'desc': desc, 'status': status, 'num': idx + 1})
         progress = 100 if order.state == 'done' else round(current * 100 / (len(STEPS) - 1))
         lines = order.sale_order_id.order_line.filtered(lambda l: not l.display_type and l.product_id)
-        return request.render('gl_tithor.confection_portal_page', {
-            'order': order,
+        html = request.env['ir.qweb'].sudo()._render('gl_tithor.confection_portal_page', {
+            'conf': order,
             'steps': steps,
             'current_step': steps[current],
             'progress': progress,
@@ -46,7 +46,11 @@ class GlConfectionPortal(http.Controller):
             'token': token,
             'today': fields.Date.context_today(order),
             'delivery_label': dict(order._fields['delivery_type'].selection).get(order.delivery_type),
-        }, headers={'X-Robots-Tag': 'noindex, nofollow'})
+        })
+        return request.make_response(
+            '<!DOCTYPE html>\n' + str(html),
+            [('Content-Type', 'text/html; charset=utf-8'), ('X-Robots-Tag', 'noindex, nofollow')],
+        )
 
     @http.route('/confeccion/<int:order_id>/<string:token>/mockup', type='http', auth='public', sitemap=False)
     def confection_portal_mockup(self, order_id, token, **kw):

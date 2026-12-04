@@ -6,7 +6,7 @@
             <meta charset="utf-8"/>
             <meta name="viewport" content="width=device-width, initial-scale=1"/>
             <meta name="robots" content="noindex, nofollow"/>
-            <title t-esc="'Pedido %s · Tithor' % order.name"/>
+            <title t-esc="'Pedido %s · Tithor' % conf.name"/>
             <link rel="preconnect" href="https://fonts.googleapis.com"/>
             <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
             <style>
@@ -71,11 +71,11 @@
 
             <section class="hero"><div class="wrap">
                 <small>Orden de confección</small>
-                <h1 t-esc="order.name"/>
-                <p>Hola <t t-esc="order.partner_id.name or 'cliente'"/>, aquí puedes ver en tiempo real el avance de tu pedido.</p>
+                <h1 t-esc="conf.name"/>
+                <p>Hola <t t-esc="conf.partner_id.name or 'cliente'"/>, aquí puedes ver en tiempo real el avance de tu pedido.</p>
                 <span class="badge">
-                    <t t-if="order.state == 'done'">✓ Pedido entregado</t>
-                    <t t-if="order.state != 'done'">Etapa actual: <t t-esc="current_step['label']"/></t>
+                    <t t-if="conf.state == 'done'">✓ Pedido entregado</t>
+                    <t t-if="conf.state != 'done'">Etapa actual: <t t-esc="current_step['label']"/></t>
                 </span>
             </div></section>
 
@@ -101,18 +101,18 @@
                 <div class="card">
                     <h2>Información del pedido</h2>
                     <div class="grid">
-                        <div class="kv"><span>Cliente</span><b t-esc="order.partner_id.name or '-'"/></div>
-                        <div class="kv"><span>Orden de venta</span><b t-esc="order.sale_order_id.name"/></div>
-                        <div class="kv"><span>Fecha del pedido</span><b t-esc="order.sale_date_order and order.sale_date_order.strftime('%d/%m/%Y') or '-'"/></div>
-                        <div class="kv"><span>Inicio de producción</span><b t-esc="order.sent_date and order.sent_date.strftime('%d/%m/%Y') or '-'"/></div>
-                        <div class="kv"><span>Entrega estimada</span><b t-esc="order.delivery_date and order.delivery_date.strftime('%d/%m/%Y') or '-'"/></div>
-                        <div class="kv" t-if="order.delivery_days_left"><span>Estado de entrega</span><b t-esc="order.delivery_days_left"/></div>
+                        <div class="kv"><span>Cliente</span><b t-esc="conf.partner_id.name or '-'"/></div>
+                        <div class="kv"><span>Orden de venta</span><b t-esc="conf.sale_order_id.name"/></div>
+                        <div class="kv"><span>Fecha del pedido</span><b t-esc="conf.sale_date_order and conf.sale_date_order.strftime('%d/%m/%Y') or '-'"/></div>
+                        <div class="kv"><span>Inicio de producción</span><b t-esc="conf.sent_date and conf.sent_date.strftime('%d/%m/%Y') or '-'"/></div>
+                        <div class="kv"><span>Entrega estimada</span><b t-esc="conf.delivery_date and conf.delivery_date.strftime('%d/%m/%Y') or '-'"/></div>
+                        <div class="kv" t-if="conf.delivery_days_left"><span>Estado de entrega</span><b t-esc="conf.delivery_days_left"/></div>
                         <div class="kv" t-if="delivery_label"><span>Tipo de envío</span><b t-esc="delivery_label"/></div>
-                        <div class="kv" t-if="order.delivery_code"><span>Código de envío</span><b t-esc="order.delivery_code"/></div>
+                        <div class="kv" t-if="conf.delivery_code"><span>Código de envío</span><b t-esc="conf.delivery_code"/></div>
                     </div>
                 </div>
 
-                <div t-attf-class="#{'cols' if order.mockup_image else ''}">
+                <div t-attf-class="#{'cols' if conf.mockup_image else ''}">
                     <div class="card">
                         <h2>Detalle de prendas</h2>
                         <table>
@@ -121,18 +121,18 @@
                                 <tr t-foreach="lines" t-as="line">
                                     <td t-esc="line.name"/>
                                     <td class="num" t-esc="'%g' % line.product_uom_qty"/>
-                                    <td class="num" t-out="line.price_total" t-options="{'widget': 'monetary', 'display_currency': order.currency_id}"/>
+                                    <td class="num" t-out="line.price_total" t-options="{'widget': 'monetary', 'display_currency': conf.currency_id}"/>
                                 </tr>
                             </tbody>
                             <tfoot><tr>
                                 <td colspan="2" style="text-align:right;font-weight:700;border:0">Total</td>
-                                <td class="num" style="font-weight:800;border:0" t-out="order.sale_amount_total" t-options="{'widget': 'monetary', 'display_currency': order.currency_id}"/>
+                                <td class="num" style="font-weight:800;border:0" t-out="conf.sale_amount_total" t-options="{'widget': 'monetary', 'display_currency': conf.currency_id}"/>
                             </tr></tfoot>
                         </table>
                     </div>
-                    <div class="card mockup" t-if="order.mockup_image">
+                    <div class="card mockup" t-if="conf.mockup_image">
                         <h2>Diseño</h2>
-                        <img t-attf-src="/confeccion/#{order.id}/#{token}/mockup" alt="Diseño del pedido"/>
+                        <img t-attf-src="/confeccion/#{conf.id}/#{token}/mockup" alt="Diseño del pedido"/>
                     </div>
                 </div>
             </main>
