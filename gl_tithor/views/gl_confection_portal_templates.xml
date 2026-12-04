@@ -48,14 +48,18 @@
                 th { text-align:left; font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); padding:10px 8px; border-bottom:2px solid var(--line); }
                 td { padding:12px 8px; border-bottom:1px solid var(--line); }
                 td.num, th.num { text-align:right; white-space:nowrap; }
-                .cols { display:grid; grid-template-columns:2fr 1fr; gap:22px; }
+                .order-items { margin-top:22px; overflow-x:auto; }
+                .order-delivery { margin-top:24px; padding-top:20px; border-top:1px solid var(--line); }
+                .order-delivery h3 { margin:0 0 14px; font-size:16px; }
+                .portal-gallery { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; }
+                .portal-gallery + .portal-files { margin-top:16px; }
                 .portal-files { display:grid; gap:14px; min-width:0; }
                 .portal-file { margin:0; min-width:0; border:1px solid var(--line); border-radius:12px; background:var(--bg); overflow:hidden; }
                 .portal-image-link { display:block; position:relative; cursor:zoom-in; text-decoration:none; }
                 .portal-image-link:focus-visible { outline:3px solid var(--navy); outline-offset:-3px; }
                 .portal-image-link span { position:absolute; right:8px; bottom:8px; padding:5px 8px; border-radius:6px; background:var(--navy); color:#fff; font-size:11px; font-weight:700; }
                 .portal-image-link:hover span { background:var(--navy-2); }
-                .portal-files .portal-file img { display:block; aspect-ratio:4 / 3; object-fit:contain; background:#fff; border:0; border-radius:0; }
+                .portal-gallery .portal-file img { display:block; aspect-ratio:4 / 3; object-fit:contain; background:#fff; border:0; border-radius:0; }
                 .portal-file-name { display:block; font-size:13px; font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
                 .portal-file figcaption { padding:10px 12px; }
                 .portal-document { display:grid; gap:10px; padding:12px; }
@@ -73,7 +77,7 @@
                     .step { display:flex; align-items:center; gap:14px; text-align:left; padding:8px 0; }
                     .step .dot { margin:0; flex:0 0 46px; }
                     .step:not(:last-child):after { top:58px; left:21px; right:auto; width:3px; height:calc(100% - 46px); }
-                    .cols { grid-template-columns:1fr; }
+                    .portal-gallery { grid-template-columns:repeat(2,minmax(0,1fr)); }
                     .card { padding:20px; }
                 }
             </style>
@@ -123,27 +127,7 @@
                         <div class="kv"><span>Entrega estimada</span><b t-out="conf.delivery_date and conf.delivery_date.strftime('%d/%m/%Y') or '-'"/></div>
                         <div class="kv" t-if="conf.delivery_days_left"><span>Estado de entrega</span><b t-out="conf.delivery_days_left"/></div>
                     </div>
-                </div>
-
-                <div class="card mockup" t-if="show_delivery">
-                    <h2>Despacho</h2>
-                    <div class="grid">
-                        <div class="kv"><span>Fecha de entrega</span><b t-out="conf.delivery_date and conf.delivery_date.strftime('%d/%m/%Y') or '-'"/></div>
-                        <div class="kv" t-if="delivery_label"><span>Tipo de envío</span><b t-out="delivery_label"/></div>
-                        <div class="kv" t-if="conf.delivery_notes"><span>Notas de entrega</span><div class="delivery-notes" t-out="conf.delivery_notes"/></div>
-                    </div>
-                    <div class="kv delivery-voucher" t-if="conf.delivery_voucher">
-                        <span>Comprobante</span>
-                        <a class="portal-image-link" t-attf-href="/confeccion/#{conf.id}/#{token}/imagen/comprobante" aria-label="Ampliar comprobante de entrega" target="_blank" rel="noopener">
-                            <img t-attf-src="/confeccion/#{conf.id}/#{token}/imagen/comprobante" alt="Comprobante de entrega" loading="lazy"/>
-                            <span aria-hidden="true">Ampliar</span>
-                        </a>
-                    </div>
-                </div>
-
-                <div t-attf-class="#{'cols' if attachments or conf.sewing_photo else ''}">
-                    <div class="card">
-                        <h2>Detalle de prendas</h2>
+                    <div class="order-items">
                         <table>
                             <thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Total</th></tr></thead>
                             <tbody>
@@ -159,32 +143,55 @@
                             </tr></tfoot>
                         </table>
                     </div>
-                    <div class="card mockup" t-if="attachments or conf.sewing_photo">
-                        <h2>Archivos</h2>
-                        <div class="portal-files">
-                            <t t-foreach="attachments" t-as="attachment">
-                                <t t-set="file_url" t-valuef="/confeccion/#{conf.id}/#{token}/archivos/#{attachment.id}"/>
-                                <figure class="portal-file" t-if="attachment.mimetype in preview_mimetypes">
-                                    <a class="portal-image-link" t-att-href="file_url" t-att-aria-label="'Ampliar imagen: ' + attachment.name" target="_blank" rel="noopener">
-                                        <img t-att-src="file_url" t-att-alt="attachment.name" loading="lazy"/>
-                                        <span aria-hidden="true">Ampliar</span>
-                                    </a>
-                                    <figcaption class="portal-file-name" t-out="attachment.name"/>
-                                </figure>
-                                <div class="portal-file portal-document" t-else="">
-                                    <span class="portal-file-name" t-out="attachment.name"/>
-                                    <a class="portal-download" t-att-href="file_url" download=""
-                                       t-att-aria-label="'Descargar ' + attachment.name">Descargar</a>
-                                </div>
-                            </t>
-                            <figure class="portal-file" t-if="conf.sewing_photo">
-                                <a class="portal-image-link" t-attf-href="/confeccion/#{conf.id}/#{token}/imagen/confeccion" aria-label="Ampliar foto de confección" target="_blank" rel="noopener">
-                                    <img t-attf-src="/confeccion/#{conf.id}/#{token}/imagen/confeccion" alt="Foto de confección" loading="lazy"/>
+                    <div class="order-delivery mockup" t-if="show_delivery">
+                        <h3>Despacho</h3>
+                        <div class="grid">
+                            <div class="kv"><span>Fecha de entrega</span><b t-out="conf.delivery_date and conf.delivery_date.strftime('%d/%m/%Y') or '-'"/></div>
+                            <div class="kv" t-if="delivery_label"><span>Tipo de envío</span><b t-out="delivery_label"/></div>
+                            <div class="kv" t-if="conf.delivery_notes"><span>Notas de entrega</span><div class="delivery-notes" t-out="conf.delivery_notes"/></div>
+                        </div>
+                        <div class="kv delivery-voucher" t-if="conf.delivery_voucher">
+                            <span>Comprobante</span>
+                            <a class="portal-image-link" t-attf-href="/confeccion/#{conf.id}/#{token}/imagen/comprobante" aria-label="Ampliar comprobante de entrega" target="_blank" rel="noopener">
+                                <img t-attf-src="/confeccion/#{conf.id}/#{token}/imagen/comprobante" alt="Comprobante de entrega" loading="lazy"/>
+                                <span aria-hidden="true">Ampliar</span>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card mockup" t-if="attachments or conf.sewing_photo">
+                    <h2>Archivos</h2>
+                    <t t-set="images" t-value="attachments.filtered_domain([('mimetype', 'in', list(preview_mimetypes))])"/>
+                    <t t-set="documents" t-value="attachments - images"/>
+                    <div class="portal-gallery" t-if="images or conf.sewing_photo">
+                        <t t-foreach="images" t-as="attachment">
+                            <t t-set="file_url" t-valuef="/confeccion/#{conf.id}/#{token}/archivos/#{attachment.id}"/>
+                            <figure class="portal-file">
+                                <a class="portal-image-link" t-att-href="file_url" t-att-aria-label="'Ampliar imagen: ' + attachment.name" target="_blank" rel="noopener">
+                                    <img t-att-src="file_url" t-att-alt="attachment.name" loading="lazy"/>
                                     <span aria-hidden="true">Ampliar</span>
                                 </a>
-                                <figcaption class="portal-file-name">Foto de confección</figcaption>
+                                <figcaption class="portal-file-name" t-out="attachment.name"/>
                             </figure>
-                        </div>
+                        </t>
+                        <figure class="portal-file" t-if="conf.sewing_photo">
+                            <a class="portal-image-link" t-attf-href="/confeccion/#{conf.id}/#{token}/imagen/confeccion" aria-label="Ampliar foto de confección" target="_blank" rel="noopener">
+                                <img t-attf-src="/confeccion/#{conf.id}/#{token}/imagen/confeccion" alt="Foto de confección" loading="lazy"/>
+                                <span aria-hidden="true">Ampliar</span>
+                            </a>
+                            <figcaption class="portal-file-name">Foto de confección</figcaption>
+                        </figure>
+                    </div>
+                    <div class="portal-files" t-if="documents">
+                        <t t-foreach="documents" t-as="attachment">
+                            <t t-set="file_url" t-valuef="/confeccion/#{conf.id}/#{token}/archivos/#{attachment.id}"/>
+                            <div class="portal-file portal-document">
+                                <span class="portal-file-name" t-out="attachment.name"/>
+                                <a class="portal-download" t-att-href="file_url" download=""
+                                   t-att-aria-label="'Descargar ' + attachment.name">Descargar</a>
+                            </div>
+                        </t>
                     </div>
                 </div>
             </main>
