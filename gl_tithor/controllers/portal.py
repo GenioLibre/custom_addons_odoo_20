@@ -1,8 +1,10 @@
-import base64
 import hmac
 
 from odoo import fields, http
 from odoo.http import request
+from odoo.tools.mimetypes import guess_mimetype
+
+PREVIEW_MIMETYPES = {'image/jpeg', 'image/png', 'image/gif', 'image/webp'}
 
 STEPS = [
     ('design', 'Diseño', 'Preparamos y aprobamos el diseño de tus prendas.'),
@@ -44,6 +46,9 @@ class GlConfectionPortal(http.Controller):
             'progress': progress,
             'lines': lines,
             'token': token,
+            'attachments': (order.design_file_ids | order.printing_file_ids).filtered(lambda item: item.type == 'binary').sorted('id'),
+            'preview_mimetypes': PREVIEW_MIMETYPES,
+            'show_delivery': state == 'delivery',
             'today': fields.Date.context_today(order),
             'delivery_label': dict(order._fields['delivery_type'].selection).get(order.delivery_type),
         })
@@ -57,6 +62,43 @@ class GlConfectionPortal(http.Controller):
         order = self._get_order(order_id, token)
         if not order or not order.mockup_image:
             return request.not_found()
-        data = base64.b64decode(order.mockup_image)
+        data = order.mockup_image.content
         mimetype = 'image/png' if data[:4] == b'\x89PNG' else 'image/jpeg'
         return request.make_response(data, [('Content-Type', mimetype), ('Cache-Control', 'private, max-age=300')])
+
+    @http.route('/confeccion/<int:order_id>/<string:token>/archivos/<int:attachment_id>',
+                type='http', auth='public', sitemap=False)
+    def confection_portal_attachment(self, order_id, token, attachment_id, **kw):
+        order = self._get_order(order_id, token)
+        if not order:
+            return request.not_found()
+        attachments = order.design_file_ids | order.printing_file_ids
+        attachment = attachments.filtered(lambda item: item.id == attachment_id and item.type == 'binary')
+        if not attachment:
+            return request.not_found()
+        stream = attachment._to_http_stream()
+        stream.public = False
+        return stream.get_response(as_attachment=attachment.mimetype not in PREVIEW_MIMETYPES)
+
+    @http.route('/confeccion/<int:order_id>/<string:token>/imagen/<string:kind>',
+                type='http', auth='public', sitemap=False)
+    def confection_portal_image(self, order_id, token, kind, **kw):
+        order = self._get_order(order_id, token)
+        if not order:
+            return request.not_found()
+        if kind == 'confeccion':
+            image = order.sewing_photo
+        elif kind == 'comprobante' and order.state in ('delivery', 'replacement'):
+            image = order.delivery_voucher
+        else:
+            return request.not_found()
+        if not image:
+            return request.not_found()
+        data = image.content
+        mimetype = guess_mimetype(data)
+        if mimetype not in PREVIEW_MIMETYPES:
+            return request.not_found()
+        return request.make_response(data, [
+            ('Content-Type', mimetype),
+            ('Cache-Control', 'private, no-store'),
+        ])

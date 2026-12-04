@@ -44,7 +44,6 @@ class GlConfectionOrder(models.Model):
         'confection_id',
         'attachment_id',
         string='Archivos',
-        domain="[('mimetype', 'ilike', 'image/')]",
     )
     mockup_image = fields.Image(string='Mockup', compute='_compute_mockup_image')
 
@@ -54,7 +53,6 @@ class GlConfectionOrder(models.Model):
         'confection_id',
         'attachment_id',
         string='Ficha Técnica',
-        domain="[('mimetype', 'ilike', 'image/')]",
     )
     printing_supplier_id = fields.Many2one('res.partner', string='Proveedor')
     printing_pickup_date = fields.Date(string='Fecha de Recojo')
@@ -87,8 +85,12 @@ class GlConfectionOrder(models.Model):
     def _compute_portal_url(self):
         for order in self:
             order.portal_url = (
-                f"{order.get_base_url()}/confeccion/{order.id}/{order.portal_token}" if order.portal_token else False
+                f"{order.get_base_url().rstrip('/')}{order._get_portal_path()}" if order.portal_token else False
             )
+
+    def _get_portal_path(self):
+        self.ensure_one()
+        return f"/confeccion/{self.id}/{self.portal_token}"
 
     def action_generate_portal_url(self):
         for order in self.filtered(lambda o: not o.portal_token):
@@ -103,7 +105,7 @@ class GlConfectionOrder(models.Model):
     def action_open_portal(self):
         self.ensure_one()
         self.action_generate_portal_url()
-        return {'type': 'ir.actions.act_url', 'url': self.portal_url, 'target': 'new'}
+        return {'type': 'ir.actions.act_url', 'url': self._get_portal_path(), 'target': 'new'}
 
     def _bind_confection_attachments(self):
         for order in self:

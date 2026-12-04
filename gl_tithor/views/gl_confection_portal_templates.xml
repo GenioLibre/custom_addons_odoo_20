@@ -6,7 +6,7 @@
             <meta charset="utf-8"/>
             <meta name="viewport" content="width=device-width, initial-scale=1"/>
             <meta name="robots" content="noindex, nofollow"/>
-            <title t-esc="'Pedido %s · Tithor' % conf.name"/>
+            <title t-out="'Pedido %s · Tithor' % conf.name"/>
             <link rel="preconnect" href="https://fonts.googleapis.com"/>
             <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
             <style>
@@ -49,6 +49,21 @@
                 td { padding:12px 8px; border-bottom:1px solid var(--line); }
                 td.num, th.num { text-align:right; white-space:nowrap; }
                 .cols { display:grid; grid-template-columns:2fr 1fr; gap:22px; }
+                .portal-files { display:grid; gap:14px; min-width:0; }
+                .portal-file { margin:0; min-width:0; border:1px solid var(--line); border-radius:12px; background:var(--bg); overflow:hidden; }
+                .portal-image-link { display:block; position:relative; cursor:zoom-in; text-decoration:none; }
+                .portal-image-link:focus-visible { outline:3px solid var(--navy); outline-offset:-3px; }
+                .portal-image-link span { position:absolute; right:8px; bottom:8px; padding:5px 8px; border-radius:6px; background:var(--navy); color:#fff; font-size:11px; font-weight:700; }
+                .portal-image-link:hover span { background:var(--navy-2); }
+                .portal-files .portal-file img { display:block; aspect-ratio:4 / 3; object-fit:contain; background:#fff; border:0; border-radius:0; }
+                .portal-file-name { display:block; font-size:13px; font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
+                .portal-file figcaption { padding:10px 12px; }
+                .portal-document { display:grid; gap:10px; padding:12px; }
+                .portal-download { justify-self:start; padding:7px 12px; border-radius:8px; background:var(--navy); color:#fff; font-size:12px; font-weight:700; text-decoration:none; }
+                .portal-download:hover { background:var(--navy-2); }
+                .portal-download:focus-visible { outline:3px solid var(--navy); outline-offset:3px; }
+                .delivery-notes { white-space:pre-wrap; }
+                .delivery-voucher { max-width:360px; margin-top:18px; }
                 .mockup img { width:100%; border-radius:12px; border:1px solid var(--line); }
                 footer { background:var(--navy); color:#c9cbe0; text-align:center; padding:26px 20px; font-size:13px; margin-top:20px; }
                 footer b { color:var(--yellow); }
@@ -71,56 +86,70 @@
 
             <section class="hero"><div class="wrap">
                 <small>Orden de confección</small>
-                <h1 t-esc="conf.name"/>
-                <p>Hola <t t-esc="conf.partner_id.name or 'cliente'"/>, aquí puedes ver en tiempo real el avance de tu pedido.</p>
+                <h1 t-out="conf.name"/>
+                <p>Hola <t t-out="conf.partner_id.name or 'cliente'"/>, aquí puedes ver en tiempo real el avance de tu pedido.</p>
                 <span class="badge">
                     <t t-if="conf.state == 'done'">✓ Pedido entregado</t>
-                    <t t-if="conf.state != 'done'">Etapa actual: <t t-esc="current_step['label']"/></t>
+                    <t t-if="conf.state != 'done'">Etapa actual: <t t-out="current_step['label']"/></t>
                 </span>
             </div></section>
 
             <main class="wrap">
                 <div class="card overlap">
                     <h2>Proceso de tu pedido</h2>
-                    <div class="progress-head"><span>Avance general</span><span t-esc="'%s%%' % progress"/></div>
+                    <div class="progress-head"><span>Avance general</span><span><t t-out="progress"/>%</span></div>
                     <div class="bar"><span t-attf-style="width: #{progress}%"/></div>
                     <div class="steps">
                         <t t-foreach="steps" t-as="step">
                             <div t-attf-class="step #{step['status']}">
                                 <div class="dot">
                                     <t t-if="step['status'] == 'done'">✓</t>
-                                    <t t-if="step['status'] != 'done'" t-esc="step['num']"/>
+                                    <t t-if="step['status'] != 'done'" t-out="step['num']"/>
                                 </div>
-                                <div class="lbl" t-esc="step['label']"/>
+                                <div class="lbl" t-out="step['label']"/>
                             </div>
                         </t>
                     </div>
-                    <div class="now"><b t-esc="current_step['label'] + ':'"/> <t t-esc="current_step['desc']"/></div>
+                    <div class="now"><b t-out="current_step['label'] + ':'"/> <t t-out="current_step['desc']"/></div>
                 </div>
 
                 <div class="card">
                     <h2>Información del pedido</h2>
                     <div class="grid">
-                        <div class="kv"><span>Cliente</span><b t-esc="conf.partner_id.name or '-'"/></div>
-                        <div class="kv"><span>Orden de venta</span><b t-esc="conf.sale_order_id.name"/></div>
-                        <div class="kv"><span>Fecha del pedido</span><b t-esc="conf.sale_date_order and conf.sale_date_order.strftime('%d/%m/%Y') or '-'"/></div>
-                        <div class="kv"><span>Inicio de producción</span><b t-esc="conf.sent_date and conf.sent_date.strftime('%d/%m/%Y') or '-'"/></div>
-                        <div class="kv"><span>Entrega estimada</span><b t-esc="conf.delivery_date and conf.delivery_date.strftime('%d/%m/%Y') or '-'"/></div>
-                        <div class="kv" t-if="conf.delivery_days_left"><span>Estado de entrega</span><b t-esc="conf.delivery_days_left"/></div>
-                        <div class="kv" t-if="delivery_label"><span>Tipo de envío</span><b t-esc="delivery_label"/></div>
-                        <div class="kv" t-if="conf.delivery_code"><span>Código de envío</span><b t-esc="conf.delivery_code"/></div>
+                        <div class="kv"><span>Cliente</span><b t-out="conf.partner_id.name or '-'"/></div>
+                        <div class="kv"><span>Orden de venta</span><b t-out="conf.sale_order_id.name"/></div>
+                        <div class="kv"><span>Fecha del pedido</span><b t-out="conf.sale_date_order and conf.sale_date_order.strftime('%d/%m/%Y') or '-'"/></div>
+                        <div class="kv"><span>Inicio de producción</span><b t-out="conf.sent_date and conf.sent_date.strftime('%d/%m/%Y') or '-'"/></div>
+                        <div class="kv"><span>Entrega estimada</span><b t-out="conf.delivery_date and conf.delivery_date.strftime('%d/%m/%Y') or '-'"/></div>
+                        <div class="kv" t-if="conf.delivery_days_left"><span>Estado de entrega</span><b t-out="conf.delivery_days_left"/></div>
                     </div>
                 </div>
 
-                <div t-attf-class="#{'cols' if conf.mockup_image else ''}">
+                <div class="card mockup" t-if="show_delivery">
+                    <h2>Despacho</h2>
+                    <div class="grid">
+                        <div class="kv"><span>Fecha de entrega</span><b t-out="conf.delivery_date and conf.delivery_date.strftime('%d/%m/%Y') or '-'"/></div>
+                        <div class="kv" t-if="delivery_label"><span>Tipo de envío</span><b t-out="delivery_label"/></div>
+                        <div class="kv" t-if="conf.delivery_notes"><span>Notas de entrega</span><div class="delivery-notes" t-out="conf.delivery_notes"/></div>
+                    </div>
+                    <div class="kv delivery-voucher" t-if="conf.delivery_voucher">
+                        <span>Comprobante</span>
+                        <a class="portal-image-link" t-attf-href="/confeccion/#{conf.id}/#{token}/imagen/comprobante" aria-label="Ampliar comprobante de entrega" target="_blank" rel="noopener">
+                            <img t-attf-src="/confeccion/#{conf.id}/#{token}/imagen/comprobante" alt="Comprobante de entrega" loading="lazy"/>
+                            <span aria-hidden="true">Ampliar</span>
+                        </a>
+                    </div>
+                </div>
+
+                <div t-attf-class="#{'cols' if attachments or conf.sewing_photo else ''}">
                     <div class="card">
                         <h2>Detalle de prendas</h2>
                         <table>
                             <thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Total</th></tr></thead>
                             <tbody>
                                 <tr t-foreach="lines" t-as="line">
-                                    <td t-esc="line.name"/>
-                                    <td class="num" t-esc="'%g' % line.product_uom_qty"/>
+                                    <td t-out="line.name"/>
+                                    <td class="num" t-out="'%g' % line.product_uom_qty"/>
                                     <td class="num" t-out="line.price_total" t-options="{'widget': 'monetary', 'display_currency': conf.currency_id}"/>
                                 </tr>
                             </tbody>
@@ -130,15 +159,38 @@
                             </tr></tfoot>
                         </table>
                     </div>
-                    <div class="card mockup" t-if="conf.mockup_image">
-                        <h2>Diseño</h2>
-                        <img t-attf-src="/confeccion/#{conf.id}/#{token}/mockup" alt="Diseño del pedido"/>
+                    <div class="card mockup" t-if="attachments or conf.sewing_photo">
+                        <h2>Archivos</h2>
+                        <div class="portal-files">
+                            <t t-foreach="attachments" t-as="attachment">
+                                <t t-set="file_url" t-valuef="/confeccion/#{conf.id}/#{token}/archivos/#{attachment.id}"/>
+                                <figure class="portal-file" t-if="attachment.mimetype in preview_mimetypes">
+                                    <a class="portal-image-link" t-att-href="file_url" t-att-aria-label="'Ampliar imagen: ' + attachment.name" target="_blank" rel="noopener">
+                                        <img t-att-src="file_url" t-att-alt="attachment.name" loading="lazy"/>
+                                        <span aria-hidden="true">Ampliar</span>
+                                    </a>
+                                    <figcaption class="portal-file-name" t-out="attachment.name"/>
+                                </figure>
+                                <div class="portal-file portal-document" t-else="">
+                                    <span class="portal-file-name" t-out="attachment.name"/>
+                                    <a class="portal-download" t-att-href="file_url" download=""
+                                       t-att-aria-label="'Descargar ' + attachment.name">Descargar</a>
+                                </div>
+                            </t>
+                            <figure class="portal-file" t-if="conf.sewing_photo">
+                                <a class="portal-image-link" t-attf-href="/confeccion/#{conf.id}/#{token}/imagen/confeccion" aria-label="Ampliar foto de confección" target="_blank" rel="noopener">
+                                    <img t-attf-src="/confeccion/#{conf.id}/#{token}/imagen/confeccion" alt="Foto de confección" loading="lazy"/>
+                                    <span aria-hidden="true">Ampliar</span>
+                                </a>
+                                <figcaption class="portal-file-name">Foto de confección</figcaption>
+                            </figure>
+                        </div>
                     </div>
                 </div>
             </main>
 
             <footer>
-                <b>TITHOR</b> · Gracias por tu confianza. Actualizado el <t t-esc="today.strftime('%d/%m/%Y')"/>.
+                <b>TITHOR</b> · Gracias por tu confianza. Actualizado el <t t-out="today.strftime('%d/%m/%Y')"/>.
             </footer>
         </body>
         </html>

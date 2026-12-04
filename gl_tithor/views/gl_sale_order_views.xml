@@ -83,8 +83,7 @@
                                 <field name="design_file_ids"
                                        widget="many2many_binary"
                                        context="{'default_res_model': 'gl.confection.order', 'default_res_id': id}"
-                                       readonly="done"
-                                       options="{'accepted_file_extensions': '.jpeg,.jpg,.png'}"/>
+                                       readonly="done"/>
                             </group>
                             <div class="text-end mt-2">
                                 <button name="action_next_stage" string="Pasar a Impresión" type="object" class="btn-primary" invisible="done or state != 'design'"/>
@@ -95,8 +94,7 @@
                                 <field name="printing_file_ids"
                                        widget="many2many_binary"
                                        context="{'default_res_model': 'gl.confection.order', 'default_res_id': id}"
-                                       readonly="done"
-                                       options="{'accepted_file_extensions': '.jpeg,.jpg,.png'}"/>
+                                       readonly="done"/>
                                 <field name="printing_supplier_id" readonly="done"/>
                                 <field name="printing_pickup_date" readonly="done"/>
                                 <field name="printing_notes" readonly="done"/>
