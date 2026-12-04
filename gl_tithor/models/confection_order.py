@@ -85,10 +85,9 @@ class GlConfectionOrder(models.Model):
 
     @api.depends('portal_token')
     def _compute_portal_url(self):
-        base_url = self.env['ir.config_parameter'].sudo().get_param('web.base.url', '')
         for order in self:
             order.portal_url = (
-                f"{base_url}/confeccion/{order.id}/{order.portal_token}" if order.portal_token else False
+                f"{order.get_base_url()}/confeccion/{order.id}/{order.portal_token}" if order.portal_token else False
             )
 
     def action_generate_portal_url(self):
