@@ -1,8 +1,8 @@
 import base64
+import hmac
 
 from odoo import fields, http
 from odoo.http import request
-from odoo.tools import consteq
 
 STEPS = [
     ('design', 'Diseño', 'Preparamos y aprobamos el diseño de tus prendas.'),
@@ -18,11 +18,11 @@ class GlConfectionPortal(http.Controller):
 
     def _get_order(self, order_id, token):
         order = request.env['gl.confection.order'].sudo().browse(order_id).exists()
-        if not order or not order.portal_token or not token or not consteq(order.portal_token, token):
+        if not order or not order.portal_token or not token or not hmac.compare_digest(order.portal_token, token):
             return None
         return order
 
-    @http.route('/confeccion/<int:order_id>/<string:token>', type='http', auth='public', website=False, sitemap=False)
+    @http.route('/confeccion/<int:order_id>/<string:token>', type='http', auth='public', sitemap=False)
     def confection_portal(self, order_id, token, **kw):
         order = self._get_order(order_id, token)
         if not order:
@@ -37,7 +37,7 @@ class GlConfectionPortal(http.Controller):
             steps.append({'label': label, 'desc': desc, 'status': status, 'num': idx + 1})
         progress = 100 if order.state == 'done' else round(current * 100 / (len(STEPS) - 1))
         lines = order.sale_order_id.order_line.filtered(lambda l: not l.display_type and l.product_id)
-        html = request.env['ir.ui.view'].sudo()._render_template('gl_tithor.confection_portal_page', {
+        return request.render('gl_tithor.confection_portal_page', {
             'order': order,
             'steps': steps,
             'current_step': steps[current],
@@ -46,13 +46,9 @@ class GlConfectionPortal(http.Controller):
             'token': token,
             'today': fields.Date.context_today(order),
             'delivery_label': dict(order._fields['delivery_type'].selection).get(order.delivery_type),
-        })
-        return request.make_response(
-            '<!DOCTYPE html>\n' + str(html),
-            [('Content-Type', 'text/html; charset=utf-8'), ('X-Robots-Tag', 'noindex, nofollow')],
-        )
+        }, headers={'X-Robots-Tag': 'noindex, nofollow'})
 
-    @http.route('/confeccion/<int:order_id>/<string:token>/mockup', type='http', auth='public', website=False, sitemap=False)
+    @http.route('/confeccion/<int:order_id>/<string:token>/mockup', type='http', auth='public', sitemap=False)
     def confection_portal_mockup(self, order_id, token, **kw):
         order = self._get_order(order_id, token)
         if not order or not order.mockup_image:
