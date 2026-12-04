@@ -89,7 +89,7 @@
                             <div t-attf-class="step #{step['status']}">
                                 <div class="dot">
                                     <t t-if="step['status'] == 'done'">✓</t>
-                                    <t t-else="" t-esc="step['num']"/>
+                                    <t t-else=""><t t-esc="step['num']"/></t>
                                 </div>
                                 <div class="lbl" t-esc="step['label']"/>
                             </div>
