@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="gl_tithor.GlConfectionStageTab">
-        <span t-ref="root" class="d-none" t-att-data-state="props.record.data[props.name]"/>
+        <span class="d-none" t-att-data-state="this.stage"/>
     </t>
 </templates>

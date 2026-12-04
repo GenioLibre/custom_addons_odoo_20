@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, onMounted, onPatched, useRef } from "@odoo/owl";
+import { Component, useProps } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { standardFieldProps } from "@web/views/fields/standard_field_props";
 
@@ -17,26 +17,24 @@ const STAGE_PAGE = {
 // Abre el tab de la etapa actual cuando cambia la etapa.
 export class GlConfectionStageTab extends Component {
     static template = "gl_tithor.GlConfectionStageTab";
-    static props = { ...standardFieldProps };
+    props = useProps(standardFieldProps);
+    lastState = null;
 
-    setup() {
-        this.root = useRef("root");
-        this.lastState = null;
-        onMounted(() => this.syncTab());
-        onPatched(() => this.syncTab());
-    }
-
-    syncTab() {
+    // Se lee en cada render: si la etapa cambió, abre su tab.
+    get stage() {
         const state = this.props.record.data[this.props.name];
-        if (state === this.lastState) {
-            return;
+        if (state !== this.lastState) {
+            this.lastState = state;
+            setTimeout(() => {
+                const link = document.querySelector(
+                    `.o_form_view .o_notebook_headers a[name="${STAGE_PAGE[state]}"]`
+                );
+                if (link && !link.classList.contains("active")) {
+                    link.click();
+                }
+            });
         }
-        this.lastState = state;
-        const sheet = this.root.el?.closest(".o_form_renderer, .o_form_view");
-        const link = sheet?.querySelector(`.o_notebook_headers a[name="${STAGE_PAGE[state]}"]`);
-        if (link && !link.classList.contains("active")) {
-            link.click();
-        }
+        return state;
     }
 }
 
