@@ -75,7 +75,7 @@
                 <p>Hola <t t-esc="order.partner_id.name or 'cliente'"/>, aquí puedes ver en tiempo real el avance de tu pedido.</p>
                 <span class="badge">
                     <t t-if="order.state == 'done'">✓ Pedido entregado</t>
-                    <t t-else="">Etapa actual: <t t-esc="current_step['label']"/></t>
+                    <t t-if="order.state != 'done'">Etapa actual: <t t-esc="current_step['label']"/></t>
                 </span>
             </div></section>
 
@@ -89,7 +89,7 @@
                             <div t-attf-class="step #{step['status']}">
                                 <div class="dot">
                                     <t t-if="step['status'] == 'done'">✓</t>
-                                    <t t-else=""><t t-esc="step['num']"/></t>
+                                    <t t-if="step['status'] != 'done'" t-esc="step['num']"/>
                                 </div>
                                 <div class="lbl" t-esc="step['label']"/>
                             </div>
