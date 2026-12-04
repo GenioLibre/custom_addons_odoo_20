@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': "TITHOR - Custom Development",
-    'version': '20.0.1.2.0',
+    'version': '20.0.1.2.1',
     'author': 'GenioLibre',
 
     'summary': """
@@ -37,6 +37,8 @@
         'web.assets_backend': [
             'gl_tithor/static/src/js/gl_many2many_attachment_preview.js',
             'gl_tithor/static/src/js/gl_delayed_reload.js',
+            'gl_tithor/static/src/js/gl_confection_stage_tab.js',
+            'gl_tithor/static/src/xml/gl_confection_stage_tab.xml',
             'gl_tithor/static/src/xml/gl_many2many_attachment_preview_template.xml',
         ],
     },

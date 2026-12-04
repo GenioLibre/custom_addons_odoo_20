@@ -76,6 +76,7 @@
                             </div>
                         </group>
                     </group>
+                    <field name="state" widget="gl_confection_stage_tab" nolabel="1" class="d-none"/>
                     <notebook>
                         <page string="Diseño" name="confection_design">
                             <group>
