@@ -25,6 +25,10 @@ class IemChurchMemberList(models.Model):
         default=False,
         tracking=True,
     )
+    predefined_list = fields.Boolean(
+        string="Lista predefinida", default=False, tracking=True,
+        help="El formulario web solo permite actualizar los datos de integrantes existentes.",
+    )
     vacancies = fields.Integer(
         string="Vacantes",
         default=0,

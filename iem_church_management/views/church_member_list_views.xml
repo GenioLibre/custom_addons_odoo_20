@@ -50,6 +50,7 @@
                         <group>
                             <field name="visibility" groups="base.group_system,iem_church_management.group_iem_admin,iem_church_management.group_iem_pastor_gobierno,iem_church_management.group_iem_pastor,iem_church_management.group_iem_discipulador" />
                             <field name="website_registration_enabled" />
+                            <field name="predefined_list" />
                             <field name="vacancies" />
                             <field name="predio_id" groups="base.group_system,iem_church_management.group_iem_admin" options="{'no_create': True, 'no_create_edit': True}" />
                             <field name="predio_id" groups="iem_church_management.group_iem_pastor_gobierno,iem_church_management.group_iem_pastor,iem_church_management.group_iem_discipulador" readonly="1" options="{'no_create': True, 'no_create_edit': True}" />

@@ -139,8 +139,10 @@ class IemChurchWebsite(http.Controller):
             "id": member_list.id,
             "name": member_list.name,
             "vacancies": member_list.vacancies,
+            "predefined_list": member_list.predefined_list,
             "vacancies_exhausted": (
-                member_list.vacancies > 0
+                not member_list.predefined_list
+                and member_list.vacancies > 0
                 and member_list.member_count >= member_list.vacancies
             ),
             "vacancies_remaining": (
@@ -171,7 +173,8 @@ class IemChurchWebsite(http.Controller):
 
     def _search_eligible_members_for_list(self, member_list, query=None, limit=20):
         member_model = request.env["church.member"].sudo()
-        domain = list(member_list._website_member_domain())
+        domain = ([("id", "in", member_list.member_line_ids.mapped("member_id").ids)]
+                  if member_list.predefined_list else list(member_list._website_member_domain()))
         cleaned_query = (query or "").strip()
         if cleaned_query:
             domain.extend([
@@ -621,6 +624,9 @@ class IemChurchWebsite(http.Controller):
         csrf=True,
     )
     def church_member_list_search_members(self, **kwargs):
+        verified_at = int(request.session.get(self._list_access_verified_at_key()) or 0)
+        if not request.session.get(self._list_access_verified_key()) or not verified_at or int(time.time()) - verified_at > self._access_verify_ttl_seconds():
+            return request.make_json_response({"ok": False, "message": "Valida nuevamente la clave de acceso."})
         member_list = self._get_online_member_list_by_id(kwargs.get("list_id"))
         if not member_list:
             return request.make_json_response(
@@ -632,6 +638,31 @@ class IemChurchWebsite(http.Controller):
                 "members": self._search_eligible_members_for_list(member_list, kwargs.get("query")),
             }
         )
+
+    @http.route(
+        ["/church/lista/registro/member_values"],
+        type="http", auth="public", website=True, methods=["POST"], csrf=True,
+    )
+    def church_member_list_member_values(self, **kwargs):
+        verified_at = int(request.session.get(self._list_access_verified_at_key()) or 0)
+        if not request.session.get(self._list_access_verified_key()) or not verified_at or int(time.time()) - verified_at > self._access_verify_ttl_seconds():
+            return request.make_json_response({"ok": False, "message": "Valida nuevamente la clave de acceso."})
+        member_list = self._get_online_member_list_by_id(kwargs.get("list_id"))
+        if not member_list or not member_list.predefined_list:
+            return request.make_json_response({"ok": False, "message": "Lista no válida."})
+        line = request.env["iem.church.member.list.line"].sudo().search([
+            ("list_id", "=", member_list.id),
+            ("member_id", "=", self._to_int_or_false(kwargs.get("member_id"))),
+        ], limit=1)
+        if not line:
+            return request.make_json_response({"ok": False, "message": "El miembro no pertenece a esta lista."})
+        return request.make_json_response({
+            "ok": True,
+            "extra_boolean": line.extra_boolean if member_list.show_boolean_extra else False,
+            "extra_amount": line.extra_amount if member_list.show_amount_extra else 0,
+            "extra_text": (line.extra_text or "") if member_list.show_text_extra else "",
+            "has_image": bool(line.extra_image) if member_list.show_image_extra else False,
+        })
 
     @http.route(
         ["/church/lista/registro/submit"],
@@ -688,7 +719,7 @@ class IemChurchWebsite(http.Controller):
                 error=_("La lista seleccionada no está habilitada para registro online."),
             )
 
-        if member_list.vacancies > 0 and member_list.member_count >= member_list.vacancies:
+        if not member_list.predefined_list and member_list.vacancies > 0 and member_list.member_count >= member_list.vacancies:
             return self._render_public_member_list_form(
                 form=form_values,
                 error=_("Vacantes agotadas."),
@@ -702,7 +733,7 @@ class IemChurchWebsite(http.Controller):
             )
 
         eligibility_domain = list(member_list._website_member_domain()) + [("id", "=", member.id)]
-        if not request.env["church.member"].sudo().search_count(eligibility_domain):
+        if not member_list.predefined_list and not request.env["church.member"].sudo().search_count(eligibility_domain):
             return self._render_public_member_list_form(
                 form=form_values,
                 error=_("El miembro no cumple las condiciones de la lista seleccionada."),
@@ -712,7 +743,11 @@ class IemChurchWebsite(http.Controller):
             [("list_id", "=", member_list.id), ("member_id", "=", member.id)],
             limit=1,
         )
-        if existing_line:
+        if member_list.predefined_list and not existing_line:
+            return self._render_public_member_list_form(
+                form=form_values, error=_("El miembro no pertenece a esta lista."),
+            )
+        if existing_line and not member_list.predefined_list:
             return self._render_public_member_list_form(
                 form=form_values,
                 error=_("El miembro ya fue agregado a esta lista."),
@@ -755,35 +790,36 @@ class IemChurchWebsite(http.Controller):
                 if uploaded and uploaded.filename:
                     image_file = uploaded
                     break
-            if not image_file:
+            if not image_file and not (member_list.predefined_list and existing_line.extra_image):
                 return self._render_public_member_list_form(
                     form=form_values,
                     error=_("El campo Imagen es obligatorio."),
                 )
-            if not (image_file.mimetype or "").startswith("image/"):
-                return self._render_public_member_list_form(
-                    form=form_values,
-                    error=_("El archivo de imagen no es válido."),
-                )
-            try:
-                image_bytes = image_file.read()
-                processed = image_process(
-                    image_bytes,
-                    size=(1024, 1024),
-                    verify_resolution=True,
-                    quality=75,
-                )
-                extra_vals["extra_image"] = BinaryBytes(processed) if processed else False
-            except Exception:
-                return self._render_public_member_list_form(
-                    form=form_values,
-                    error=_("No se pudo procesar la imagen. Usa una imagen válida."),
-                )
-            if not extra_vals.get("extra_image"):
-                return self._render_public_member_list_form(
-                    form=form_values,
-                    error=_("No se pudo procesar la imagen. Usa una imagen válida."),
-                )
+            if image_file:
+                if not (image_file.mimetype or "").startswith("image/"):
+                    return self._render_public_member_list_form(
+                        form=form_values,
+                        error=_("El archivo de imagen no es válido."),
+                    )
+                try:
+                    image_bytes = image_file.read()
+                    processed = image_process(
+                        image_bytes,
+                        size=(1024, 1024),
+                        verify_resolution=True,
+                        quality=75,
+                    )
+                    extra_vals["extra_image"] = BinaryBytes(processed) if processed else False
+                except Exception:
+                    return self._render_public_member_list_form(
+                        form=form_values,
+                        error=_("No se pudo procesar la imagen. Usa una imagen válida."),
+                    )
+                if not extra_vals.get("extra_image"):
+                    return self._render_public_member_list_form(
+                        form=form_values,
+                        error=_("No se pudo procesar la imagen. Usa una imagen válida."),
+                    )
 
         vals = {
             "list_id": member_list.id,
@@ -792,14 +828,17 @@ class IemChurchWebsite(http.Controller):
             **extra_vals,
         }
         try:
-            request.env["iem.church.member.list.line"].sudo().create(vals)
+            if member_list.predefined_list:
+                existing_line.write(extra_vals)
+            else:
+                request.env["iem.church.member.list.line"].sudo().create(vals)
         except (ValidationError, UserError) as exc:
             return self._render_public_member_list_form(form=form_values, error=str(exc))
 
         request.session[self._list_rate_limit_key()] = now
         request.session[self._list_access_verified_key()] = False
         request.session[self._list_access_verified_at_key()] = 0
-        return request.redirect("/church/lista/registro?submitted=1&member_name=%s" % quote(member.display_name or member.name or ""))
+        return request.redirect("/church/lista/registro?submitted=1&updated=%s&member_name=%s" % ("1" if member_list.predefined_list else "0", quote(member.display_name or member.name or "")))
 
     @http.route(
         ["/church/asistencia/registro"],

@@ -15,10 +15,10 @@
                         <t t-if="success">
                             <div class="alert alert-success js-public-success-message" role="alert">
                                 <t t-if="success_name">
-                                    El miembro <t t-esc="success_name"/> ha sido registrado exitosamente.
+                                    El miembro <t t-esc="success_name"/> <t t-out="'ha sido actualizado' if form.get('updated') == '1' else 'ha sido registrado'"/> exitosamente.
                                 </t>
                                 <t t-else="">
-                                    El miembro ha sido registrado exitosamente.
+                                    <t t-out="'Los datos han sido actualizados exitosamente.' if form.get('updated') == '1' else 'El miembro ha sido registrado exitosamente.'"/>
                                 </t>
                             </div>
                         </t>
@@ -62,6 +62,7 @@
                                             <option
                                                 t-att-value="list_data['id']"
                                                 t-att-selected="form.get('list_id') == str(list_data['id'])"
+                                                t-att-data-predefined="1 if list_data['predefined_list'] else 0"
                                                 t-att-data-show-boolean="1 if list_data['show_boolean_extra'] else 0"
                                                 t-att-data-show-amount="1 if list_data['show_amount_extra'] else 0"
                                                 t-att-data-show-text="1 if list_data['show_text_extra'] else 0"
@@ -223,6 +224,9 @@
 
                     let currentStep = 0;
                     let searchTimer = null;
+                    let existingImage = false;
+                    let valuesLoaded = false;
+                    function predefined() { return selectedListOption()?.dataset.predefined === "1"; }
 
                     function showClientMessage(type, text) {
                         if (!clientMessage) {
@@ -292,6 +296,9 @@
                         prevBtn.classList.toggle("d-none", currentStep === 0);
                         nextBtn.classList.toggle("d-none", currentStep === 0 || currentStep >= totalSteps() - 1);
                         submitBtn.classList.toggle("d-none", currentStep !== totalSteps() - 1);
+                        submitBtn.textContent = predefined() ? "Guardar cambios" : "Registrar";
+                        submitBtn.disabled = predefined() &amp;&amp; !valuesLoaded;
+                        if (predefined()) nextBtn.disabled = !valuesLoaded;
                         if (validateAccessBtn) {
                             validateAccessBtn.classList.toggle("d-none", currentStep !== 0);
                         }
@@ -311,7 +318,7 @@
                         updateRequiredState(booleanInput, currentStep === 2 &amp;&amp; !booleanRow.classList.contains("d-none"));
                         updateRequiredState(amountInput, currentStep === 2 &amp;&amp; !amountRow.classList.contains("d-none"));
                         updateRequiredState(textInput, currentStep === 2 &amp;&amp; !textRow.classList.contains("d-none"));
-                        updateRequiredState(imageInput, currentStep === 2 &amp;&amp; !imageRow.classList.contains("d-none"));
+                        updateRequiredState(imageInput, currentStep === 2 &amp;&amp; !imageRow.classList.contains("d-none") &amp;&amp; !existingImage);
                     }
 
                     function applyListConfiguration() {
@@ -380,7 +387,7 @@
                         if (memberSelected) {
                             memberSelected.textContent = memberName ? `Seleccionado: ${memberName}` : "";
                         }
-                        if (alreadyAdded === "1") {
+                        if (alreadyAdded === "1" &amp;&amp; !predefined()) {
                             showClientMessage("error", "El miembro ya fue agregado a esta lista.");
                             return;
                         }
@@ -401,17 +408,43 @@
                             const button = document.createElement("button");
                             button.type = "button";
                             button.className = `list-group-item list-group-item-action${member.already_added ? " text-muted" : ""}`;
-                            button.textContent = member.already_added ? `${member.name} (Ya agregado)` : member.name;
+                            button.textContent = member.already_added &amp;&amp; !predefined() ? `${member.name} (Ya agregado)` : member.name;
                             button.dataset.memberId = String(member.id);
                             button.dataset.memberName = member.name;
                             button.dataset.alreadyAdded = member.already_added ? "1" : "0";
-                            button.addEventListener("click", function () {
+                            button.addEventListener("click", async function () {
                                 setSelectedMember(
                                     button.dataset.memberId || "",
                                     button.dataset.memberName || "",
                                     button.dataset.alreadyAdded || "0"
                                 );
                                 hideMemberResults();
+                                if (predefined()) {
+                                    const listId = listSelect.value;
+                                    const memberId = memberIdInput.value;
+                                    valuesLoaded = false;
+                                    existingImage = false;
+                                    setStep(currentStep);
+                                    try {
+                                        const data = await postAndReadJson("/church/lista/registro/member_values", {list_id: listId, member_id: memberId});
+                                        if (listSelect.value !== listId || memberIdInput.value !== memberId) return;
+                                        if (!data.ok) {
+                                            showClientMessage("error", data.message);
+                                            return;
+                                        }
+                                        booleanInput.value = data.extra_boolean ? "true" : "false";
+                                        amountInput.value = data.extra_amount;
+                                        textInput.value = data.extra_text;
+                                        imageInput.value = "";
+                                        renderImagePreview(null);
+                                        existingImage = data.has_image;
+                                        if (existingImage) showClientMessage("info", "Imagen existente: se conservará si no seleccionas otra.");
+                                        valuesLoaded = true;
+                                        setStep(currentStep);
+                                    } catch (err) {
+                                        showClientMessage("error", "No se pudieron cargar los datos del integrante.");
+                                    }
+                                }
                             });
                             memberResults.appendChild(button);
                         });
@@ -438,7 +471,7 @@
                                 showClientMessage("error", payload.message || "No se pudieron cargar los miembros.");
                                 return;
                             }
-                            renderMemberResults(payload.members || []);
+                            if (listSelect.value === listId &amp;&amp; memberQueryInput.value.trim() === query) renderMemberResults(payload.members || []);
                         } catch (err) {
                             showClientMessage("error", "No se pudieron cargar los miembros en este momento.");
                         }
@@ -506,6 +539,13 @@
 
                     listSelect.addEventListener("change", function () {
                         showClientMessage("", "");
+                        valuesLoaded = false;
+                        existingImage = false;
+                        booleanInput.value = "";
+                        amountInput.value = "";
+                        textInput.value = "";
+                        imageInput.value = "";
+                        renderImagePreview(null);
                         setSelectedMember("", "", "0");
                         hideMemberResults();
                         applyListConfiguration();
@@ -514,6 +554,9 @@
                     if (memberQueryInput) {
                         memberQueryInput.addEventListener("input", function () {
                             memberIdInput.value = "";
+                            valuesLoaded = false;
+                            existingImage = false;
+                            if (predefined()) setStep(currentStep);
                             if (memberSelected) {
                                 memberSelected.textContent = "";
                             }
@@ -541,6 +584,7 @@
 
                     nextBtn.addEventListener("click", function () {
                         if (currentStep === 1) {
+                            if (predefined() &amp;&amp; !valuesLoaded) return;
                             if (!listSelect.value) {
                                 showClientMessage("error", "Selecciona una lista.");
                                 return;
