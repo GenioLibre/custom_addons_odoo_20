@@ -438,7 +438,7 @@
                                         imageInput.value = "";
                                         renderImagePreview(null);
                                         existingImage = data.has_image;
-                                        if (existingImage) showClientMessage("info", "Imagen existente: se conservará si no seleccionas otra.");
+                                        showClientMessage("success", hasFinalStep() ? "Miembro confirmado. Si deseas actualizar sus datos, haz clic en Siguiente." : "Miembro confirmado.");
                                         valuesLoaded = true;
                                         setStep(currentStep);
                                     } catch (err) {
