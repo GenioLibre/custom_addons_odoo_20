@@ -604,13 +604,10 @@ class IemChurchMemberListLine(models.Model):
     _description = "IEM Member List Line"
     _order = "id"
 
-    _sql_constraints = [
-        (
-            "iem_member_list_member_unique",
-            "unique(list_id, member_id)",
-            "El miembro ya existe en esta lista.",
-        ),
-    ]
+    _iem_member_list_member_unique = models.Constraint(
+        "unique(list_id, member_id)",
+        "El miembro ya existe en esta lista.",
+    )
 
     list_id = fields.Many2one(
         "iem.church.member.list",

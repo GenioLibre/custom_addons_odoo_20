@@ -11,13 +11,10 @@ class IemFinancialContributionType(models.Model):
     sequence = fields.Integer(default=10)
     active = fields.Boolean(default=True)
 
-    _sql_constraints = [
-        (
-            "iem_financial_contribution_type_name_uniq",
-            "unique(name)",
-            "El tipo de contribución ya existe.",
-        ),
-    ]
+    _iem_financial_contribution_type_name_uniq = models.Constraint(
+        "unique(name)",
+        "El tipo de contribución ya existe.",
+    )
 
 
 class IemFinancialPaymentMethod(models.Model):
@@ -29,13 +26,10 @@ class IemFinancialPaymentMethod(models.Model):
     sequence = fields.Integer(default=10)
     active = fields.Boolean(default=True)
 
-    _sql_constraints = [
-        (
-            "iem_financial_payment_method_name_uniq",
-            "unique(name)",
-            "El método de pago ya existe.",
-        ),
-    ]
+    _iem_financial_payment_method_name_uniq = models.Constraint(
+        "unique(name)",
+        "El método de pago ya existe.",
+    )
 
 
 class IemFinancialContribution(models.Model):

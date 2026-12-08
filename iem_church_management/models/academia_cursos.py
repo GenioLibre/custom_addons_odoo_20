@@ -74,13 +74,10 @@ class AcademiaMateria(models.Model):
     planned_class_count = fields.Integer(string="Número de clases", compute="_compute_class_count")
     class_ids = fields.One2many("academia.materia.clase", "materia_id", string="Clases")
 
-    _sql_constraints = [
-        (
-            "academia_materia_unique_name_per_course",
-            "unique(curso_id, name)",
-            "La materia ya existe para este curso.",
-        )
-    ]
+    _academia_materia_unique_name_per_course = models.Constraint(
+        "unique(curso_id, name)",
+        "La materia ya existe para este curso.",
+    )
 
     @api.depends("class_ids")
     def _compute_class_count(self):
@@ -107,13 +104,10 @@ class AcademiaPeriodoLectivo(models.Model):
     end_date = fields.Date(string="Fecha de fin", required=True)
     description = fields.Text(string="Descripción")
 
-    _sql_constraints = [
-        (
-            "academia_periodo_lectivo_name_unique",
-            "unique(name)",
-            "Ya existe un período lectivo con ese nombre.",
-        )
-    ]
+    _academia_periodo_lectivo_name_unique = models.Constraint(
+        "unique(name)",
+        "Ya existe un período lectivo con ese nombre.",
+    )
 
     @api.constrains("start_date", "end_date")
     def _check_dates(self):

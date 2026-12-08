@@ -35,13 +35,10 @@ class AcademiaAsistencia(models.Model):
 
     line_ids = fields.One2many("academia.asistencia.line", "asistencia_id", string="Asistencia")
 
-    _sql_constraints = [
-        (
-            "academia_asistencia_unique_session",
-            "unique(inscripcion_id, materia_id, clase_id)",
-            "Ya existe un cuadro de asistencia para esta inscripción, materia y clase.",
-        )
-    ]
+    _academia_asistencia_unique_session = models.Constraint(
+        "unique(inscripcion_id, materia_id, clase_id)",
+        "Ya existe un cuadro de asistencia para esta inscripción, materia y clase.",
+    )
 
     @api.constrains("inscripcion_id", "materia_id", "clase_id")
     def _check_integrity_and_hierarchy(self):
@@ -131,10 +128,7 @@ class AcademiaAsistenciaLine(models.Model):
     present = fields.Boolean(string="Asistió")
     note = fields.Char(string="Observación")
 
-    _sql_constraints = [
-        (
-            "academia_asistencia_line_unique_member",
-            "unique(asistencia_id, member_id)",
-            "El miembro ya está registrado en este cuadro de asistencia.",
-        )
-    ]
+    _academia_asistencia_line_unique_member = models.Constraint(
+        "unique(asistencia_id, member_id)",
+        "El miembro ya está registrado en este cuadro de asistencia.",
+    )

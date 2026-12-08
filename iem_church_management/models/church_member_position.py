@@ -11,6 +11,7 @@ class IemChurchMemberPositionOption(models.Model):
     sequence = fields.Integer(default=10)
     active = fields.Boolean(default=True)
 
-    _sql_constraints = [
-        ("iem_member_position_option_code_uniq", "unique(code)", "El codigo del cargo debe ser unico."),
-    ]
+    _iem_member_position_option_code_uniq = models.Constraint(
+        "unique(code)",
+        "El codigo del cargo debe ser unico.",
+    )

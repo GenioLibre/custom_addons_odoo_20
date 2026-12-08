@@ -112,13 +112,10 @@ class AcademiaInscripcionMember(models.Model):
     situation = fields.Selection(SITUATION_SELECTION, string="Situación", default="regular", required=True)
     student_type = fields.Selection(STUDENT_TYPE_SELECTION, string="Tipo de estudiante", default="presencial", required=True)
 
-    _sql_constraints = [
-        (
-            "academia_inscripcion_member_unique",
-            "unique(inscripcion_id, member_id)",
-            "El miembro ya está inscrito en esta inscripción.",
-        )
-    ]
+    _academia_inscripcion_member_unique = models.Constraint(
+        "unique(inscripcion_id, member_id)",
+        "El miembro ya está inscrito en esta inscripción.",
+    )
 
     @api.model_create_multi
     def create(self, vals_list):
