@@ -1,6 +1,6 @@
 {
     "name": "IEM Church Management",
-    "version": "20.0.1.1.8",
+    "version": "20.0.1.1.9",
     "category": "Industries",
     "summary": "Church membership and organizational structure management",
     "author": "IEM",
@@ -54,7 +54,12 @@
         ],
         "iem_church_management.assets_church_calendar": [
             ("include", "web._assets_helpers"),
-            ("include", "web.fullcalendar_lib"),
+            # Not web.fullcalendar_lib: its luxon3 plugin needs luxon, which is missing here.
+            "web/static/lib/fullcalendar/core/index.global.js",
+            "web/static/lib/fullcalendar/core/locales-all.global.js",
+            "web/static/lib/fullcalendar/daygrid/index.global.js",
+            "web/static/lib/fullcalendar/timegrid/index.global.js",
+            "web/static/lib/fullcalendar/list/index.global.js",
             "iem_church_management/static/src/js/website_church_calendar.js",
             "iem_church_management/static/src/scss/website_church_calendar.scss",
         ],
