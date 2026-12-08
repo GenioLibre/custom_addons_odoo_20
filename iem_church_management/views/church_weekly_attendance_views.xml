@@ -107,7 +107,7 @@
                     <filter string="Red" name="group_red" context="{'group_by': 'red_id'}" />
                     <filter string="Discipulado" name="group_discipulado" context="{'group_by': 'discipulado_id'}" />
                     <filter string="Célula" name="group_celula" context="{'group_by': 'celula_id'}" />
-                    <filter string="Semana" name="group_week" context="{'group_by': 'week_number'}" />
+                    <filter string="Semana" name="group_week" context="{'group_by': 'week_start:week'}" />
                 </group>
             </search>
         </field>

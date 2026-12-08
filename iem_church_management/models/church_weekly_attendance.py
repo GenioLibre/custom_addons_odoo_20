@@ -130,6 +130,28 @@ class IemChurchWeeklyAttendance(models.Model):
         }
         return "%02d %s" % (date_value.day, month_names[date_value.month])
 
+    def _web_read_group_groupby_formatter(self, groupby_spec, values):
+        """Label the weekly groups with their dates instead of Odoo's "W49 2026"."""
+        formatter = super()._web_read_group_groupby_formatter(groupby_spec, values)
+        if groupby_spec not in ("week_start:week", "week_end:week"):
+            return formatter
+        # Odoo's groups start on the first weekday of the user's language, ours on Monday.
+        weekday = 0 if groupby_spec == "week_start:week" else 6
+
+        def formatter_week_range(value):
+            group, domain = formatter(value)
+            if not value:
+                return group, domain
+            monday = value + timedelta(days=(weekday - value.weekday()) % 7 - weekday)
+            label = _("Semana %(week)s (%(start)s - %(end)s)") % {
+                "week": rec_week_number(monday.isocalendar().week),
+                "start": self._format_short_date(monday),
+                "end": self._format_short_date(monday + timedelta(days=6)),
+            }
+            return (group[0], label), domain
+
+        return formatter_week_range
+
     @api.constrains("week_number", "week_year", "week_start", "week_end")
     def _check_week_values(self):
         for rec in self:
@@ -285,8 +307,9 @@ class IemChurchWeeklyAttendance(models.Model):
     @api.model
     def _export_period_label(self, weeks):
         months = {1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril", 5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto", 9: "Setiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"}
-        labels = {(fields.Date.to_date(week[0]).month, fields.Date.to_date(week[0]).year) for week in weeks}
-        return ", ".join(f"{months[month]} {year}" for month, year in sorted(labels))
+        # A week belongs to the month in which it ends, as in the month filter.
+        labels = {(fields.Date.to_date(week[1]).year, fields.Date.to_date(week[1]).month) for week in weeks}
+        return ", ".join(f"{months[month]} {year}" for year, month in sorted(labels))
 
     @api.model
     def _export_week_label(self, week):

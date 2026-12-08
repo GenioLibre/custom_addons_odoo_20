@@ -60,7 +60,9 @@
                                             class="form-control"
                                             required="required"
                                             t-att-value="form.get('week_key') or current_week_key"
+                                            aria-describedby="iem_weekly_week_range"
                                         />
+                                        <div id="iem_weekly_week_range" class="form-text" aria-live="polite"></div>
                                     </div>
                                     <div class="col-12 col-md-6 mb-3">
                                         <label class="form-label">Predio</label>
@@ -498,7 +500,27 @@
 
                     celulaInput.addEventListener("change", clearLoadedAttendance);
 
+                    function showWeekRange() {
+                        const match = /^(\d{4})-W(\d{2})$/.exec(weekInput.value);
+                        const rangeBox = document.getElementById("iem_weekly_week_range");
+                        if (!match) {
+                            rangeBox.textContent = "";
+                            return;
+                        }
+                        // January 4th is always in the first ISO week.
+                        const monday = new Date(Date.UTC(Number(match[1]), 0, 4));
+                        monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7 + (Number(match[2]) - 1) * 7);
+                        const sunday = new Date(monday);
+                        sunday.setUTCDate(sunday.getUTCDate() + 6);
+                        const format = (day) => day.toLocaleDateString("es-PE", {
+                            day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
+                        });
+                        rangeBox.textContent = "Semana " + match[2] + ": del " + format(monday) + " al " + format(sunday);
+                    }
+                    showWeekRange();
+
                     weekInput.addEventListener("change", function () {
+                        showWeekRange();
                         clearLoadedAttendance();
                         refreshDiscipuladoStatus();
                     });
