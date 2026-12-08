@@ -1,0 +1,14 @@
+<odoo>
+    <record id="calendar_calendar_view_form_iem" model="ir.ui.view">
+        <field name="name">calendar.calendar.view.form.iem</field>
+        <field name="model">calendar.calendar</field>
+        <field name="inherit_id" ref="calendar.calendar_calendar_view_form"/>
+        <field name="arch" type="xml">
+            <field name="name" position="after">
+                <field name="iem_red_id" placeholder="Buscar red..."
+                       readonly="id and user_access_role != 'owner'"
+                       options="{'no_create': True, 'no_open': True}"/>
+            </field>
+        </field>
+    </record>
+</odoo>

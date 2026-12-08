@@ -1,0 +1,44 @@
+<odoo>
+    <template id="church_calendar_page" name="Calendario de redes">
+        <t t-call="website.layout">
+            <t t-set="additional_title">Calendario</t>
+            <div id="wrap">
+                <section class="pt32 pb32">
+                    <div class="container">
+                        <h1 class="text-center mb-4">Calendario</h1>
+                        <div t-if="not redes" class="alert alert-info">
+                            Todavía no hay calendarios publicados.
+                        </div>
+                        <div t-else="" id="iem_church_calendar">
+                            <div class="iem_calendar_filters d-flex flex-wrap justify-content-center gap-2 mb-4"
+                                 role="group" aria-label="Filtrar por red">
+                                <button type="button" class="btn btn-outline-secondary active" data-red-id="" aria-pressed="true">
+                                    Todas las redes
+                                </button>
+                                <button t-foreach="redes" t-as="red" type="button"
+                                        class="btn btn-outline-secondary" t-att-data-red-id="red['id']" aria-pressed="false">
+                                    <span class="iem_calendar_dot" t-attf-style="background-color: #{red['color']}"/>
+                                    <t t-out="red['name']"/>
+                                </button>
+                            </div>
+                            <div class="iem_calendar_error alert alert-danger d-none" role="alert">
+                                No se pudieron cargar los eventos. Inténtalo de nuevo en unos minutos.
+                            </div>
+                            <div class="iem_calendar_view"/>
+                            <dialog class="iem_calendar_dialog" aria-labelledby="iem_calendar_dialog_title">
+                                <h2 id="iem_calendar_dialog_title" class="h4"/>
+                                <p class="iem_calendar_dialog_red mb-1"/>
+                                <p class="iem_calendar_dialog_date mb-1"/>
+                                <p class="iem_calendar_dialog_location mb-1"/>
+                                <form method="dialog" class="text-end mt-3">
+                                    <button class="btn btn-primary">Cerrar</button>
+                                </form>
+                            </dialog>
+                        </div>
+                    </div>
+                </section>
+            </div>
+            <t t-if="redes" t-call-assets="iem_church_management.assets_church_calendar"/>
+        </t>
+    </template>
+</odoo>

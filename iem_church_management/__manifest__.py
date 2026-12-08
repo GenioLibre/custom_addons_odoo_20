@@ -1,11 +1,11 @@
 {
     "name": "IEM Church Management",
-    "version": "20.0.1.1.7",
+    "version": "20.0.1.1.8",
     "category": "Industries",
     "summary": "Church membership and organizational structure management",
     "author": "IEM",
     "license": "LGPL-3",
-    "depends": ["base", "web", "contacts", "privacy_lookup", "base_import", "website", "auth_signup"],
+    "depends": ["base", "web", "contacts", "calendar", "privacy_lookup", "base_import", "website", "auth_signup"],
     "data": [
         "security/iem_church_management_groups.xml",
         "security/iem_church_management_rules.xml",
@@ -19,6 +19,7 @@
         "data/auth_signup_mail_templates.xml",
         "data/mail_security_layout.xml",
         "data/church_cell_reporting_cron.xml",
+        "data/website_church_calendar_menu.xml",
         "report/church_member_registration_report.xml",
         "report/church_member_registration_report_templates.xml",
         "views/church_member_view.xml",
@@ -32,12 +33,14 @@
         "views/church_weekly_attendance_views.xml",
         "views/church_cell_reporting_views.xml",
         "views/church_organization_views.xml",
+        "views/calendar_calendar_views.xml",
         "views/res_config_settings_view.xml",
         "views/res_partner_view.xml",
         "views/res_users_view.xml",
         "views/website_church_member_form.xml",
         "views/website_church_member_list_form.xml",
         "views/website_church_weekly_attendance_form.xml",
+        "views/website_church_calendar.xml",
     ],
     "assets": {
         "web.assets_backend": [
@@ -48,6 +51,12 @@
         "web.assets_backend_lazy": [
             "iem_church_management/static/src/js/church_weekly_attendance_pivot.js",
             "iem_church_management/static/src/xml/church_weekly_attendance_pivot.xml",
+        ],
+        "iem_church_management.assets_church_calendar": [
+            ("include", "web._assets_helpers"),
+            ("include", "web.fullcalendar_lib"),
+            "iem_church_management/static/src/js/website_church_calendar.js",
+            "iem_church_management/static/src/scss/website_church_calendar.scss",
         ],
     },
     "installable": True,
