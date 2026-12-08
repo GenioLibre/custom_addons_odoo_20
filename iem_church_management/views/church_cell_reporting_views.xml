@@ -78,10 +78,12 @@
             <form string="Reporte mensual de células" delete="0" duplicate="0">
                 <sheet>
                     <group>
-                        <field name="month"/>
-                        <field name="discipulado_id" options="{'no_create': True, 'no_open': True}"/>
+                        <field name="period"/>
+                        <field name="red_id" options="{'no_create': True, 'no_open': True}"/>
+                        <field name="discipulado_id" domain="[('red_id', '=?', red_id)]" options="{'no_create': True, 'no_open': True}"/>
                     </group>
                     <button name="action_open_followups" type="object" string="Ver personas en seguimiento" class="btn-secondary mb-3"/>
+                    <button name="action_export_xlsx" type="object" string="Exportar a Excel" class="btn-secondary mb-3 ms-2"/>
                     <field name="report_html" nolabel="1"/>
                 </sheet>
             </form>

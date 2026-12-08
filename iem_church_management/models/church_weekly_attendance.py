@@ -18,8 +18,12 @@ class IemChurchWeeklyAttendance(models.Model):
     celula_id = fields.Many2one("iem.church.celula", string="Célula", required=True, ondelete="restrict", tracking=True)
     week_year = fields.Integer(string="Año", required=True, tracking=True)
     week_number = fields.Integer(string="Semana", required=True, tracking=True)
-    week_start = fields.Date(string="Inicio de semana", required=True, tracking=True)
-    week_end = fields.Date(string="Fin de semana", required=True, tracking=True)
+    week_start = fields.Date(
+        string="Inicio de semana", compute="_compute_week_dates", store=True, precompute=True, tracking=True,
+    )
+    week_end = fields.Date(
+        string="Fin de semana", compute="_compute_week_dates", store=True, precompute=True, tracking=True,
+    )
     predio_id = fields.Many2one(
         "iem.church.predio",
         string="Predio",
@@ -76,6 +80,16 @@ class IemChurchWeeklyAttendance(models.Model):
         "UNIQUE(celula_id, week_year, week_number)",
         "Ya existe un registro de asistencia para esta célula y semana.",
     )
+
+    @api.depends("week_year", "week_number")
+    def _compute_week_dates(self):
+        for rec in self:
+            try:
+                rec.week_start = date.fromisocalendar(rec.week_year, rec.week_number, 1)
+                rec.week_end = rec.week_start + timedelta(days=6)
+            except ValueError:
+                # Incomplete form or a week that does not exist: _check_week_values explains it on save.
+                rec.week_start = rec.week_end = False
 
     @api.depends("celula_id", "week_year", "week_number", "week_start", "week_end")
     def _compute_name(self):
@@ -159,8 +173,10 @@ class IemChurchWeeklyAttendance(models.Model):
                 raise ValidationError(_("La semana debe estar entre 1 y 53."))
             if rec.week_year < 1900:
                 raise ValidationError(_("El año no es válido."))
-            if rec.week_start and rec.week_end and rec.week_end < rec.week_start:
-                raise ValidationError(_("La fecha final no puede ser menor que la fecha inicial."))
+            if not rec.week_start or not rec.week_end:
+                raise ValidationError(_("El año %(year)s no tiene semana %(week)s.") % {
+                    "year": rec.week_year, "week": rec.week_number,
+                })
 
     @api.model
     def week_values_from_iso(self, week_key):
