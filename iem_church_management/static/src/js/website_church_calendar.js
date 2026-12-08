@@ -18,12 +18,39 @@
             height: "auto",
             initialView: isMobile ? "listMonth" : "dayGridMonth",
             headerToolbar: {
-                left: "prev,next today",
-                center: "title",
-                right: "dayGridMonth,timeGridWeek,listMonth",
+                left: "title",
+                center: "",
+                // Seven columns with hours do not fit on a phone.
+                right: isMobile
+                    ? "today prev,next dayGridMonth,listMonth"
+                    : "today prev,next dayGridMonth,timeGridWeek,listMonth",
             },
-            dayMaxEvents: 4,
+            fixedWeekCount: false,
+            dayMaxEvents: 3,
+            moreLinkContent: ({ num }) => (isMobile ? `+${num}` : `+${num} más`),
+            listDayFormat: { weekday: "long", day: "numeric", month: "long" },
+            listDaySideFormat: false,
+            eventDisplay: "block",
+            eventInteractive: true,
             eventTimeFormat: { hour: "numeric", minute: "2-digit", hour12: true },
+            slotLabelFormat: { hour: "numeric", hour12: true },
+            scrollTime: "07:00:00",
+            views: {
+                dayGridMonth: { displayEventEnd: false },
+                timeGridWeek: { displayEventEnd: false, dayHeaderFormat: { weekday: "short", day: "numeric" } },
+                listMonth: { displayEventEnd: !isMobile },
+            },
+            // FullCalendar has no height per view: only the week scrolls, starting in the morning.
+            datesSet: ({ view }) => {
+                const height = view.type === "timeGridWeek" ? 680 : "auto";
+                if (calendar.getOption("height") !== height) {
+                    calendar.setOption("height", height);
+                    window.requestAnimationFrame(() => calendar.scrollToTime("07:00:00"));
+                }
+            },
+            eventDidMount: ({ event, el }) => {
+                el.style.setProperty("--iem-red-color", event.extendedProps.redColor);
+            },
             events: {
                 url: "/church/calendario/eventos",
                 extraParams: () => ({ red_id: redId }),
@@ -41,14 +68,22 @@
             const setText = (selector, text) => {
                 const element = dialog.querySelector(selector);
                 element.textContent = text;
-                element.classList.toggle("d-none", !text);
+                (element.closest("[data-detail]") || element).classList.toggle("d-none", !text);
             };
+            dialog.style.setProperty("--iem-red-color", event.extendedProps.redColor);
             setText("#iem_calendar_dialog_title", event.title);
             setText(".iem_calendar_dialog_red", event.extendedProps.red);
             setText(".iem_calendar_dialog_date", event.formatRange(format));
             setText(".iem_calendar_dialog_location", event.extendedProps.location);
             dialog.showModal();
         }
+
+        // A click on the dialog element itself is a click on its backdrop.
+        dialog.addEventListener("click", (ev) => {
+            if (ev.target === dialog) {
+                dialog.close();
+            }
+        });
 
         function selectRed(value) {
             redId = value;

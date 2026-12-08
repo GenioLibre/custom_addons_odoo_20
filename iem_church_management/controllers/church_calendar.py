@@ -80,7 +80,7 @@ class IemChurchCalendarController(http.Controller):
             "start": start.isoformat(),
             "end": end.isoformat(),
             "allDay": event.allday,
-            "color": color,
+            "redColor": color,
             "red": event.calendar_id.iem_red_id.name,
             "location": event.location or "",
         }

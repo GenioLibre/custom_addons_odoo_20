@@ -3,36 +3,48 @@
         <t t-call="website.layout">
             <t t-set="additional_title">Calendario</t>
             <div id="wrap">
-                <section class="pt32 pb32">
+                <section class="pt48 pb64">
                     <div class="container">
-                        <h1 class="text-center mb-4">Calendario</h1>
-                        <div t-if="not redes" class="alert alert-info">
-                            Todavía no hay calendarios publicados.
+                        <div t-if="not redes">
+                            <h1>Calendario</h1>
+                            <div class="alert alert-info">Todavía no hay calendarios publicados.</div>
                         </div>
                         <div t-else="" id="iem_church_calendar">
-                            <div class="iem_calendar_filters d-flex flex-wrap justify-content-center gap-2 mb-4"
-                                 role="group" aria-label="Filtrar por red">
-                                <button type="button" class="btn btn-outline-secondary active" data-red-id="" aria-pressed="true">
-                                    Todas las redes
-                                </button>
-                                <button t-foreach="redes" t-as="red" type="button"
-                                        class="btn btn-outline-secondary" t-att-data-red-id="red['id']" aria-pressed="false">
-                                    <span class="iem_calendar_dot" t-attf-style="background-color: #{red['color']}"/>
-                                    <t t-out="red['name']"/>
-                                </button>
+                            <div class="iem_calendar_header">
+                                <h1>Calendario</h1>
+                                <div class="iem_calendar_filters" role="group" aria-label="Filtrar por red">
+                                    <button type="button" class="iem_calendar_filter active" data-red-id="" aria-pressed="true">
+                                        Todas las redes
+                                    </button>
+                                    <button t-foreach="redes" t-as="red" type="button" class="iem_calendar_filter"
+                                            t-att-data-red-id="red['id']" aria-pressed="false">
+                                        <span class="iem_calendar_dot" t-attf-style="background-color: #{red['color']}"/>
+                                        <t t-out="red['name']"/>
+                                    </button>
+                                </div>
                             </div>
                             <div class="iem_calendar_error alert alert-danger d-none" role="alert">
                                 No se pudieron cargar los eventos. Inténtalo de nuevo en unos minutos.
                             </div>
                             <div class="iem_calendar_view"/>
                             <dialog class="iem_calendar_dialog" aria-labelledby="iem_calendar_dialog_title">
-                                <h2 id="iem_calendar_dialog_title" class="h4"/>
-                                <p class="iem_calendar_dialog_red mb-1"/>
-                                <p class="iem_calendar_dialog_date mb-1"/>
-                                <p class="iem_calendar_dialog_location mb-1"/>
-                                <form method="dialog" class="text-end mt-3">
-                                    <button class="btn btn-primary">Cerrar</button>
-                                </form>
+                                <div class="iem_calendar_dialog_body">
+                                    <p class="iem_calendar_dialog_red"/>
+                                    <h2 id="iem_calendar_dialog_title"/>
+                                    <dl>
+                                        <div data-detail="date">
+                                            <dt>Fecha</dt>
+                                            <dd class="iem_calendar_dialog_date"/>
+                                        </div>
+                                        <div data-detail="location">
+                                            <dt>Lugar</dt>
+                                            <dd class="iem_calendar_dialog_location"/>
+                                        </div>
+                                    </dl>
+                                    <form method="dialog">
+                                        <button class="btn btn-primary w-100">Cerrar</button>
+                                    </form>
+                                </div>
                             </dialog>
                         </div>
                     </div>

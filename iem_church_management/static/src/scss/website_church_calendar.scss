@@ -1,36 +1,376 @@
 #iem_church_calendar {
-    .iem_calendar_dot {
-        display: inline-block;
-        width: 0.75em;
-        height: 0.75em;
-        margin-right: 0.35em;
-        border-radius: 50%;
+    --iem-brand: var(--primary, #8b1e3f);
+    --iem-ink: #212529;
+    --iem-muted: #636b74;
+    --iem-line: #e6e3e4;
+    --iem-soft: #faf8f9;
+
+    --fc-border-color: var(--iem-line);
+    --fc-today-bg-color: transparent;
+    --fc-now-indicator-color: var(--iem-brand);
+    --fc-list-event-hover-bg-color: var(--iem-soft);
+
+    color: var(--iem-ink);
+
+    .iem_calendar_header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem 2rem;
+        margin-bottom: 2rem;
+
+        h1 {
+            margin: 0;
+        }
     }
 
+    .iem_calendar_filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .iem_calendar_filter {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        min-height: 2.5rem;
+        padding: 0.375rem 1rem;
+        border: 1px solid var(--iem-line);
+        border-radius: 2rem;
+        background: #fff;
+        color: var(--iem-ink);
+        font-size: 0.9375rem;
+
+        &:hover {
+            border-color: var(--iem-brand);
+        }
+
+        &.active {
+            border-color: var(--iem-brand);
+            background: var(--iem-brand);
+            color: #fff;
+        }
+    }
+
+    .iem_calendar_dot {
+        width: 0.625rem;
+        height: 0.625rem;
+        border-radius: 50%;
+        box-shadow: 0 0 0 2px #fff;
+    }
+
+    .iem_calendar_filter:focus-visible,
+    .fc .fc-button:focus-visible,
+    .fc-event:focus-visible {
+        outline: 2px solid var(--iem-brand);
+        outline-offset: 2px;
+        box-shadow: none;
+    }
+
+    // Toolbar
+    .fc .fc-toolbar.fc-header-toolbar {
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        margin-bottom: 1rem;
+    }
+
+    .fc .fc-toolbar-title {
+        font-size: 1.5rem;
+        font-weight: 600;
+
+        &::first-letter {
+            text-transform: uppercase;
+        }
+    }
+
+    .fc .fc-button {
+        min-height: 2.5rem;
+        padding: 0.375rem 0.875rem;
+        border: 1px solid var(--iem-line);
+        background: #fff;
+        box-shadow: none;
+        color: var(--iem-ink);
+        font-size: 0.9375rem;
+
+        &:hover {
+            background: var(--iem-soft);
+            color: var(--iem-brand);
+        }
+
+        &:disabled {
+            background: #fff;
+            color: var(--iem-muted);
+            opacity: 1;
+        }
+
+        &.fc-button-active {
+            border-color: var(--iem-brand);
+            background: var(--iem-brand);
+            color: #fff;
+        }
+    }
+
+    // Grid
+    .fc .fc-scrollgrid,
+    .fc .fc-list {
+        overflow: hidden;
+        border: 1px solid var(--iem-line);
+        border-radius: 0.75rem;
+    }
+
+    .fc .fc-scrollgrid {
+        border-width: 1px 0 0 1px;
+    }
+
+    .fc a {
+        color: inherit;
+        text-decoration: none;
+    }
+
+    .fc .fc-col-header-cell {
+        background: var(--iem-soft);
+        color: var(--iem-muted);
+        font-size: 0.875rem;
+        font-weight: 500;
+    }
+
+    .fc .fc-col-header-cell-cushion {
+        padding: 0.625rem 0.5rem;
+
+        &::first-letter {
+            text-transform: uppercase;
+        }
+    }
+
+    .fc .fc-daygrid-day-top {
+        flex-direction: row;
+        padding: 0.375rem 0.375rem 0.125rem;
+    }
+
+    .fc .fc-daygrid-day-number {
+        min-width: 1.875rem;
+        padding: 0;
+        border-radius: 1rem;
+        font-size: 0.9375rem;
+        line-height: 1.875rem;
+        text-align: center;
+    }
+
+    .fc .fc-dayGridMonth-view .fc-daygrid-day-frame {
+        min-height: 7rem;
+    }
+
+    .fc .fc-day-other {
+        background: var(--iem-soft);
+
+        .fc-daygrid-day-top {
+            color: var(--iem-muted);
+            opacity: 1;
+        }
+    }
+
+    .fc .fc-day-today {
+        .fc-daygrid-day-number {
+            background: var(--iem-brand);
+            color: #fff;
+            font-weight: 600;
+        }
+
+        &.fc-col-header-cell {
+            color: var(--iem-brand);
+            font-weight: 700;
+        }
+    }
+
+    // Events: tinted with the color of their red
     .fc-event {
         cursor: pointer;
     }
 
-    .fc-toolbar-title::first-letter {
-        text-transform: uppercase;
-    }
-
-    .iem_calendar_dialog {
-        width: calc(100% - 2rem);
-        max-width: 28rem;
-        padding: 1.5rem;
+    .fc .fc-daygrid-block-event,
+    .fc .fc-timegrid-event {
         border: 0;
-        border-radius: 0.5rem;
+        border-radius: 0.375rem;
+        background: color-mix(in srgb, var(--iem-red-color, #a2a2a2) 16%, #fff);
+        box-shadow: none;
 
-        &::backdrop {
-            background: rgba(0, 0, 0, 0.5);
+        &:hover {
+            background: color-mix(in srgb, var(--iem-red-color, #a2a2a2) 28%, #fff);
+        }
+
+        .fc-event-main {
+            padding: 0.25rem 0.5rem;
+            color: var(--iem-ink);
+            font-size: 0.8125rem;
+            line-height: 1.3;
+        }
+
+        .fc-event-time {
+            color: #4a5057;
+            font-size: 0.75rem;
+            font-weight: 400;
+        }
+
+        .fc-event-title {
+            font-weight: 600;
         }
     }
 
-    @media (max-width: 767px) {
-        .fc-toolbar {
+    .fc .fc-daygrid-block-event {
+        margin: 0 0.375rem 0.25rem;
+
+        .fc-event-main-frame {
             flex-direction: column;
-            gap: 0.75rem;
+        }
+
+        .fc-event-title {
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+    }
+
+    .fc .fc-daygrid-more-link {
+        margin-left: 0.375rem;
+        color: var(--iem-brand);
+        font-size: 0.8125rem;
+        font-weight: 600;
+    }
+
+    // List
+    .fc .fc-list-day-cushion {
+        padding: 0.75rem 1rem;
+        background: var(--iem-soft);
+    }
+
+    .fc .fc-list-day-text {
+        display: block;
+        float: none;
+        text-align: left;
+
+        &::first-letter {
+            text-transform: uppercase;
+        }
+    }
+
+    .fc .fc-list-event td {
+        padding: 0.875rem 1rem;
+    }
+
+    .fc .fc-list-event-dot {
+        border-color: var(--iem-red-color, #a2a2a2);
+    }
+
+    .fc .fc-list-event-title {
+        font-weight: 600;
+    }
+
+    .fc .fc-list-empty {
+        min-height: 12rem;
+        background: #fff;
+        color: var(--iem-muted);
+    }
+
+    // Event detail
+    .iem_calendar_dialog {
+        width: calc(100% - 2rem);
+        max-width: 26rem;
+        padding: 0;
+        border: 0;
+        border-radius: 0.75rem;
+        box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.2);
+        color: var(--iem-ink);
+
+        &::backdrop {
+            background: rgba(33, 20, 25, 0.5);
+        }
+
+        h2 {
+            margin: 0 0 1.25rem;
+            font-size: 1.5rem;
+            overflow-wrap: anywhere;
+        }
+
+        dl {
+            margin: 0 0 1.5rem;
+        }
+
+        dl > div {
+            margin-bottom: 0.75rem;
+        }
+
+        dt {
+            color: var(--iem-muted);
+            font-size: 0.875rem;
+            font-weight: 400;
+        }
+
+        dd {
+            margin: 0;
+            overflow-wrap: anywhere;
+
+            &::first-letter {
+                text-transform: uppercase;
+            }
+        }
+    }
+
+    .iem_calendar_dialog_body {
+        padding: 1.5rem;
+    }
+
+    .iem_calendar_dialog_red {
+        display: inline-block;
+        margin: 0 0 0.75rem;
+        padding: 0.25rem 0.75rem;
+        border-radius: 1rem;
+        background: color-mix(in srgb, var(--iem-red-color, #a2a2a2) 16%, #fff);
+        font-size: 0.875rem;
+    }
+
+    @media (max-width: 767px) {
+        .iem_calendar_header {
+            margin-bottom: 1.5rem;
+        }
+
+        .fc .fc-toolbar-chunk:last-child {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+
+            > * {
+                margin-left: 0;
+            }
+        }
+
+        .fc .fc-dayGridMonth-view .fc-daygrid-day-frame {
+            min-height: 4.5rem;
+        }
+
+        .fc .fc-daygrid-block-event {
+            margin: 0 0.125rem 0.125rem;
+
+            .fc-event-main {
+                padding: 0.125rem 0.25rem;
+                font-size: 0.6875rem;
+            }
+
+            .fc-event-time {
+                display: none;
+            }
+
+            .fc-event-title {
+                white-space: nowrap;
+            }
+        }
+
+        .fc .fc-list-event td {
+            padding: 0.75rem 0.5rem;
+        }
+
+        .fc .fc-list-event .fc-list-event-time {
+            padding-left: 1rem;
         }
     }
 }
