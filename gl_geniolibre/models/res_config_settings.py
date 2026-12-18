@@ -10,7 +10,7 @@ import boto3
 import botocore
 import requests
 from odoo.exceptions import ValidationError
-from odoo import fields, models, api
+from odoo import Command, fields, models, api
 from odoo.http import request
 from ..services.social_http import sanitize_error_message
 
@@ -126,14 +126,14 @@ class ResConfigSettings(models.TransientModel):
     @api.model
     def get_values(self):
         values = super().get_values()
-        values.update(project_task_users=[(6, 0, self.env.ref('gl_geniolibre.group_project_task_user').users.ids)], project_task_admin_users=[(6, 0, self.env.ref('gl_geniolibre.group_project_task_admin').users.ids)], project_task_delete_users=[(6, 0, self.env.ref('gl_geniolibre.group_project_task_admin').users.ids)])
+        task_users = self.env.ref("gl_geniolibre.group_project_task_user").with_context(active_test=False)
+        task_admins = self.env.ref("gl_geniolibre.group_project_task_admin").with_context(active_test=False)
+        values.update(
+            project_task_users=[Command.set(task_users.user_ids.ids)],
+            project_task_admin_users=[Command.set(task_admins.user_ids.ids)],
+            project_task_delete_users=[Command.set(task_admins.user_ids.ids)],
+        )
         return values
-
-    def set_values(self):
-        super().set_values()
-        self.env.ref('gl_geniolibre.group_project_task_user').users = [(6, 0, self.project_task_users.ids)]
-        self.env.ref('gl_geniolibre.group_project_task_admin').users = [(6, 0, self.project_task_admin_users.ids)]
-        self.env.ref('gl_geniolibre.group_project_task_admin').users = [(6, 0, self.project_task_delete_users.ids)]
 
     linkedin_api_version = fields.Char(
         string="LinkedIn API Version",
@@ -190,6 +190,13 @@ class ResConfigSettings(models.TransientModel):
         icp = self.env["ir.config_parameter"].sudo()
         previous_token = icp.get_str(META_SYSTEM_USER_TOKEN_KEY)
         super().set_values()
+
+        task_users = self.env.ref("gl_geniolibre.group_project_task_user").with_context(active_test=False)
+        task_admins = self.env.ref("gl_geniolibre.group_project_task_admin").with_context(active_test=False)
+        if task_users.user_ids != self.project_task_users:
+            task_users.user_ids = [Command.set(self.project_task_users.ids)]
+        if task_admins.user_ids != self.project_task_delete_users:
+            task_admins.user_ids = [Command.set(self.project_task_delete_users.ids)]
 
         current_token = (self.meta_system_user_access_token or "").strip()
         current_expiry = self.meta_system_user_token_expires_at
