@@ -2007,7 +2007,6 @@ class ProjectMarketing(models.Model):
             "scheduled_activation": activation_dt,
             "marketing_state": "por_publicitar",
             "platform": "meta",
-            "ad_name": task.name,
         }
 
     @api.model

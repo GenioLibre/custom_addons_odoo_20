@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-:
-import base64
 import hashlib
 import random
 import secrets
@@ -386,7 +385,7 @@ class Partner(models.Model):
                 # Opción 4: ID como último recurso
                 return f"Organización {org_id}"
 
-            except requests.exceptions.RequestException as e:
+            except requests.exceptions.RequestException:
                 return f"Organización {org_id}"
 
         ######################### Validaciones #################################

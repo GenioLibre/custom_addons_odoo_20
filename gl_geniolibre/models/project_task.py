@@ -3,7 +3,6 @@ import random, re, requests, base64, boto3, logging, html, time
 import subprocess
 import json
 import tempfile
-import base64
 import botocore
 import binascii
 from urllib.parse import quote
@@ -182,10 +181,6 @@ class project_task(models.Model):
     def TASK_PORTAL_READABLE_FIELDS(self):
         return super().TASK_PORTAL_READABLE_FIELDS | {'fecha_publicacion', 'post_estado'}
 
-    def unlink(self):
-        if not self.env.user.has_group('gl_geniolibre.group_project_task_admin'):
-            raise AccessError('Solo los administradores de tareas pueden borrar tareas.')
-        return super().unlink()
     date_assign = fields.Datetime(tracking=True)
     date_last_stage_update = fields.Datetime(tracking=True)
     state = fields.Selection(tracking=True)  # track_visibility en versiones antiguas
@@ -1300,7 +1295,9 @@ class project_task(models.Model):
         preferred_attachment_orders = {}
         records_to_unschedule = self.env['project.task']
 
-        if 'stage_id' in vals or 'state' in vals:
+        # Al mover la tarea de etapa/estado se desprograma, salvo que el propio
+        # write ya fije el estado de la publicación (p. ej. el cron al marcar Error).
+        if ('stage_id' in vals or 'state' in vals) and 'post_estado' not in vals:
             target_state = vals.get('state')
             for record in self:
                 if record.post_estado != "Programado":
@@ -1444,6 +1441,61 @@ class project_task(models.Model):
             if record.activar_publicidad_paga and record.post_estado != "Publicado":
                 raise ValidationError("Solo puedes activar Publicidad Paga cuando el post ya está Publicado.")
 
+    def _cron_lock_tasks(self, domain):
+        """Reserva las tareas para que dos procesos no trabajen la misma a la vez."""
+        records = self.search(domain)
+        if not records:
+            return records
+        self.env.cr.execute(
+            "SELECT id FROM project_task WHERE id IN %s FOR UPDATE SKIP LOCKED",
+            [tuple(records.ids)],
+        )
+        return self.browse([row[0] for row in self.env.cr.fetchall()]).exists()
+
+    def _cron_mark_error(self, prefix, error):
+        detail = sanitize_error_message(error)
+        _logger.error("%s (tarea %s): %s", prefix, self.id, detail)
+        _logger.debug("Detalle del error en la tarea %s", self.id, exc_info=True)
+        self.write({'post_estado': 'Error', 'state': '01_in_progress'})
+        self.message_post(body=f"{prefix}: {detail}", message_type='comment')
+
+    @api.model
+    def _cron_publish_scheduled_posts(self):
+        records = self._cron_lock_tasks([
+            ('post_estado', '=', 'Programado'),
+            ('fecha_publicacion', '<=', fields.Datetime.now()),
+        ])
+        published = deferred = failed = 0
+        for index, record in enumerate(records, start=1):
+            try:
+                with self.env.cr.savepoint():
+                    result = record.with_context(from_cron=True).publicar_post()
+                if result is False and record.post_estado == 'Programado':
+                    deferred += 1
+                else:
+                    published += 1
+            except Exception as error:  # noqa: BLE001 - un post no debe frenar a los demás
+                failed += 1
+                record._cron_mark_error("Error al publicar el post", error)
+            # Guardar cada post: si el proceso cae después, no se vuelve a publicar.
+            self.env['ir.cron']._commit_progress(1, remaining=len(records) - index)
+        if records:
+            _logger.info(
+                "Publicación programada: %s publicados, %s aplazados, %s con error",
+                published, deferred, failed,
+            )
+
+    @api.model
+    def _cron_check_processing_posts(self):
+        records = self._cron_lock_tasks([('post_estado', '=', 'Procesando')])
+        for index, record in enumerate(records, start=1):
+            try:
+                with self.env.cr.savepoint():
+                    record.revisar_post(from_cron=True)
+            except Exception as error:  # noqa: BLE001 - un post no debe frenar a los demás
+                record._cron_mark_error("Error al revisar el post", error)
+            self.env['ir.cron']._commit_progress(1, remaining=len(records) - index)
+
     def programar_post(self):
         if (
             'TikTok' in self.red_social_ids.mapped('name')
@@ -1569,9 +1621,6 @@ class project_task(models.Model):
 
         API_VERSION = self.env['ir.config_parameter'].sudo().get_str('gl_facebook.api_version')
         base_url = f'https://graph.facebook.com/{API_VERSION}'
-        error_messages = []
-
-        # Texto ya preparado por rec._prepare_text() en revisar_post()
         combined_text = self._prepare_text()
 
         try:
@@ -1687,10 +1736,7 @@ class project_task(models.Model):
                     sdata = resp.json()
 
                     st = sdata.get("status") or {}
-                    video_status = st.get("video_status")  # ej: "processing"
                     uploading_ok = (st.get("uploading_phase") or {}).get("status") == "complete"
-                    processing_state = (st.get("processing_phase") or {}).get("status")
-                    publishing_state = (st.get("publishing_phase") or {}).get("status")
 
                     if not uploading_ok:
                         return True
@@ -1803,9 +1849,6 @@ class project_task(models.Model):
         API_VERSION = self.env['ir.config_parameter'].sudo().get_str('gl_facebook.api_version')
         base_url = f'https://graph.facebook.com/{API_VERSION}'
         instagram_tokens = self._get_instagram_access_tokens()
-
-        # Texto por si lo necesitas en logs (caption ya se usó en el container)
-        combined_text = self._prepare_text()
 
         try:
             # PROCESANDO → REVISANDO (etapa)
@@ -2463,7 +2506,7 @@ class project_task(models.Model):
 
             return True
 
-        except requests.exceptions.Timeout as e:
+        except requests.exceptions.Timeout:
             self.write({
                 "ig_estado": "Error",
                 "post_estado": "Error",
@@ -2892,7 +2935,6 @@ class project_task(models.Model):
             success_messages = []
             published_on = []
 
-            procesando = False
             # Facebook
             if 'Facebook' in self.red_social_ids.mapped('name'):
                 try:
@@ -3248,8 +3290,8 @@ def normalize_image_for_meta(file_bytes, file_name="image.jpg"):
 
 
 def get_video_duration_ffprobe(base64_data):
-    import subprocess, json, tempfile, base64
-    from odoo.exceptions import ValidationError, AccessError
+    import subprocess, json, base64
+    from odoo.exceptions import ValidationError
 
     try:
         video_bytes = base64.b64decode(base64_data)

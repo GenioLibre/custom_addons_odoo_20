@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-:
-import datetime, time, pytz, requests
+import pytz, requests
 import logging
 import base64
 
@@ -9,8 +9,7 @@ from odoo import models, fields, api
 from odoo.exceptions import ValidationError
 from urllib.parse import urlparse, parse_qs, quote
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone, time, date
-from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from google.ads.googleads.client import GoogleAdsClient
 from io import BytesIO
 from .res_config_settings import get_linkedin_api_version
@@ -132,35 +131,22 @@ class project_project(models.Model):
     google_ad_campaigns_ids = fields.One2many('google.ad.campaigns', 'project_id', string='Campañas de Google Ads')
 
     @api.depends('task_ids.post_estado', 'task_ids.tipo', 'plan_post', 'plan_historia', 'plan_reel')
-    def _compute_publication_counts(self):  # optimizado
+    def _compute_publication_counts(self):
+        counts = {}
+        project_ids = [pid for pid in self._origin.ids if pid]
+        if project_ids:
+            groups = self.env['project.task']._read_group(
+                [('project_id', 'in', project_ids), ('post_estado', '=', 'Publicado')],
+                groupby=['project_id', 'tipo'],
+                aggregates=['__count'],
+            )
+            counts = {(project.id, tipo): count for project, tipo, count in groups}
+
         for project in self:
-            # Usar el ORM de Odoo para calcular cantidades directamente en la búsqueda
-            tasks_data = self.env['project.task'].read_group(domain=[
-                ('project_id', '=', project.id),
-                ('post_estado', '=', 'Publicado'),
-            ], fields=[
-                'tipo'
-            ], groupby=[
-                'tipo'
-            ])
-
-            # Inicializar contadores a 0
-            post_count = 0
-            historia_count = 0
-            reel_count = 0
-
-            # Mapear resultados del read_group
-            for data in tasks_data:
-                tipo = data['tipo']
-                count = data['tipo_count']
-                if tipo == 'feed':
-                    post_count = count
-                elif tipo == 'video_stories':
-                    historia_count = count
-                elif tipo == 'video_reels':
-                    reel_count = count
-
-            # Actualizar campos de progreso utilizando los valores calculados
+            pid = project._origin.id
+            post_count = counts.get((pid, 'feed'), 0)
+            historia_count = counts.get((pid, 'video_stories'), 0)
+            reel_count = counts.get((pid, 'video_reels'), 0)
             project.post_progress = f"{post_count} de {project.plan_post or 0} posts"
             project.historia_progress = f"{historia_count} de {project.plan_historia or 0} historias"
             project.reel_progress = f"{reel_count} de {project.plan_reel or 0} reels"
@@ -284,7 +270,7 @@ class project_project(models.Model):
         })
         service = client.get_service('GoogleAdsService')
 
-        query = f"""
+        query = """
             SELECT
                 campaign.id,
                 campaign.name,
@@ -669,7 +655,6 @@ class project_project(models.Model):
         Obtiene datos crudos de campañas de Meta Ads (Facebook) en el rango indicado.
         No calcula métricas agregadas; estas se calculan en merge_final_metaads_data.
         """
-        import json
         from datetime import datetime, timezone
         import requests
 
@@ -1119,7 +1104,6 @@ class project_project(models.Model):
             all_videos = []
 
             # Convertir timestamps a milisegundos para la API (TikTok usa ms)
-            since_ms = since * 1000  # since en segundos → milisegundos
             until_ms = until * 1000  # until en segundos → milisegundos
 
             # Para la paginación de TikTok (cursor) necesitas milisegundos
@@ -1173,7 +1157,7 @@ class project_project(models.Model):
 
                     cursor = next_cursor
 
-                except (requests.exceptions.RequestException, ValueError, TypeError, KeyError) as e:
+                except (requests.exceptions.RequestException, ValueError, TypeError, KeyError):
                     break
 
             # 3️⃣ Crear resumen
@@ -1696,7 +1680,7 @@ class project_project(models.Model):
             # ⛔ errores funcionales conocidos → se relanzan tal cual
             raise
 
-        except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as e:
+        except (requests.exceptions.RequestException, ValueError, TypeError, KeyError) as e:
             # 🧨 cualquier otro error inesperado
             error_detalle = str(e)
 
@@ -1742,7 +1726,6 @@ class project_project(models.Model):
                     raise ValidationError("Falta el ID de la Organización de LinkedIn.")
 
         MAX_DAYS = 30
-        SECONDS_IN_DAY = 86400
 
         # Mapeo entre modelo red.social.name y las claves de data_sources
         source_map = {

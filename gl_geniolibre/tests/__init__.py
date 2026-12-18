@@ -6,3 +6,4 @@ from . import test_project_task_publication
 
 from . import test_manual_renewal
 from . import test_contract_integration
+from . import test_core_fixes

@@ -10,7 +10,7 @@ import boto3
 import botocore
 import requests
 from odoo.exceptions import ValidationError
-from odoo import fields, models, api
+from odoo import Command, api, fields, models
 from odoo.http import request
 from ..services.social_http import sanitize_error_message
 
@@ -120,20 +120,23 @@ class ResConfigSettings(models.TransientModel):
     linkedin_access_token = fields.Char(string="LinkedIn Access Token", config_parameter='linkedin.access_token')
     linkedin_token_expiry = fields.Char(string="Token Expiry", config_parameter='linkedin.token_expiry')
     project_task_users = fields.Many2many('res.users', string='Usuarios de tareas', domain=[('share', '=', False)], relation='gl_project_task_user_rel')
-    project_task_admin_users = fields.Many2many('res.users', string='Administradores de tareas', domain=[('share', '=', False)], relation='gl_project_task_admin_rel')
     project_task_delete_users = fields.Many2many('res.users', string='Puede eliminar tareas', domain=[('share', '=', False)], relation='gl_project_task_delete_rel')
 
     @api.model
     def get_values(self):
         values = super().get_values()
-        values.update(project_task_users=[(6, 0, self.env.ref('gl_geniolibre.group_project_task_user').users.ids)], project_task_admin_users=[(6, 0, self.env.ref('gl_geniolibre.group_project_task_admin').users.ids)], project_task_delete_users=[(6, 0, self.env.ref('gl_geniolibre.group_project_task_admin').users.ids)])
+        user_group = self.env.ref('gl_geniolibre.group_project_task_user')
+        admin_group = self.env.ref('gl_geniolibre.group_project_task_admin')
+        values.update(
+            project_task_users=[Command.set(user_group.user_ids.ids)],
+            project_task_delete_users=[Command.set(admin_group.user_ids.ids)],
+        )
         return values
 
-    def set_values(self):
-        super().set_values()
-        self.env.ref('gl_geniolibre.group_project_task_user').users = [(6, 0, self.project_task_users.ids)]
-        self.env.ref('gl_geniolibre.group_project_task_admin').users = [(6, 0, self.project_task_admin_users.ids)]
-        self.env.ref('gl_geniolibre.group_project_task_admin').users = [(6, 0, self.project_task_delete_users.ids)]
+    def _set_project_task_groups(self):
+        self.env.ref('gl_geniolibre.group_project_task_user').user_ids = [Command.set(self.project_task_users.ids)]
+        # "Puede eliminar tareas" es el grupo de administradores de tareas.
+        self.env.ref('gl_geniolibre.group_project_task_admin').user_ids = [Command.set(self.project_task_delete_users.ids)]
 
     linkedin_api_version = fields.Char(
         string="LinkedIn API Version",
@@ -188,11 +191,10 @@ class ResConfigSettings(models.TransientModel):
 
     def set_values(self):
         icp = self.env["ir.config_parameter"].sudo()
-        previous_token = icp.get_str(META_SYSTEM_USER_TOKEN_KEY)
         super().set_values()
+        self._set_project_task_groups()
 
         current_token = (self.meta_system_user_access_token or "").strip()
-        current_expiry = self.meta_system_user_token_expires_at
 
         if not current_token:
             icp.set_str(META_SYSTEM_USER_TOKEN_EXPIRES_AT_KEY, "")
