@@ -132,35 +132,17 @@ class project_project(models.Model):
     google_ad_campaigns_ids = fields.One2many('google.ad.campaigns', 'project_id', string='Campañas de Google Ads')
 
     @api.depends('task_ids.post_estado', 'task_ids.tipo', 'plan_post', 'plan_historia', 'plan_reel')
-    def _compute_publication_counts(self):  # optimizado
+    def _compute_publication_counts(self):
+        groups = self.env['project.task'].read_group(
+            [('project_id', 'in', self.ids), ('post_estado', '=', 'Publicado')],
+            groupby=['project_id', 'tipo'],
+            aggregates=['__count'],
+        )
+        counts = {(project_id, task_type): count for project_id, task_type, count in groups}
         for project in self:
-            # Usar el ORM de Odoo para calcular cantidades directamente en la búsqueda
-            tasks_data = self.env['project.task'].read_group(domain=[
-                ('project_id', '=', project.id),
-                ('post_estado', '=', 'Publicado'),
-            ], fields=[
-                'tipo'
-            ], groupby=[
-                'tipo'
-            ])
-
-            # Inicializar contadores a 0
-            post_count = 0
-            historia_count = 0
-            reel_count = 0
-
-            # Mapear resultados del read_group
-            for data in tasks_data:
-                tipo = data['tipo']
-                count = data['tipo_count']
-                if tipo == 'feed':
-                    post_count = count
-                elif tipo == 'video_stories':
-                    historia_count = count
-                elif tipo == 'video_reels':
-                    reel_count = count
-
-            # Actualizar campos de progreso utilizando los valores calculados
+            post_count = counts.get((project.id, 'feed'), 0)
+            historia_count = counts.get((project.id, 'video_stories'), 0)
+            reel_count = counts.get((project.id, 'video_reels'), 0)
             project.post_progress = f"{post_count} de {project.plan_post or 0} posts"
             project.historia_progress = f"{historia_count} de {project.plan_historia or 0} historias"
             project.reel_progress = f"{reel_count} de {project.plan_reel or 0} reels"
