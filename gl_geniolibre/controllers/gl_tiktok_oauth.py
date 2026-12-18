@@ -41,7 +41,9 @@ class gl_tiktok_oauth_controller(http.Controller):
         partner_id = int(partner_id_str)
 
         # Store the auth code in the TikTok account
-        res_partner = request.env['res.partner'].search([('id', '=', partner_id)], limit=1)
+        # sudo: los tokens y el state solo los lee un administrador; el acceso
+        # queda protegido por la validación del state de un solo uso.
+        res_partner = request.env['res.partner'].sudo().browse(partner_id).exists()
 
         if res_partner:
             if (not res_partner.tiktok_oauth_state or
