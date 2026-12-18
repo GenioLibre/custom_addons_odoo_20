@@ -321,7 +321,7 @@ class FacebookAdAccount(models.Model):
         string="Campañas",
     )
     campaign_count = fields.Integer(
-        string="Campañas",
+        string="N.º de campañas",
         compute="_compute_marketing_summary",
     )
     active_campaign_count = fields.Integer(
@@ -434,8 +434,8 @@ class MarketingMetaCampaign(models.Model):
         compute="_compute_has_active_marketing_record",
         store=True,
     )
-    adset_count = fields.Integer(string="Conjuntos", compute="_compute_children_summary")
-    ad_count = fields.Integer(string="Anuncios", compute="_compute_children_summary")
+    adset_count = fields.Integer(string="N.º de conjuntos", compute="_compute_children_summary")
+    ad_count = fields.Integer(string="N.º de anuncios", compute="_compute_children_summary")
     active_ad_count = fields.Integer(string="Anuncios Activos", compute="_compute_children_summary")
     last_sync_at = fields.Datetime(string="Última sincronización")
     raw_payload = fields.Text(string="Payload")
@@ -534,7 +534,7 @@ class MarketingMetaAdset(models.Model):
     issues_info_json = fields.Text(string="Issues Info JSON")
     learning_stage_info_json = fields.Text(string="Learning Stage Info JSON")
     ad_ids = fields.One2many("marketing.meta.ad", "adset_id", string="Anuncios")
-    ad_count = fields.Integer(string="Anuncios", compute="_compute_ad_summary")
+    ad_count = fields.Integer(string="N.º de anuncios", compute="_compute_ad_summary")
     active_ad_count = fields.Integer(string="Anuncios Activos", compute="_compute_ad_summary")
     spend = fields.Float(string="Spend")
     reach = fields.Integer(string="Reach")

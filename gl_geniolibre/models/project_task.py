@@ -441,7 +441,10 @@ class project_task(models.Model):
         selected_networks = self.red_social_ids.mapped('name')
 
         if 'TikTok' in selected_networks:
-            self.sync_tiktok_account_data()
+            try:
+                self.sync_tiktok_account_data()
+            except ValidationError as err:
+                return {'warning': {'title': "TikTok", 'message': str(err)}}
         else:
             self._clear_tiktok_account_data()
 
@@ -992,7 +995,13 @@ class project_task(models.Model):
         if not access_token:
             raise ValidationError("No existe access_token de TikTok para este creador.")
 
-        creator_response = self._fetch_tiktok_creator_info(access_token)
+        try:
+            creator_response = self._fetch_tiktok_creator_info(access_token)
+        except (requests.exceptions.RequestException, ValueError) as err:
+            raise ValidationError(
+                "No se pudieron obtener los datos de la cuenta de TikTok. "
+                f"Inténtalo de nuevo en unos minutos.\n\nDetalle: {sanitize_error_message(err)}"
+            ) from err
         creator_data = creator_response.get("data", {})
         error_code = creator_response.get("error", {}).get("code")
 

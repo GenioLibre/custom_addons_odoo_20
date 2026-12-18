@@ -236,6 +236,7 @@ class Partner(models.Model):
 
 
     def tiktok_renew_token(self):
+        self.ensure_one()
         parametros = self.env['ir.config_parameter'].sudo()
         tiktok_client = parametros.get_str('tiktok_key')
         tiktok_secret = parametros.get_str('tiktok_secret')
@@ -263,10 +264,13 @@ class Partner(models.Model):
                 "grant_type": "refresh_token",
                 "refresh_token": self.sudo().tiktok_refresh_token
             }
-            response = requests.post(url, headers=headers, data=data, timeout=HTTP_TIMEOUT)
-            response_data = response.json()
-            if response.status_code == 200:
-                data = response.json()
+            try:
+                response = requests.post(url, headers=headers, data=data, timeout=HTTP_TIMEOUT)
+                response_data = response.json()
+            except (requests.exceptions.RequestException, ValueError) as err:
+                raise ValidationError(f"No se pudo renovar el token de TikTok: {err}") from err
+            if response.status_code == 200 and response_data.get('access_token'):
+                data = response_data
                 self.sudo().write({
                     'tiktok_access_token': data.get('access_token'),
                     'tiktok_expires_in': data.get('expires_in'),
@@ -286,7 +290,10 @@ class Partner(models.Model):
                     }
                 }
             else:
-                raise ValidationError(f"Error al publicar Feed en Facebook: {response_data}")
+                raise ValidationError(
+                    "TikTok rechazó la renovación del token: %s. Vuelve a conectar la cuenta."
+                    % (response_data.get('error_description') or response_data.get('error') or response.status_code)
+                )
         else:
             return {
                 'type': 'ir.actions.client',
@@ -310,7 +317,10 @@ class Partner(models.Model):
             "login_customer_id": config_param.get_str("gl_google.login_customer_id"),  # ← ahora dinámico
             "use_proto_plus": True,
         }
-        return GoogleAdsClient.load_from_dict(config)
+        try:
+            return GoogleAdsClient.load_from_dict(config)
+        except ValueError as err:
+            raise ValidationError(f"Revisa la configuración de Google Ads en Ajustes: {err}") from err
 
     def google_obtener_datos(self):
         client = self._get_google_ads_client()

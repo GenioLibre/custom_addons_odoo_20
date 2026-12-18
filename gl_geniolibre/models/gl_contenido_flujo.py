@@ -271,8 +271,8 @@ class GeneradorContenidoFlujo(models.Model):
             response.raise_for_status()
             data = response.json()
             raw = (data.get("choices", [{}])[0].get("message", {}).get("content") or "").strip()
-        except (requests.exceptions.RequestException, ValueError, TypeError, KeyError) as e:
-            raise ValidationError(f"Error al consultar ChatGPT: {e}")
+        except (requests.exceptions.RequestException, ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
+            raise ValidationError(f"Error al consultar ChatGPT: {e}") from e
 
         if not raw:
             raise ValidationError("ChatGPT no devolvió contenido.")

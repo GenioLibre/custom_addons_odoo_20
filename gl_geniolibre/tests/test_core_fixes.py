@@ -8,6 +8,7 @@ from odoo import Command, fields
 from odoo.exceptions import AccessError
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase, new_test_user
+from odoo.tools import mute_logger
 
 from odoo.addons.gl_geniolibre.models import gl_credentials
 
@@ -80,7 +81,8 @@ class TestCoreFixes(TransactionCase):
             task_self.write({"post_estado": "Publicado"})
             return True
 
-        with patch.object(Task, "publicar_post", fake_publish), self._no_cron_commit():
+        with patch.object(Task, "publicar_post", fake_publish), self._no_cron_commit(), \
+                mute_logger("odoo.addons.gl_geniolibre.models.project_task"):
             self.env["project.task"]._cron_publish_scheduled_posts()
 
         self.assertEqual(ok.post_estado, "Publicado")
