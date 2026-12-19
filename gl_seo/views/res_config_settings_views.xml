@@ -8,6 +8,13 @@
             <xpath expr="//form" position="inside">
                 <app data-string="SEO" string="SEO" name="gl_seo" logo="/gl_seo/static/description/icon.png"
                      groups="gl_seo.group_gl_seo_manager">
+                    <block title="Plugin WordPress" name="gl_seo_plugin">
+                        <setting string="GL SEO Connector"
+                                 help="Instálalo en cada WordPress: Plugins &gt; Añadir nuevo &gt; Subir plugin, y actívalo.">
+                            <button name="action_gl_seo_download_plugin" type="object" string="Descargar Plugin"
+                                    class="btn-primary" icon="download"/>
+                        </setting>
+                    </block>
                     <block title="Servidor de IA (local, OpenAI-compatible)" name="gl_seo_ai">
                         <setting string="Endpoint" help="Ollama: http://IP:11434 · vLLM: http://IP:8000">
                             <field name="gl_seo_ai_base_url"/>
@@ -22,7 +29,7 @@
                                     <field name="gl_seo_ai_api_key" password="True"/></div>
                             </div>
                             <button name="action_gl_seo_test_ai" type="object" string="Probar IA" class="btn-link"
-                                    icon="oi-arrow-right"/>
+                                    icon="arrow_forward"/>
                         </setting>
                     </block>
                     <block title="Google (solo lectura)" name="gl_seo_google">

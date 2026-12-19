@@ -30,8 +30,8 @@ Propuesta ──► Aprobar ──► Aplicar en WordPress ──► (Revertir) 
 ## Configuración
 
 ### 1. Plugin en cada WordPress
-1. Comprimir la carpeta `wordpress/gl-seo-connector/` en un zip e instalarlo
-   (Plugins > Añadir nuevo > Subir) o subirlo a `wp-content/plugins/` desde WP Toolkit / cPanel.
+1. *SEO > Configuración > Ajustes > Plugin WordPress* > **Descargar Plugin** e instalar el zip
+   (Plugins > Añadir nuevo > Subir plugin) o subir la carpeta `wordpress/gl-seo-connector/` a `wp-content/plugins/` desde WP Toolkit / cPanel.
 2. Crear un usuario administrador técnico (ej. `odoo-seo`) y en su perfil una
    **Contraseña de aplicación**.
 3. En Odoo, *SEO > Webs > Nuevo*: nombre, URL (con `https://`), usuario y contraseña de aplicación.
