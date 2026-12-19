@@ -9,6 +9,5 @@
 
     <menuitem id="menu_gl_seo_config" name="Configuración" parent="menu_gl_seo_root" sequence="90"
               groups="gl_seo.group_gl_seo_manager"/>
-    <menuitem id="menu_gl_seo_servers" name="Servidores WHM" parent="menu_gl_seo_config" action="action_gl_seo_server" sequence="10"/>
     <menuitem id="menu_gl_seo_settings" name="Ajustes" parent="menu_gl_seo_config" action="action_gl_seo_settings" sequence="20"/>
 </odoo>
