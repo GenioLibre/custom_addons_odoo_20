@@ -3,7 +3,8 @@
 import json
 import logging
 import re
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from urllib.parse import parse_qs, urlparse
 
 import requests
@@ -2018,6 +2019,60 @@ class ProjectMarketing(models.Model):
             record.marketing_state = "pausado"
             record.sync_date = fields.Datetime.now()
         return True
+
+    @api.model
+    def _paid_refresh_next_call(self, hour=23):
+        """Próximas 23:00 en la zona horaria del administrador, en UTC."""
+        tz_name = self.env.ref("base.user_admin", raise_if_not_found=False).tz or self.env.company.partner_id.tz or "UTC"
+        try:
+            tz = ZoneInfo(tz_name)
+        except (ZoneInfoNotFoundError, ValueError):
+            tz = timezone.utc
+        local_now = datetime.now(tz)
+        target = local_now.replace(hour=hour, minute=0, second=0, microsecond=0)
+        if target <= local_now:
+            target += timedelta(days=1)
+        return target.astimezone(timezone.utc).replace(tzinfo=None)
+
+    @api.model
+    def _schedule_paid_refresh_cron(self):
+        cron = self.env.ref("gl_geniolibre.ir_cron_refresh_paid_publications", raise_if_not_found=False)
+        if cron:
+            cron.sudo().nextcall = self._paid_refresh_next_call()
+
+    @api.model
+    def _cron_refresh_paid_publications(self):
+        """Cada noche: estado, métricas e imagen de cada publicación paga de Meta.
+        Solo lee de Meta. Un error en una publicación no detiene las demás."""
+        try:
+            _get_meta_marketing_access_token(self.env)
+            self._get_meta_api_version()
+        except ValidationError as exc:
+            _logger.warning("Actualización de Publicaciones Paga omitida: %s", exc)
+            return
+        records = self.search([
+            ("active", "=", True),
+            ("platform", "=", "meta"),
+            ("meta_ad_id", "!=", False),
+            ("marketing_state", "!=", "terminado"),
+        ])
+        Cron = self.env["ir.cron"]
+        Cron._commit_progress(remaining=len(records))
+        for record in records:
+            error = False
+            try:
+                with self.env.cr.savepoint():
+                    record.action_revisar()
+                    if record.campaign_id.external_id:
+                        record.action_sync_campaign_metrics()
+                    record.error_message = False
+            except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as exc:
+                error = sanitize_error_message(exc)
+                _logger.warning("No se pudo actualizar la publicación paga %s: %s", record.id, error)
+            if error:
+                record.error_message = error
+            if not Cron._commit_progress(1):
+                break
 
     @api.model
     def _cron_activate_scheduled_marketing(self):
