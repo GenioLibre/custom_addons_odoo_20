@@ -256,11 +256,11 @@ class ResConfigSettings(models.TransientModel):
             response = requests.post(url, data=payload, timeout=30)
             data = response.json()
         except (requests.exceptions.RequestException, ValueError) as err:
-            raise ValidationError("No se pudo conectar con Meta al generar el token: %s" % err)
+            raise ValidationError("No se pudo conectar con Meta al generar el token: %s" % sanitize_error_message(err))
 
         if response.status_code >= 400 or not data.get("access_token"):
-            error = data.get("error", {}).get("message") or str(data)
-            raise ValidationError("Meta no generó el token: %s" % error)
+            error = (data.get("error") or {}).get("message") if isinstance(data, dict) else None
+            raise ValidationError("Meta no generó el token: %s" % sanitize_error_message(error or data))
 
         new_token = data["access_token"].strip()
         expires_in = data.get("expires_in")
@@ -354,9 +354,11 @@ class ResConfigSettings(models.TransientModel):
                         icp.set_str(META_SYSTEM_USER_TOKEN_EXPIRES_AT_KEY, "")
                         state = "valid"
                 else:
-                    error_message = f"No se pudo validar el token con Meta: {debug_data}"
-            except requests.exceptions.RequestException as err:
-                error_message = f"Error validando token Meta: {err}"
+                    error_message = sanitize_error_message(
+                        f"No se pudo validar el token con Meta: {(debug_data.get('error') or {}).get('message') or debug_data}"
+                    )
+            except (requests.exceptions.RequestException, ValueError, TypeError, AttributeError) as err:
+                error_message = f"Error validando token Meta: {sanitize_error_message(err)}"
 
         icp.set_str(META_SYSTEM_USER_TOKEN_STATE_KEY, state)
         icp.set_str(META_SYSTEM_USER_TOKEN_LAST_CHECK_KEY, fields.Datetime.to_string(now))
