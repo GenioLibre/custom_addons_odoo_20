@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Barra lateral de documentos del portal (pedidos, facturas...). -->
+    <template id="portal_record_sidebar_debrand" inherit_id="portal.portal_record_sidebar" name="Branding: portal sidebar">
+        <xpath expr="//a[contains(@href, 'www.odoo.com')]/.." position="replace"/>
+    </template>
+</odoo>

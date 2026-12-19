@@ -27,11 +27,89 @@
         </xpath>
     </template>
 
+    <!-- Título de página por defecto: marca en lugar de "Odoo". -->
+    <template id="layout_branding_title" inherit_id="web.layout" name="Branding: page title">
+        <xpath expr="//title" position="attributes">
+            <attribute name="t-out">title or env['ir.ui.view']._get_branding_title()</attribute>
+        </xpath>
+    </template>
+
+    <template id="report_layout_branding_title" inherit_id="web.report_layout" name="Branding: report title">
+        <xpath expr="//title/t" position="attributes">
+            <attribute name="t-out">title or env['ir.ui.view']._get_branding_title()</attribute>
+        </xpath>
+    </template>
+
+    <template id="report_preview_layout_branding_title" inherit_id="web.report_preview_layout" name="Branding: report preview title">
+        <xpath expr="//title/t" position="attributes">
+            <attribute name="t-out">title or env['ir.ui.view']._get_branding_title()</attribute>
+        </xpath>
+    </template>
+
+    <template id="discuss_public_branding_title" inherit_id="mail.discuss_public_channel_template" name="Branding: discuss public title">
+        <xpath expr="//title" position="attributes">
+            <attribute name="t-out">title or env['ir.ui.view']._get_branding_title()</attribute>
+        </xpath>
+    </template>
+
+    <!-- "Powered by Odoo" en pies de página del frontend (portal, website, formularios...). -->
+    <template id="brand_promotion_message_debrand" inherit_id="web.brand_promotion_message" name="Branding: no Powered by Odoo">
+        <xpath expr="//t[@t-out]" position="replace"/>
+    </template>
+
+    <!-- Metadatos Open Graph / Twitter de la pantalla de acceso. -->
+    <template id="login_branding_meta" inherit_id="web.login" name="Branding: login meta">
+        <xpath expr="//meta[@property='og:site_name']" position="attributes">
+            <attribute name="content"/>
+            <attribute name="t-att-content">env['ir.ui.view']._get_branding_title()</attribute>
+        </xpath>
+        <xpath expr="//meta[@name='twitter:site']" position="replace"/>
+    </template>
+
+    <!-- Página "sin conexión" de la PWA. -->
+    <template id="webclient_offline_debrand" inherit_id="web.webclient_offline" name="Branding: offline page">
+        <xpath expr="//img[@alt='Odoo logo']" position="replace">
+            <t t-set="gl_web_favicon" t-value="env['ir.ui.view']._get_branding_favicon_url()"/>
+            <img t-if="gl_web_favicon" t-att-src="gl_web_favicon" alt="Logo"/>
+        </xpath>
+        <xpath expr="//p[contains(., 'Odoo will load')]" position="replace">
+            <p>Check your network connection and come back here. The application will load as soon as you're back online.</p>
+        </xpath>
+    </template>
+
+    <!-- Correos: quitar "Powered by Odoo" conservando el enlace para dejar de seguir. -->
+    <template id="mail_notification_layout_debrand" inherit_id="mail.mail_notification_layout" name="Branding: mail layout">
+        <xpath expr="//a[contains(@href, 'www.odoo.com')]/.." position="replace">
+            <div t-if="show_footer and show_unfollow" style="color: #555555; font-size:11px;">
+                <span id="mail_unfollow">
+                    <a href="/mail/unfollow" style="text-decoration:none; color:#555555;">Unfollow</a>
+                </span>
+            </div>
+        </xpath>
+    </template>
+
+    <template id="mail_notification_light_debrand" inherit_id="mail.mail_notification_light" name="Branding: mail light layout">
+        <xpath expr="//a[contains(@href, 'www.odoo.com')]/.." position="replace">
+            <td align="center" style="min-width: 590px;">
+                <span t-if="show_unfollow" id="mail_unfollow">
+                    <a href="/mail/unfollow" style="text-decoration:none; color:#555555;">Unfollow</a>
+                </span>
+            </td>
+        </xpath>
+    </template>
+
     <record id="res_config_settings_view_form" model="ir.ui.view">
         <field name="name">res.config.settings.web.window.title.lite.odoo20</field>
         <field name="model">res.config.settings</field>
         <field name="inherit_id" ref="base_setup.res_config_settings_view_form"/>
         <field name="arch" type="xml">
+            <!-- Ocultar el bloque "Acerca de" (versión de Odoo y copyright). -->
+            <xpath expr="//div[@id='about']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <xpath expr="//field[@name='web_app_name']" position="attributes">
+                <attribute name="placeholder">Mi Empresa</attribute>
+            </xpath>
             <xpath expr="//div[@id='languages']" position="before">
                 <div id="gl_branding_lite">
                     <block title="Branding" name="gl_branding_lite_settings">
