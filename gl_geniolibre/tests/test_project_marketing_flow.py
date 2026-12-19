@@ -50,6 +50,7 @@ class FakeMeta:
     def __init__(self):
         self.calls = []
         self.fail = None          # "network" | "http" | "html" | None
+        self.tokens = set()
         self.many_campaigns = 0   # >0: paginar campañas
 
     def handle(self, method, url, params=None, data=None, **kw):
@@ -58,6 +59,7 @@ class FakeMeta:
         params.update(parse_qsl(parts.query))
         url = parts._replace(query="").geturl()
         self.calls.append((method, url, params.get("after")))
+        self.tokens.add((params or {}).get("access_token") or (data or {}).get("access_token"))
         if self.fail == "network":
             raise requests.exceptions.ConnectionError("red cortada (prueba)")
         if self.fail == "http":
@@ -215,3 +217,13 @@ class TestProjectMarketingFlow(TransactionCase):
         nextcall = self.env["project.marketing"]._paid_refresh_next_call()
         self.assertEqual(nextcall.hour, 4)  # 23:00 en Lima = 04:00 UTC
         self.assertEqual((nextcall.minute, nextcall.second), (0, 0))
+
+    def test_only_system_user_token_is_used(self):
+        self.env["ir.config_parameter"].sudo().set_str("gl_facebook.api_key", "PERSONAL-TOKEN")
+        marketing = self._import()
+        marketing.action_revisar()
+        project = self.env["project.project"].create({"name": "Proyecto Ads", "partner_id": self.partner.id})
+        self.partner.sudo().id_facebook_ad_account = "111"
+        project.fetch_facebook_campaigns()
+        self.assertTrue(project.facebook_ad_campaigns_ids)
+        self.assertEqual(self.meta.tokens, {"SYS-TOKEN"})

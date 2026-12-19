@@ -17,7 +17,6 @@ from ..services.social_http import sanitize_error_message
 _logger = logging.getLogger(__name__)
 META_SYSTEM_USER_TOKEN_KEY = "gl_facebook.meta_system_user_access_token"
 META_SYSTEM_USER_TOKEN_EXPIRES_AT_KEY = "gl_facebook.meta_system_user_token_expires_at"
-META_PERSONAL_TOKEN_KEY = "gl_facebook.api_key"
 
 
 META_MAX_PAGES = 50
@@ -81,16 +80,6 @@ def _get_meta_marketing_access_token(env):
     if expires_at and expires_at <= datetime.utcnow():
         raise ValidationError(
             "El Meta System User Access Token configurado para project.marketing esta vencido."
-        )
-    return token
-
-
-def _get_meta_personal_access_token(env):
-    icp = env["ir.config_parameter"].sudo()
-    token = (icp.get_str(META_PERSONAL_TOKEN_KEY) or "").strip()
-    if not token:
-        raise ValidationError(
-            "No existe un Facebook Access Token personal configurado para operaciones de escritura."
         )
     return token
 
@@ -714,7 +703,7 @@ class MarketingMetaAd(models.Model):
         if not api_version:
             raise ValidationError("No se configuró la versión del API de Meta/Facebook.")
 
-        token = _get_meta_personal_access_token(self.env)
+        token = _get_meta_marketing_access_token(self.env)
         for record in self:
             response_status, data = _meta_request(
                 "POST",
@@ -1721,7 +1710,7 @@ class ProjectMarketing(models.Model):
         for record in self:
             record._ensure_meta_adset_duplicate_ready()
 
-            token = _get_meta_personal_access_token(record.env)
+            token = _get_meta_marketing_access_token(record.env)
             api_version = record._get_meta_api_version()
             payload = record._prepare_whatsapp_adset_payload()
             url = f"https://graph.facebook.com/{api_version}/act_{record.ad_account_id.account_id}/adsets"
@@ -1856,7 +1845,7 @@ class ProjectMarketing(models.Model):
         for record in self:
             record._ensure_meta_ad_create_ready()
 
-            token = _get_meta_personal_access_token(record.env)
+            token = _get_meta_marketing_access_token(record.env)
             api_version = record._get_meta_api_version()
             ad_name = record.ad_name or record.task_id.name or record.name
 

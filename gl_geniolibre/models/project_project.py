@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from google.ads.googleads.client import GoogleAdsClient
 from io import BytesIO
 from .res_config_settings import get_linkedin_api_version
-from .project_marketing import _meta_error_text, _meta_request_all
+from .project_marketing import _get_meta_marketing_access_token, _meta_error_text, _meta_request_all
 from ..services.social_http import sanitize_error_message
 
 try:
@@ -214,9 +214,8 @@ class project_project(models.Model):
             self.env['facebook.ad.campaigns'].sudo().search([('project_id', '=', self.id)]).unlink()
             return
 
-        access_token = self.env['ir.config_parameter'].sudo().get_str('gl_facebook.api_key')
-        if not access_token:
-            raise ValidationError("No existe un token válido")
+        # Publicidad paga: siempre con el token del usuario del sistema de Meta.
+        access_token = _get_meta_marketing_access_token(self.env)
 
         API_VERSION = self.env['ir.config_parameter'].sudo().get_str('gl_facebook.api_version')
 
@@ -660,12 +659,14 @@ class project_project(models.Model):
         import requests
 
         self.ensure_one()
+        # Publicidad paga: siempre con el token del usuario del sistema de Meta.
+        meta_token = _get_meta_marketing_access_token(self.env)
 
         def _get_ad_creative_image(entity_id):
             """Obtiene la URL de la imagen del primer anuncio de la entidad."""
             ads_url = f"https://graph.facebook.com/{API_VERSION}/{entity_id}/ads"
             ads_params = {
-                'access_token': self.sudo().partner_page_access_token,
+                'access_token': meta_token,
                 'fields': 'creative{id,object_story_id,effective_object_story_id,thumbnail_url,image_url,object_story_spec,asset_feed_spec}',
                 'limit': 1,
             }
@@ -680,7 +681,7 @@ class project_project(models.Model):
                 if creative_id:
                     creative_url = f"https://graph.facebook.com/{API_VERSION}/{creative_id}"
                     creative_params = {
-                        'access_token': self.sudo().partner_page_access_token,
+                        'access_token': meta_token,
                         'fields': 'id,object_story_id,effective_object_story_id,thumbnail_url,image_url,object_story_spec,asset_feed_spec'
                     }
                     creative_response = requests.get(creative_url, params=creative_params, timeout=30).json()
@@ -715,7 +716,7 @@ class project_project(models.Model):
                     if story_id:
                         story_url = f"https://graph.facebook.com/{API_VERSION}/{story_id}"
                         story_params = {
-                            'access_token': self.sudo().partner_page_access_token,
+                            'access_token': meta_token,
                             'fields': 'full_picture,picture,attachments{media,target,url,type,subattachments}'
                         }
                         story_data = requests.get(story_url, params=story_params, timeout=15).json()
@@ -737,7 +738,7 @@ class project_project(models.Model):
         def _get_adset_ad_names(adset_id):
             ads_url = f"https://graph.facebook.com/{API_VERSION}/{adset_id}/ads"
             ads_params = {
-                'access_token': self.sudo().partner_page_access_token,
+                'access_token': meta_token,
                 'fields': 'name',
                 'limit': 50,
             }
@@ -756,8 +757,6 @@ class project_project(models.Model):
             except (requests.exceptions.RequestException, ValueError, TypeError, KeyError):
                 return []
 
-        if not self.sudo().partner_page_access_token:
-            raise ValidationError("No hay Access Token configurado para esta página.")
         if not self.facebook_ad_campaigns_ids:
             raise ValidationError("Debe seleccionar al menos una campaña de Facebook para continuar.")
 
@@ -775,7 +774,7 @@ class project_project(models.Model):
             url = f"https://graph.facebook.com/{API_VERSION}/{campaign.campaign_id}"
             time_range_str = f'{{"since":"{since_date}","until":"{until_date}"}}'
             params = {
-                'access_token': self.sudo().partner_page_access_token,
+                'access_token': meta_token,
                 'fields': f'id,name,status,effective_status,insights.time_range({time_range_str}){{impressions,clicks,spend,reach,frequency,actions,cost_per_conversion,account_currency}}',
             }
 
@@ -813,7 +812,7 @@ class project_project(models.Model):
                     try:
                         insights_url = f"https://graph.facebook.com/{API_VERSION}/{campaign.campaign_id}/insights"
                         insights_params = {
-                            'access_token': self.sudo().partner_page_access_token,
+                            'access_token': meta_token,
                             'time_range': time_range_str,
                             'fields': 'impressions,clicks,spend,reach,frequency,actions',
                             'breakdowns': bd
@@ -827,7 +826,7 @@ class project_project(models.Model):
 
                 adsets_url = f"https://graph.facebook.com/{API_VERSION}/{campaign.campaign_id}/adsets"
                 adsets_params = {
-                    'access_token': self.sudo().partner_page_access_token,
+                    'access_token': meta_token,
                     'fields': (
                         f'id,name,status,effective_status,insights.time_range({time_range_str})'
                         '{impressions,clicks,spend,reach,frequency,actions,cost_per_conversion,account_currency}'
