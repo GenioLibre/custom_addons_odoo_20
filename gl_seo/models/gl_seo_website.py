@@ -31,9 +31,6 @@ class GlSeoWebsite(models.Model):
     name = fields.Char(required=True, tracking=True)
     active = fields.Boolean(default=True)
     url = fields.Char(string='URL', required=True, help='URL canónica, con https://')
-    server_id = fields.Many2one('gl.seo.server', string='Servidor WHM', ondelete='set null', index=True)
-    account_id = fields.Many2one('gl.seo.account', string='Cuenta cPanel', ondelete='set null')
-    document_root = fields.Char(readonly=True)
 
     # ---------------------------------------------------------- WordPress
     wp_user = fields.Char(string='Usuario WordPress', groups=MANAGER)

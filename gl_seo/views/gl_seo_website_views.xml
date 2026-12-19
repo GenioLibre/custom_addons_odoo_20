@@ -7,7 +7,6 @@
             <list>
                 <field name="name"/>
                 <field name="url" widget="url"/>
-                <field name="account_id" optional="show"/>
                 <field name="last_score" string="Puntuación"/>
                 <field name="pending_proposal_count" string="Propuestas"/>
                 <field name="next_audit_date" optional="show"/>
@@ -28,9 +27,6 @@
                 <filter name="filter_pending" string="Sin conectar" domain="[('connection_state', '!=', 'ok')]"/>
                 <separator/>
                 <filter name="filter_archived" string="Archivadas" domain="[('active', '=', False)]"/>
-                <group>
-                    <filter name="group_server" string="Servidor" context="{'group_by': 'server_id'}"/>
-                </group>
             </search>
         </field>
     </record>
@@ -96,9 +92,6 @@
                                     <field name="wp_version"/>
                                     <field name="yoast_version"/>
                                     <field name="connector_version"/>
-                                    <field name="server_id"/>
-                                    <field name="account_id"/>
-                                    <field name="document_root"/>
                                 </group>
                             </group>
                         </page>

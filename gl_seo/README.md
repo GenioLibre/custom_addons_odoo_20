@@ -1,12 +1,12 @@
 # GenioLibre – Odoo SEO (`gl_seo`)
 
-Auditoría SEO periódica para webs WordPress alojadas en WHM/cPanel, con IA local
+Auditoría SEO periódica para webs WordPress, con IA local
 y propuestas de cambio que se aprueban, aplican y revierten desde Odoo.
 
 ## Cómo funciona
 
 ```
-WHM ──► cuentas cPanel ──► dominios con wp-config.php ──► Webs (gl.seo.website)
+Alta manual de cada web (URL + plugin + Application Password) ──► gl.seo.website
                                                                 │
 Cron horario (webs con "Próxima auditoría" vencida):            ▼
   1. Rastreo (sitemap Yoast, robots.txt, llms.txt, on-page)   sin IA
@@ -29,17 +29,13 @@ Propuesta ──► Aprobar ──► Aplicar en WordPress ──► (Revertir) 
 
 ## Configuración
 
-### 1. Servidor WHM
-*SEO > Configuración > Servidores WHM*. WHM > Development > Manage API Tokens.
-Recomendado: un token con ACL mínimas (`list-accts`, acceso a cuentas) en vez de "all".
-Botón **Sincronizar cuentas y detectar WordPress** crea las webs encontradas.
-
-### 2. Plugin en cada WordPress
+### 1. Plugin en cada WordPress
 1. Comprimir la carpeta `wordpress/gl-seo-connector/` en un zip e instalarlo
    (Plugins > Añadir nuevo > Subir) o subirlo a `wp-content/plugins/` desde WP Toolkit / cPanel.
 2. Crear un usuario administrador técnico (ej. `odoo-seo`) y en su perfil una
-   **Contraseña de aplicación**. Copiar usuario + contraseña a la web en Odoo.
-3. **Probar conexión WordPress**.
+   **Contraseña de aplicación**.
+3. En Odoo, *SEO > Webs > Nuevo*: nombre, URL (con `https://`), usuario y contraseña de aplicación.
+4. **Probar conexión WordPress**.
 
 > Si da 401 con credenciales correctas, el hosting está quitando la cabecera
 > Authorization. Añadir al `.htaccess`:
@@ -48,7 +44,7 @@ Botón **Sincronizar cuentas y detectar WordPress** crea las webs encontradas.
 > Si existe un `robots.txt` o `llms.txt` **físico** en la raíz, WordPress no puede
 > servir el gestionado por el plugin: hay que borrarlo.
 
-### 3. Google (solo lectura)
+### 2. Google (solo lectura)
 1. Google Cloud: crear proyecto, habilitar *Search Console API*, *Google Analytics Data API*,
    *Tag Manager API* y *PageSpeed Insights API*.
 2. Crear una **cuenta de servicio** y descargar su JSON; pegarlo en *SEO > Configuración > Ajustes*.
@@ -59,7 +55,7 @@ Botón **Sincronizar cuentas y detectar WordPress** crea las webs encontradas.
 4. Crear una API key para PageSpeed Insights.
 5. En cada web: propiedad GSC (`sc-domain:dominio.com`), ID GA4 y IDs de GTM.
 
-### 4. IA local
+### 3. IA local
 Cualquier servidor con API OpenAI-compatible:
 * **Ollama** (recomendado para empezar): `http://IP:11434`
 * **vLLM** (cuando haya concurrencia): `http://IP:8000`
