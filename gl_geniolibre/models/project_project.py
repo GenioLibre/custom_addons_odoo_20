@@ -13,6 +13,8 @@ from datetime import datetime, timedelta, timezone
 from google.ads.googleads.client import GoogleAdsClient
 from io import BytesIO
 from .res_config_settings import get_linkedin_api_version
+from .project_marketing import _meta_error_text, _meta_request_all
+from ..services.social_http import sanitize_error_message
 
 try:
     from PIL import Image
@@ -226,12 +228,11 @@ class project_project(models.Model):
             'limit': 1000,
         }
 
-        response = requests.get(url, params=params, timeout=30)
-        if response.status_code != 200:
-            error = response.json().get('error', {}).get('message', 'Error desconocido')
-            raise ValidationError(f"Error al obtener campañas: {error}")
+        status, payload = _meta_request_all(url, params=params, timeout=30)
+        if status != 200:
+            raise ValidationError(f"Error al obtener campañas: {_meta_error_text(payload)}")
 
-        campaigns = response.json().get('data', [])
+        campaigns = payload.get('data', [])
         campaigns_data = []
         for campaign in campaigns:
             campaigns_data.append({
@@ -1888,7 +1889,8 @@ class project_project(models.Model):
                             messages.append(f"⚠️ {source['name']}: sin datos en el período.")
                 except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as e:
                     has_errors = True
-                    messages.append(f"❌ {source['name']}: error - {str(e)}")
+                    _logger.warning("Reporte proyecto %s, %s: %s", self.id, source['name'], sanitize_error_message(e))
+                    messages.append(f"❌ {source['name']}: error - {sanitize_error_message(e)}")
 
             if has_errors:
                 if has_errors:

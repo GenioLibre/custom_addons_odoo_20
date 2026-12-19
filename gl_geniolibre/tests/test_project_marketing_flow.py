@@ -1,0 +1,194 @@
+# -*- coding: utf-8 -*-
+"""Publicaciones Paga contra una Graph API falsa: importar, métricas,
+paginación, errores de red y sincronización desde la tarea."""
+import json
+from urllib.parse import parse_qsl, urlparse, urlsplit
+
+import requests
+
+INSIGHTS = {"data": [{"spend": "12.50", "reach": "1000", "impressions": "2500", "frequency": "2.5",
+                      "clicks": "40", "ctr": "1.6", "cpc": "0.31", "cpm": "5.0",
+                      "actions": [{"action_type": "onsite_conversion.messaging_conversation_started_7d", "value": "7"},
+                                  {"action_type": "link_click", "value": "40"}],
+                      "cost_per_action_type": [{"action_type": "onsite_conversion.messaging_conversation_started_7d", "value": "1.78"}]}]}
+CREATIVE = {"id": "cr1", "effective_object_story_id": "123_456", "image_url": "https://scontent.example/img.jpg",
+            "object_story_spec": {"page_id": "123", "link_data": {"message": "Escríbenos", "link": "https://wa.me/51999888777",
+                                                                  "call_to_action": {"type": "WHATSAPP_MESSAGE"}}}}
+CAMPAIGN = {"id": "c1", "name": "Campaña Verano", "status": "ACTIVE", "configured_status": "ACTIVE",
+            "effective_status": "ACTIVE", "buying_type": "AUCTION", "objective": "OUTCOME_SALES",
+            "special_ad_categories": [], "daily_budget": "2000", "start_time": "2026-01-01T10:00:00-0500",
+            "insights": INSIGHTS}
+ADSET = {"id": "s1", "name": "Conjunto Lima", "status": "ACTIVE", "configured_status": "ACTIVE", "effective_status": "ACTIVE",
+         "campaign_id": "c1", "daily_budget": "1500", "start_time": "2026-01-01T10:00:00-0500",
+         "optimization_goal": "CONVERSATIONS", "billing_event": "IMPRESSIONS", "destination_type": "WHATSAPP",
+         "targeting": {"age_min": 18, "age_max": 45, "geo_locations": {"countries": ["PE"], "cities": [{"key": "1", "name": "Lima"}]},
+                       "flexible_spec": [{"interests": [{"id": "6003", "name": "Moda"}]}]},
+         "insights": INSIGHTS}
+AD = {"id": "a1", "name": "Anuncio 1", "status": "ACTIVE", "configured_status": "ACTIVE", "effective_status": "ACTIVE",
+      "creative": CREATIVE, "preview_shareable_link": "https://fb.me/preview", "campaign": {"id": "c1"}, "insights": INSIGHTS}
+
+
+class FakeResponse:
+    def __init__(self, payload, status=200):
+        self._payload = payload
+        self.status_code = status
+        self.text = json.dumps(payload)
+        self.headers = {"Content-Type": "application/json"}
+        self.ok = status < 400
+
+    def json(self):
+        return self._payload
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.exceptions.HTTPError(f"{self.status_code} Error", response=self)
+
+
+
+
+class FakeMeta:
+    def __init__(self):
+        self.calls = []
+        self.fail = None          # "network" | "http" | "html" | None
+        self.many_campaigns = 0   # >0: paginar campañas
+
+    def handle(self, method, url, params=None, data=None, **kw):
+        params = dict(params or {})
+        parts = urlsplit(url)
+        params.update(parse_qsl(parts.query))
+        url = parts._replace(query="").geturl()
+        self.calls.append((method, url, params.get("after")))
+        if self.fail == "network":
+            raise requests.exceptions.ConnectionError("red cortada (prueba)")
+        if self.fail == "http":
+            return FakeResponse({"error": {"message": "Invalid OAuth access token.", "type": "OAuthException", "code": 190}}, 400)
+        if self.fail == "html":
+            resp = FakeResponse({}, 502)
+            resp.json = lambda: (_ for _ in ()).throw(ValueError("Expecting value"))
+            return resp
+        path = urlparse(url).path.split("/", 2)[-1]
+        if path == "me/adaccounts":
+            return FakeResponse({"data": [{"name": "Cuenta Cliente", "account_id": "111", "id": "act_111"}]})
+        if path == "act_111/campaigns":
+            if self.many_campaigns:
+                page = int(params.get("after") or 0)
+                size = 2
+                items = [dict(CAMPAIGN, id=f"c{i}", name=f"Campaña {i}") for i in range(1, self.many_campaigns + 1)]
+                chunk = items[page:page + size]
+                body = {"data": chunk}
+                if page + size < len(items):
+                    body["paging"] = {"cursors": {"after": str(page + size)}, "next": f"https://graph.facebook.com/v20.0/act_111/campaigns?after={page + size}"}
+                return FakeResponse(body)
+            return FakeResponse({"data": [CAMPAIGN]})
+        if path == "c1/adsets":
+            return FakeResponse({"data": [ADSET]})
+        if path == "s1/ads":
+            return FakeResponse({"data": [AD]})
+        if path in ("c1",):
+            return FakeResponse({"id": "c1", "insights": INSIGHTS})
+        if path == "a1":
+            return FakeResponse(dict(AD, campaign=CAMPAIGN, adset=ADSET))
+        if path == "cr1":
+            return FakeResponse(CREATIVE)
+        return FakeResponse({"error": {"message": f"Unknown path {path}", "code": 100}}, 400)
+
+    def get(self, url, params=None, **kw):
+        return self.handle("GET", url, params=params, **kw)
+
+    def post(self, url, data=None, **kw):
+        return self.handle("POST", url, data=data, **kw)
+
+    def request(self, method, url, params=None, data=None, **kw):
+        return self.handle(method, url, params=params, data=data, **kw)
+
+
+from unittest.mock import patch
+
+from odoo import fields
+from odoo.exceptions import ValidationError
+from odoo.tests import tagged
+from odoo.tests.common import TransactionCase, new_test_user
+
+
+@tagged("post_install", "-at_install")
+class TestProjectMarketingFlow(TransactionCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        icp = cls.env["ir.config_parameter"].sudo()
+        icp.set_str("gl_facebook.api_version", "v20.0")
+        icp.set_str("gl_facebook.meta_system_user_access_token", "SYS-TOKEN")
+        icp.set_str("gl_facebook.meta_system_user_token_expires_at", "")
+        cls.user = new_test_user(
+            cls.env, login="gl_paid_user",
+            groups="base.group_user,project.group_project_user,gl_geniolibre.group_project_task_user",
+        )
+        cls.partner = cls.env["res.partner"].create({"name": "Cliente Pago"})
+
+    def setUp(self):
+        super().setUp()
+        self.meta = FakeMeta()
+        self.startPatcher(patch(
+            "requests.sessions.Session.request",
+            lambda session, method, url, **kw: self.meta.request(method, url, **kw),
+        ))
+        self.startPatcher(patch("requests.get", self.meta.get))
+        self.startPatcher(patch("requests.post", self.meta.post))
+        self.uenv = self.env(user=self.user)
+
+    def _import(self):
+        wizard = self.uenv["project.marketing.import.wizard"].create({"name": "Import", "partner_id": self.partner.id})
+        wizard.action_sync_accounts()
+        wizard.ad_account_id = self.uenv["facebook.ad.account"].search([("account_id", "=", "111")])
+        wizard.action_load_campaigns()
+        wizard.campaign_id = self.uenv["marketing.meta.campaign"].search([("external_id", "=", "c1")])
+        wizard.action_load_adsets()
+        wizard.adset_id = self.uenv["marketing.meta.adset"].search([("external_id", "=", "s1")])
+        wizard.action_load_ads()
+        wizard.meta_ad_id = self.uenv["marketing.meta.ad"].search([("external_id", "=", "a1")])
+        action = wizard.action_import_chain()
+        return self.uenv["project.marketing"].browse(action["res_id"])
+
+    def test_task_user_imports_and_reviews(self):
+        marketing = self._import()
+        self.assertTrue(marketing.ad_account_id.last_sync_at)
+        self.assertEqual(marketing.meta_ad_id.whatsapp_number, "51999888777")
+        marketing.action_revisar()
+        marketing.action_sync_campaign_metrics()
+        marketing.action_sync_ad_metrics()
+        self.assertEqual(marketing.ad_spend, 12.5)
+        self.assertFalse(any(method == "POST" for method, _url, _after in self.meta.calls),
+                         "Publicaciones Paga no debe escribir en Meta")
+
+    def test_campaigns_follow_pages(self):
+        self._import()
+        self.meta.many_campaigns = 5
+        self.uenv["facebook.ad.account"].search([("account_id", "=", "111")]).action_sync_campaigns()
+        count = self.env["marketing.meta.campaign"].search_count([("external_id", "in", ["c1", "c2", "c3", "c4", "c5"])])
+        self.assertEqual(count, 5)
+
+    def test_meta_errors_are_readable(self):
+        account = self._import().ad_account_id
+        for mode, text in (("network", "No se pudo conectar con Meta"),
+                           ("http", "Invalid OAuth access token. (código 190)"),
+                           ("html", "respuesta no válida (HTTP 502)")):
+            self.meta.fail = mode
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValidationError, text.replace("(", r"\(").replace(")", r"\)")):
+                account.action_sync_campaigns()
+
+    def test_task_edit_keeps_marketing_state(self):
+        project = self.env["project.project"].create({"name": "Proyecto Pago", "partner_id": self.partner.id})
+        task = self.uenv["project.task"].create({
+            "name": "Post pagado", "project_id": project.id, "partner_id": self.partner.id,
+            "fecha_publicacion": fields.Datetime.now(), "presupuesto": 50,
+        })
+        task.sudo().write({"post_estado": "Publicado"})
+        task.write({"activar_publicidad_paga": True, "inicio_promocion": fields.Date.today()})
+        marketing = task.marketing_record_id
+        self.assertEqual(marketing.marketing_state, "por_publicitar")
+        marketing.sudo().write({"marketing_state": "publicado", "name": "Nombre del equipo"})
+        task.write({"name": "Post pagado v2", "presupuesto": 80})
+        self.assertEqual(marketing.marketing_state, "publicado")
+        self.assertEqual(marketing.name, "Nombre del equipo")
+        self.assertEqual(marketing.budget, 80)

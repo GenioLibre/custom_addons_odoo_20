@@ -565,10 +565,16 @@
                         <group string="Cadena Meta">
                             <group>
                                 <field name="ad_account_id"/>
+                                <button name="action_load_campaigns" type="object" string="Cargar campañas" icon="fa-download"
+                                        class="btn-link" colspan="2" invisible="not ad_account_id"/>
                                 <field name="campaign_id"/>
+                                <button name="action_load_adsets" type="object" string="Cargar conjuntos" icon="fa-download"
+                                        class="btn-link" colspan="2" invisible="not campaign_id"/>
                             </group>
                             <group>
                                 <field name="adset_id"/>
+                                <button name="action_load_ads" type="object" string="Cargar anuncios" icon="fa-download"
+                                        class="btn-link" colspan="2" invisible="not adset_id"/>
                                 <field name="meta_ad_id"/>
                                 <field name="import_notes" widget="text"/>
                             </group>
