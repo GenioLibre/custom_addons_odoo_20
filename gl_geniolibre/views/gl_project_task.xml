@@ -73,7 +73,7 @@
                                         type="object"
                                         name="action_refresh_tiktok_tab"
                                         class="btn-primary"
-                                        icon="fa-refresh"/>
+                                        icon="refresh"/>
                             </group>
                             <group>
                             </group>
@@ -173,16 +173,16 @@
                            options="{'no_create_edit': True}" invisible="tipo == 'otro' "/>
                     <div class="row container">
                         <div class="col-12 p-0 me-3 mt-3">
-                            <button string="Programar" icon="fa-calendar" type="object" name="programar_post"
+                            <button string="Programar" icon="calendar_today" type="object" name="programar_post"
                                     class="btn-primary mr4"
                                     invisible="post_estado != 'Pendiente' or tipo =='otro' or state!= '03_approved'"/>
-                            <button string="Publicar" icon="fa-check" type="object" name="publicar_post"
+                            <button string="Publicar" icon="check" type="object" name="publicar_post"
                                     class="btn-success mr4"
                                     invisible="post_estado != 'Pendiente' or tipo =='otro' or state!= '03_approved'"/>
-                            <button string="Cancelar" icon="fa-trash-o" type="object" name="cancelar_post"
+                            <button string="Cancelar" icon="delete" type="object" name="cancelar_post"
                                     class="btn-danger mr4"
                                     invisible="post_estado == 'Pendiente' or post_estado == 'Publicado' or post_estado == 'Procesando' or post_estado == 'Cancelado' or tipo =='otro'"/>
-                            <button string="Revisar" icon="fa-check" type="object" name="revisar_post"
+                            <button string="Revisar" icon="check" type="object" name="revisar_post"
                                     class="btn-success mr4"
                                     invisible="post_estado == 'Pendiente' or post_estado == 'Programado'"/>
                         </div>

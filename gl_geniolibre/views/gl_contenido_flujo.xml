@@ -206,7 +206,7 @@
                                            domain="[('partner_id','=',partner_id),('state','=','approved')]"/>
                                     <button name="action_open_marketing_research" type="object"
                                             string="Inteligencia de Marketing" class="btn-secondary"
-                                            icon="fa-search"/>
+                                            icon="search"/>
                                     <field name="orientacion_comunicacion"/>
                                     <field name="tono_comunicacion"/>
                                     <field name="usar"/>
@@ -220,13 +220,13 @@
                                             type="object"
                                             string="Sugerir Festivos"
                                             class="btn-secondary"
-                                            icon="fa-calendar-o"/>
+                                            icon="calendar_today"/>
 
                                     <button name="generate_prompt"
                                             type="object"
                                             string="Generar Prompt"
                                             class="btn-primary"
-                                            icon="fa-android"/>
+                                            icon="oi_android"/>
                                 </group>
                                 <group>
                                     <field name="metricas"/>
@@ -261,7 +261,7 @@
                                         type="object"
                                         string="Ver Calendario"
                                         class="btn-secondary"
-                                        icon="fa-calendar"/>
+                                        icon="calendar_today"/>
                                 <button name="action_refinar_directo_ia" type="object"
                                         string="Refinar con IA" class="btn-primary"
                                         invisible="not conexion_directa_ia"/>
@@ -269,12 +269,12 @@
                                         type="object"
                                         string="Generar Prompt"
                                         class="btn-primary"
-                                        icon="fa-wrench"/>
+                                        icon="build"/>
                                 <button name="aceptar_refinamiento"
                                         type="object"
                                         string="Aplicar Cambios"
                                         class="btn-success"
-                                        icon="fa-check"/>
+                                        icon="check"/>
 
                             </group>
                         </page>
@@ -299,7 +299,7 @@
                                 type="object"
                                 string="Ver Calendario"
                                 class="btn-secondary"
-                                icon="fa-calendar"/>
+                                icon="calendar_today"/>
 
                     </group>
                     <!-- 🟥 Etapa: Publicaciones -->

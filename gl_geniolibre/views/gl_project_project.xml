@@ -54,23 +54,23 @@
 
                     <button name="fetch_campaigns"
                             string="Campañas"
-                            icon="fa-refresh"
+                            icon="refresh"
                             type="object"
                             class="btn-secondary" invisible="project_type != 'marketing'"/>
                     <button name="action_generate_report"
                             string="Generar Reporte de Marketing"
                             type="object"
-                            icon="fa-line-chart"
+                            icon="show_chart"
                             class="btn-success" invisible="project_type != 'marketing'"/>
                     <button name="action_generate_iareport"
                             string="Json para IA"
                             type="object"
-                            icon="fa-android"
+                            icon="oi_android"
                             class="btn-secondary" invisible="project_type != 'marketing'"/>
                     <button name="action_generate_web_roadmap"
                             string="Generar Hoja de Ruta"
                             type="object"
-                            icon="fa-map"
+                            icon="map"
                             class="btn-primary"
                             invisible="project_type != 'web'"/>
                 </xpath>
