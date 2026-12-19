@@ -21,7 +21,7 @@ VIDEO_LABELS = (
 )
 
 
-def _parse_analysis_json(raw):
+def _parse_analysis_json(env, raw):
     """Validar estrictamente el contrato para no almacenar conclusiones incompletas."""
     value = (raw or "").strip()
     if value.startswith("\x60\x60\x60"):
@@ -29,14 +29,14 @@ def _parse_analysis_json(raw):
     try:
         data = json.loads(value)
     except (TypeError, ValueError) as exc:
-        raise ValidationError(_("La respuesta no es un JSON válido: %s") % exc) from exc
+        raise ValidationError(env._("La respuesta no es un JSON válido: %s") % exc) from exc
     if not isinstance(data, dict):
-        raise ValidationError(_("La respuesta debe ser un objeto JSON."))
+        raise ValidationError(env._("La respuesta debe ser un objeto JSON."))
     for field in VIDEO_KEYS:
         text = data.get(field)
         if not isinstance(text, str) or not text.strip() or len(text) > 4000:
             raise ValidationError(
-                _("El campo '%s' debe ser texto no vacío de hasta 4000 caracteres.") % field
+                env._("El campo '%s' debe ser texto no vacío de hasta 4000 caracteres.") % field
             )
     return {field: data[field].strip() for field in VIDEO_KEYS}
 
@@ -191,7 +191,7 @@ class GlMarketingReferenceVideoAnalysis(models.Model):
     def action_apply_video_analysis(self):
         self.ensure_one()
         self._check_research_editable()
-        data = _parse_analysis_json(self.video_response_json)
+        data = _parse_analysis_json(self.env, self.video_response_json)
         formatted = ["%s: %s" % (label, data[key]) for key, label in VIDEO_LABELS]
         self.write({
             "video_result_json": json.dumps(data, ensure_ascii=False),
@@ -223,7 +223,7 @@ class GlMarketingIntelligenceVideoAnalysis(models.Model):
             entry["tiene_notas_visuales"] = bool(ref.visual_description)
             if ref.video_analysis_current and ref.video_result_json:
                 try:
-                    entry["analisis_estructurado"] = _parse_analysis_json(ref.video_result_json)
+                    entry["analisis_estructurado"] = _parse_analysis_json(self.env, ref.video_result_json)
                 except ValidationError:
                     entry["analisis_estado"] = "requiere_revision"
             elif ref.video_analysis_state == "analyzed":
@@ -294,7 +294,7 @@ class GlMarketingIntelligenceVideoAnalysis(models.Model):
                     (100.0 * ref.engagement_count / ref.views_count)
                 )
             if ref.video_analysis_current and ref.video_result_json:
-                data = _parse_analysis_json(ref.video_result_json)
+                data = _parse_analysis_json(self.env, ref.video_result_json)
                 lines.append("Hook: %s" % data["hook"])
                 lines.append("Formato: %s" % data["formato"])
                 lines.append("CTA: %s" % data["cta"])

@@ -3,7 +3,6 @@ import random, re, requests, base64, boto3, logging, html, time
 import subprocess
 import json
 import tempfile
-import base64
 import botocore
 import binascii
 from urllib.parse import quote
@@ -183,10 +182,6 @@ class project_task(models.Model):
     def TASK_PORTAL_READABLE_FIELDS(self):
         return super().TASK_PORTAL_READABLE_FIELDS | {'fecha_publicacion', 'post_estado'}
 
-    def unlink(self):
-        if not self.env.user.has_group('gl_geniolibre.group_project_task_admin'):
-            raise AccessError('Solo los administradores de tareas pueden borrar tareas.')
-        return super().unlink()
     date_assign = fields.Datetime(tracking=True)
     date_last_stage_update = fields.Datetime(tracking=True)
     state = fields.Selection(tracking=True)  # track_visibility en versiones antiguas
@@ -232,10 +227,10 @@ class project_task(models.Model):
     objetivo = fields.Text(string="Objetivo del post")
 
     partner_id = fields.Many2one('res.partner')
-    partner_page_access_token = fields.Char(related="partner_id.facebook_page_access_token")
+    partner_page_access_token = fields.Char(related="partner_id.facebook_page_access_token", groups="base.group_system")
     partner_facebook_page_id = fields.Char(related="partner_id.facebook_page_id")
     partner_instagram_page_id = fields.Char(related="partner_id.instagram_page_id")
-    partner_tiktok_access_token = fields.Char(related="partner_id.tiktok_access_token")
+    partner_tiktok_access_token = fields.Char(related="partner_id.tiktok_access_token", groups="base.group_system")
     partner_linkedin_page_id = fields.Char(related="partner_id.id_linkedin_organization")
 
     post_estado = fields.Selection(
@@ -266,7 +261,7 @@ class project_task(models.Model):
         ).strip()
         if system_token:
             return [("system", system_token)]
-        partner_token = (self.partner_page_access_token or "").strip()
+        partner_token = (self.sudo().partner_page_access_token or "").strip()
         return [("partner", partner_token)] if partner_token else []
 
     @api.depends('marketing_record_id.marketing_state')
@@ -447,7 +442,10 @@ class project_task(models.Model):
         selected_networks = self.red_social_ids.mapped('name')
 
         if 'TikTok' in selected_networks:
-            self.sync_tiktok_account_data()
+            try:
+                self.sync_tiktok_account_data()
+            except ValidationError as err:
+                return {'warning': {'title': "TikTok", 'message': str(err)}}
         else:
             self._clear_tiktok_account_data()
 
@@ -858,7 +856,7 @@ class project_task(models.Model):
 
         if not self.partner_id:
             errors.append("Debes seleccionar un creador para publicar en TikTok.")
-        elif not self.partner_id.tiktok_access_token:
+        elif not self.partner_id.sudo().tiktok_access_token:
             errors.append("El creador no tiene access token de TikTok configurado.")
 
         if not self.tiktok_privacy_level:
@@ -994,11 +992,17 @@ class project_task(models.Model):
         if not self.partner_id:
             raise ValidationError("Debes seleccionar un creador antes de cargar los datos de TikTok.")
 
-        access_token = self.partner_id.tiktok_access_token
+        access_token = self.partner_id.sudo().tiktok_access_token
         if not access_token:
             raise ValidationError("No existe access_token de TikTok para este creador.")
 
-        creator_response = self._fetch_tiktok_creator_info(access_token)
+        try:
+            creator_response = self._fetch_tiktok_creator_info(access_token)
+        except (requests.exceptions.RequestException, ValueError) as err:
+            raise ValidationError(
+                "No se pudieron obtener los datos de la cuenta de TikTok. "
+                f"Inténtalo de nuevo en unos minutos.\n\nDetalle: {sanitize_error_message(err)}"
+            ) from err
         creator_data = creator_response.get("data", {})
         error_code = creator_response.get("error", {}).get("code")
 
@@ -1107,7 +1111,7 @@ class project_task(models.Model):
                 rec.with_context(skip_tiktok_sync=True).write(rec._get_tiktok_account_clear_vals())
                 continue
 
-            if not rec.partner_id or not rec.partner_id.tiktok_access_token:
+            if not rec.partner_id or not rec.partner_id.sudo().tiktok_access_token:
                 rec.with_context(skip_tiktok_sync=True).write({
                     "tiktok_declaration_text": rec._compute_tiktok_declaration_text(),
                     "tiktok_legal_text": rec._compute_tiktok_declaration_text(),
@@ -1135,7 +1139,7 @@ class project_task(models.Model):
         if 'TikTok' not in (self.red_social_ids.mapped('name') or []):
             raise ValidationError("Debes seleccionar TikTok en redes sociales antes de actualizar este tab.")
 
-        if self.partner_id and self.partner_id.tiktok_access_token:
+        if self.partner_id and self.partner_id.sudo().tiktok_access_token:
             self.sync_tiktok_account_data()
         else:
             self._refresh_tiktok_guideline_fields()
@@ -1165,7 +1169,7 @@ class project_task(models.Model):
         if 'TikTok' not in (self.red_social_ids.mapped('name') or []):
             raise ValidationError("TikTok no esta seleccionado en redes sociales.")
 
-        if self.partner_id and self.partner_id.tiktok_access_token:
+        if self.partner_id and self.partner_id.sudo().tiktok_access_token:
             self.sync_tiktok_account_data()
         else:
             self._refresh_tiktok_guideline_fields()
@@ -1301,7 +1305,9 @@ class project_task(models.Model):
         preferred_attachment_orders = {}
         records_to_unschedule = self.env['project.task']
 
-        if 'stage_id' in vals or 'state' in vals:
+        # Al mover la tarea de etapa/estado se desprograma, salvo que el propio
+        # write ya fije el estado de la publicación (p. ej. el cron al marcar Error).
+        if ('stage_id' in vals or 'state' in vals) and 'post_estado' not in vals:
             target_state = vals.get('state')
             for record in self:
                 if record.post_estado != "Programado":
@@ -1445,6 +1451,61 @@ class project_task(models.Model):
             if record.activar_publicidad_paga and record.post_estado != "Publicado":
                 raise ValidationError("Solo puedes activar Publicidad Paga cuando el post ya está Publicado.")
 
+    def _cron_lock_tasks(self, domain):
+        """Reserva las tareas para que dos procesos no trabajen la misma a la vez."""
+        records = self.search(domain)
+        if not records:
+            return records
+        self.env.cr.execute(
+            "SELECT id FROM project_task WHERE id IN %s FOR UPDATE SKIP LOCKED",
+            [tuple(records.ids)],
+        )
+        return self.browse([row[0] for row in self.env.cr.fetchall()]).exists()
+
+    def _cron_mark_error(self, prefix, error):
+        detail = sanitize_error_message(error)
+        _logger.error("%s (tarea %s): %s", prefix, self.id, detail)
+        _logger.debug("Detalle del error en la tarea %s", self.id, exc_info=True)
+        self.write({'post_estado': 'Error', 'state': '01_in_progress'})
+        self.message_post(body=f"{prefix}: {detail}", message_type='comment')
+
+    @api.model
+    def _cron_publish_scheduled_posts(self):
+        records = self._cron_lock_tasks([
+            ('post_estado', '=', 'Programado'),
+            ('fecha_publicacion', '<=', fields.Datetime.now()),
+        ])
+        published = deferred = failed = 0
+        for index, record in enumerate(records, start=1):
+            try:
+                with self.env.cr.savepoint():
+                    result = record.with_context(from_cron=True).publicar_post()
+                if result is False and record.post_estado == 'Programado':
+                    deferred += 1
+                else:
+                    published += 1
+            except Exception as error:  # noqa: BLE001 - un post no debe frenar a los demás
+                failed += 1
+                record._cron_mark_error("Error al publicar el post", error)
+            # Guardar cada post: si el proceso cae después, no se vuelve a publicar.
+            self.env['ir.cron']._commit_progress(1, remaining=len(records) - index)
+        if records:
+            _logger.info(
+                "Publicación programada: %s publicados, %s aplazados, %s con error",
+                published, deferred, failed,
+            )
+
+    @api.model
+    def _cron_check_processing_posts(self):
+        records = self._cron_lock_tasks([('post_estado', '=', 'Procesando')])
+        for index, record in enumerate(records, start=1):
+            try:
+                with self.env.cr.savepoint():
+                    record.revisar_post(from_cron=True)
+            except Exception as error:  # noqa: BLE001 - un post no debe frenar a los demás
+                record._cron_mark_error("Error al revisar el post", error)
+            self.env['ir.cron']._commit_progress(1, remaining=len(records) - index)
+
     def programar_post(self):
         if (
             'TikTok' in self.red_social_ids.mapped('name')
@@ -1570,9 +1631,6 @@ class project_task(models.Model):
 
         API_VERSION = self.env['ir.config_parameter'].sudo().get_str('gl_facebook.api_version')
         base_url = f'https://graph.facebook.com/{API_VERSION}'
-        error_messages = []
-
-        # Texto ya preparado por rec._prepare_text() en revisar_post()
         combined_text = self._prepare_text()
 
         try:
@@ -1589,7 +1647,7 @@ class project_task(models.Model):
                     fb_feed_url = f"{base_url}/{self.partner_facebook_page_id}/feed"
 
                     payload = {
-                        "access_token": self.partner_page_access_token,
+                        "access_token": self.sudo().partner_page_access_token,
                         "message": combined_text or "",
                         "attached_media": json.dumps([{"media_fbid": mid} for mid in media_ids]),
                         "published": True,
@@ -1669,7 +1727,7 @@ class project_task(models.Model):
 
                     status_url = f"{base_url}/{self.fb_video_id}"
                     status_params = {
-                        "access_token": self.partner_page_access_token,
+                        "access_token": self.sudo().partner_page_access_token,
                         "fields": "status",
                     }
 
@@ -1688,17 +1746,14 @@ class project_task(models.Model):
                     sdata = resp.json()
 
                     st = sdata.get("status") or {}
-                    video_status = st.get("video_status")  # ej: "processing"
                     uploading_ok = (st.get("uploading_phase") or {}).get("status") == "complete"
-                    processing_state = (st.get("processing_phase") or {}).get("status")
-                    publishing_state = (st.get("publishing_phase") or {}).get("status")
 
                     if not uploading_ok:
                         return True
 
                     publish_url = f"{base_url}/me/video_reels"
                     publish_params = {
-                        "access_token": self.partner_page_access_token,
+                        "access_token": self.sudo().partner_page_access_token,
                         "video_id": self.fb_video_id,
                         "upload_phase": "finish",
                         "video_state": "PUBLISHED",
@@ -1734,7 +1789,7 @@ class project_task(models.Model):
                         thumb_url = f"https://graph.facebook.com/{API_VERSION}/{self.fb_video_id}/thumbnails"
                         files = {"source": ("miniatura.jpg", image_file, "image/jpeg")}
                         data = {
-                            "access_token": self.partner_page_access_token,
+                            "access_token": self.sudo().partner_page_access_token,
                             "is_preferred": "true",
                         }
 
@@ -1751,7 +1806,7 @@ class project_task(models.Model):
                             f"{base_url}/{self.fb_post_id}",
                             params={
                                 "fields": "permalink_url",
-                                "access_token": self.partner_page_access_token,
+                                "access_token": self.sudo().partner_page_access_token,
                             },
                             timeout=20,
                         )
@@ -1804,9 +1859,6 @@ class project_task(models.Model):
         API_VERSION = self.env['ir.config_parameter'].sudo().get_str('gl_facebook.api_version')
         base_url = f'https://graph.facebook.com/{API_VERSION}'
         instagram_tokens = self._get_instagram_access_tokens()
-
-        # Texto por si lo necesitas en logs (caption ya se usó en el container)
-        combined_text = self._prepare_text()
 
         try:
             # PROCESANDO → REVISANDO (etapa)
@@ -2068,7 +2120,7 @@ class project_task(models.Model):
             if self.tt_estado in ("Revisando", "Publicado") and self.tiktok_post_id and not self.tiktok_post_url:
                 status_url = "https://open.tiktokapis.com/v2/post/publish/status/fetch/"
                 headers = {
-                    "Authorization": f"Bearer {self.partner_tiktok_access_token}",
+                    "Authorization": f"Bearer {self.sudo().partner_tiktok_access_token}",
                     "Content-Type": "application/json",
                 }
                 payload = {"publish_id": self.tiktok_post_id}
@@ -2120,7 +2172,7 @@ class project_task(models.Model):
                     if not video_id:
                         video_id = data.get("data", {}).get("post_id")
                     try:
-                        share_url = self._fetch_tiktok_video_share_url(self.partner_tiktok_access_token, video_id)
+                        share_url = self._fetch_tiktok_video_share_url(self.sudo().partner_tiktok_access_token, video_id)
                     except requests.exceptions.RequestException as err:
                         _logger.warning("TikTok no devolvio share_url aun para task %s: %s", self.id, err)
                         share_url = False
@@ -2220,7 +2272,7 @@ class project_task(models.Model):
                 params = {
                     "url": photo_url,  # URL pública (S3)
                     "published": "false",  # CLAVE: NO publicar aún (igual a tu lógica)
-                    "access_token": self.partner_page_access_token,
+                    "access_token": self.sudo().partner_page_access_token,
                 }
                 resp = requests.post(upload_url, params=params, timeout=SOCIAL_HTTP_TIMEOUT)
                 data = resp.json()
@@ -2248,7 +2300,7 @@ class project_task(models.Model):
             # 1) start
             params = {
                 "upload_phase": "start",
-                "access_token": self.partner_page_access_token,
+                "access_token": self.sudo().partner_page_access_token,
             }
             resp = requests.post(url, params=params, timeout=SOCIAL_HTTP_TIMEOUT)
             data = resp.json()
@@ -2268,7 +2320,7 @@ class project_task(models.Model):
 
             # 2) upload file
             headers = {
-                "Authorization": f"OAuth {self.partner_page_access_token}",
+                "Authorization": f"OAuth {self.sudo().partner_page_access_token}",
                 "file_url": media_urls[0],
             }
             up = requests.post(upload_url, headers=headers, timeout=SOCIAL_HTTP_TIMEOUT)
@@ -2280,7 +2332,7 @@ class project_task(models.Model):
             # 3) finish (requiere video_id)
             finish_params = {
                 "upload_phase": "finish",
-                "access_token": self.partner_page_access_token,
+                "access_token": self.sudo().partner_page_access_token,
                 "video_id": video_id,
             }
 
@@ -2314,7 +2366,7 @@ class project_task(models.Model):
             # 1) start upload session
             params = {
                 "upload_phase": "start",
-                "access_token": self.partner_page_access_token,
+                "access_token": self.sudo().partner_page_access_token,
             }
             resp = requests.post(url, params=params, timeout=SOCIAL_HTTP_TIMEOUT)
             data = resp.json()
@@ -2334,7 +2386,7 @@ class project_task(models.Model):
 
             # 2) upload file via file_url
             headers = {
-                "Authorization": f"OAuth {self.partner_page_access_token}",
+                "Authorization": f"OAuth {self.sudo().partner_page_access_token}",
                 "file_url": media_urls[0],
             }
             up = requests.post(upload_url, headers=headers, timeout=SOCIAL_HTTP_TIMEOUT)
@@ -2464,7 +2516,7 @@ class project_task(models.Model):
 
             return True
 
-        except requests.exceptions.Timeout as e:
+        except requests.exceptions.Timeout:
             self.write({
                 "ig_estado": "Error",
                 "post_estado": "Error",
@@ -2489,7 +2541,7 @@ class project_task(models.Model):
         self._ensure_tiktok_privacy_selected()
     
         headers = {
-            "Authorization": f"Bearer {self.partner_tiktok_access_token}",
+            "Authorization": f"Bearer {self.sudo().partner_tiktok_access_token}",
             "Content-Type": "application/json; charset=UTF-8"
         }
     
@@ -2798,7 +2850,7 @@ class project_task(models.Model):
                 credential_errors.append("Facebook")
             if 'Instagram' in self.red_social_ids.mapped('name') and not self.partner_instagram_page_id:
                 credential_errors.append("Instagram")
-            if 'TikTok' in self.red_social_ids.mapped('name') and not self.partner_tiktok_access_token:
+            if 'TikTok' in self.red_social_ids.mapped('name') and not self.sudo().partner_tiktok_access_token:
                 credential_errors.append("TikTok")
             if 'LinkedIn' in self.red_social_ids.mapped('name') and not self.partner_linkedin_page_id:
                 credential_errors.append("LinkedIn")
@@ -2873,7 +2925,6 @@ class project_task(models.Model):
             success_messages = []
             published_on = []
 
-            procesando = False
             # Facebook
             if 'Facebook' in self.red_social_ids.mapped('name'):
                 try:

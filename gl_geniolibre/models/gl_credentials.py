@@ -2,6 +2,19 @@
 
 from odoo import models, fields, api, _
 from odoo.exceptions import AccessError
+from odoo.fields import Domain
+from odoo.http import request
+
+# Rutas de la API externa (XML-RPC, JSON-RPC y JSON-2 con API key).
+# Las credenciales solo se leen desde la interfaz web de Odoo.
+EXTERNAL_API_PATH_PREFIXES = ('/xmlrpc', '/jsonrpc', '/json/')
+
+
+def _is_external_api_request():
+    if not request:
+        return False
+    path = request.httprequest.path or ''
+    return path.startswith(EXTERNAL_API_PATH_PREFIXES)
 
 class gl_credentials(models.Model):
     _name = "gl.credentials"
@@ -15,6 +28,15 @@ class gl_credentials(models.Model):
     link = fields.Char("Link de Acceso", tracking=True)
     asignado = fields.Boolean("Asignado", tracking=True)
     credenciales_id = fields.Many2one('res.partner', tracking=True)
+
+    @api.model
+    def _access_domain(self, operation):
+        # Bloquea cualquier operación (leer, buscar, agrupar, escribir, crear,
+        # borrar) sobre este modelo cuando llega por la API externa. Al leer un
+        # contacto por la API, su lista de credenciales vuelve vacía.
+        if _is_external_api_request():
+            return Domain.FALSE
+        return super()._access_domain(operation)
 
     def action_reveal_password(self):
         self.ensure_one()

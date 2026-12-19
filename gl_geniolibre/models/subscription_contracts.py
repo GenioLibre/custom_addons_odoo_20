@@ -39,7 +39,7 @@ class SubscriptionContracts(models.Model):
     )
     company_id = fields.Many2one('res.company', string='Company', default=lambda self: self.env.company)
     currency_id = fields.Many2one('res.currency', string='Currency', required=True, default=lambda self: self.env.company.currency_id)
-    date_start = fields.Date(string='Start Date', default=fields.Date.today(), help='Subscription contract start date')
+    date_start = fields.Date(string='Start Date', default=fields.Date.context_today, help='Subscription contract start date')
     invoice_count = fields.Integer(store=True, compute='_compute_invoice_count', string='Invoice count', help='Number of invoices generated')
     date_end = fields.Date(string='End Date', help='Subscription End Date')
     current_reference = fields.Integer(compute='_compute_sale_order_lines', string='Current Subscription Id', help='Current Subscription id')

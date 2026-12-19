@@ -22,16 +22,14 @@
                                 <field name="facebook_page_id" string="Page ID"/>
                                 <field name="facebook_ad_account" string="Cuenta Publicitaria"/>
                                 <field name="id_facebook_ad_account" string="ID de Cuenta Publicitaria" readonly="1"/>
-                                <field name="facebook_page_access_token" string="Page Access Token"/>
+                                <field name="facebook_page_connected" string="Página conectada"/>
                                 <field name="instagram_page_id" string="Instagram Business ID"/>
                                 <button string="Actualizar Datos" icon="fa-check" type="object"
                                         name="facebook_obtener_datos" class="btn-success mr4"
                                         invisible="facebook_page_id == False"/>
                             </group>
                             <group string="TikTok API">
-                                <field name="tiktok_auth_code" string="Authorization Code"/>
-                                <field name="tiktok_access_token" string="Access Token"/>
-                                <field name="tiktok_refresh_token" string="Refresh Token"/>
+                                <field name="tiktok_connected" string="Conectado"/>
                                 <field name="tiktok_expires_in" string="Expiration"/>
                                 <field name="tiktok_issued_at" string="Issued At"/>
                                 <field name="tiktok_open_id" string="TikTok Open ID"/>
@@ -41,10 +39,10 @@
                                        options="{'size': [150, 150]}"/>
                                 <button string="Obtener Autorización" icon="fa-tiktok" type="object"
                                         name="tiktok_get_auth_code" class="btn-success mr4"
-                                        invisible="tiktok_auth_code"/>
+                                        invisible="tiktok_connected"/>
                                 <button string="Renovar TOken" icon="fa-tiktok" type="object"
                                         name="tiktok_renew_token" class="btn-success mr4"
-                                        invisible="not tiktok_auth_code"/>
+                                        invisible="not tiktok_connected"/>
                             </group>
                             <group string="Google API">
                                 <field name="id_google_ads_account"/>

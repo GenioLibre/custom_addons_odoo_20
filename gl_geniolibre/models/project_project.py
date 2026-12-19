@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-:
-import datetime, time, pytz, requests
+import pytz, requests
 import logging
 import base64
 
@@ -9,8 +9,7 @@ from odoo import models, fields, api
 from odoo.exceptions import ValidationError
 from urllib.parse import urlparse, parse_qs, quote
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone, time, date
-from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from google.ads.googleads.client import GoogleAdsClient
 from io import BytesIO
 from .res_config_settings import get_linkedin_api_version
@@ -120,10 +119,10 @@ class project_project(models.Model):
         ('onboarding', 'On Boarding'),
         ('otro', 'Otro')
     ], string='Tipo de Proyecto', required=True, default='marketing')
-    partner_page_access_token = fields.Char(related="partner_id.facebook_page_access_token")
+    partner_page_access_token = fields.Char(related="partner_id.facebook_page_access_token", groups="base.group_system")
     partner_facebook_page_id = fields.Char(related="partner_id.facebook_page_id")
     partner_instagram_page_id = fields.Char(related="partner_id.instagram_page_id")
-    partner_tiktok_access_token = fields.Char(related="partner_id.tiktok_access_token")
+    partner_tiktok_access_token = fields.Char(related="partner_id.tiktok_access_token", groups="base.group_system")
 
     partner_id_facebook_ad_account = fields.Char(related="partner_id.id_facebook_ad_account")
     facebook_ad_campaigns_ids = fields.One2many('facebook.ad.campaigns', 'project_id', string='Campañas de Facebook')
@@ -133,16 +132,21 @@ class project_project(models.Model):
 
     @api.depends('task_ids.post_estado', 'task_ids.tipo', 'plan_post', 'plan_historia', 'plan_reel')
     def _compute_publication_counts(self):
-        groups = self.env['project.task'].read_group(
-            [('project_id', 'in', self.ids), ('post_estado', '=', 'Publicado')],
-            groupby=['project_id', 'tipo'],
-            aggregates=['__count'],
-        )
-        counts = {(project_id, task_type): count for project_id, task_type, count in groups}
+        counts = {}
+        project_ids = [pid for pid in self._origin.ids if pid]
+        if project_ids:
+            groups = self.env['project.task']._read_group(
+                [('project_id', 'in', project_ids), ('post_estado', '=', 'Publicado')],
+                groupby=['project_id', 'tipo'],
+                aggregates=['__count'],
+            )
+            counts = {(project.id, tipo): count for project, tipo, count in groups}
+
         for project in self:
-            post_count = counts.get((project.id, 'feed'), 0)
-            historia_count = counts.get((project.id, 'video_stories'), 0)
-            reel_count = counts.get((project.id, 'video_reels'), 0)
+            pid = project._origin.id
+            post_count = counts.get((pid, 'feed'), 0)
+            historia_count = counts.get((pid, 'video_stories'), 0)
+            reel_count = counts.get((pid, 'video_reels'), 0)
             project.post_progress = f"{post_count} de {project.plan_post or 0} posts"
             project.historia_progress = f"{historia_count} de {project.plan_historia or 0} historias"
             project.reel_progress = f"{reel_count} de {project.plan_reel or 0} reels"
@@ -266,7 +270,7 @@ class project_project(models.Model):
         })
         service = client.get_service('GoogleAdsService')
 
-        query = f"""
+        query = """
             SELECT
                 campaign.id,
                 campaign.name,
@@ -317,7 +321,7 @@ class project_project(models.Model):
             'since': since,
             'until': until,
             'period': 'day',
-            'access_token': self.partner_page_access_token,
+            'access_token': self.sudo().partner_page_access_token,
         }
 
         all_data = []
@@ -361,7 +365,7 @@ class project_project(models.Model):
                        'is_published'),
             'since': since,
             'until': until,
-            'access_token': self.partner_page_access_token,
+            'access_token': self.sudo().partner_page_access_token,
         }
 
         posts_matrix = []
@@ -443,7 +447,7 @@ class project_project(models.Model):
         # 1️⃣ Métricas de cuenta
         account_metrics = requests.get(f"https://graph.facebook.com/{API_VERSION}/{self.partner_instagram_page_id}",
                                        params={
-                                           'access_token': self.partner_page_access_token,
+                                           'access_token': self.sudo().partner_page_access_token,
                                            'fields': 'followers_count,media_count'
                                        }, timeout=15).json()
 
@@ -483,7 +487,7 @@ class project_project(models.Model):
         def _fetch_instagram_metric(metric_name):
             param_variants = [
                 {
-                    'access_token': self.partner_page_access_token,
+                    'access_token': self.sudo().partner_page_access_token,
                     'metric': metric_name,
                     'period': 'day',
                     'metric_type': 'total_value',
@@ -491,7 +495,7 @@ class project_project(models.Model):
                     'until': until,
                 },
                 {
-                    'access_token': self.partner_page_access_token,
+                    'access_token': self.sudo().partner_page_access_token,
                     'metric': metric_name,
                     'period': 'day',
                     'since': since,
@@ -531,7 +535,7 @@ class project_project(models.Model):
         # 3️⃣ Datos de posts
         media_url = f"https://graph.facebook.com/{API_VERSION}/{self.partner_instagram_page_id}/media"
         media_params = {
-            'access_token': self.partner_page_access_token,
+            'access_token': self.sudo().partner_page_access_token,
             'fields': 'id,media_type,permalink,media_url,thumbnail_url,caption,timestamp,like_count,comments_count',
             'since': since,
             'until': until,
@@ -552,7 +556,7 @@ class project_project(models.Model):
 
             for metric_name in metrics_to_try:
                 insights_params = {
-                    'access_token': self.partner_page_access_token,
+                    'access_token': self.sudo().partner_page_access_token,
                     'metric': metric_name,
                 }
 
@@ -619,7 +623,7 @@ class project_project(models.Model):
         # 4️⃣ Demográficos (edad/género + ciudades + actividad por hora)
         demo_url = f"https://graph.facebook.com/{API_VERSION}/{self.partner_instagram_page_id}/insights"
         demo_params = {
-            'access_token': self.partner_page_access_token,
+            'access_token': self.sudo().partner_page_access_token,
             'metric': 'audience_gender_age,audience_city,online_followers',
             'period': 'lifetime'
         }
@@ -651,7 +655,6 @@ class project_project(models.Model):
         Obtiene datos crudos de campañas de Meta Ads (Facebook) en el rango indicado.
         No calcula métricas agregadas; estas se calculan en merge_final_metaads_data.
         """
-        import json
         from datetime import datetime, timezone
         import requests
 
@@ -661,7 +664,7 @@ class project_project(models.Model):
             """Obtiene la URL de la imagen del primer anuncio de la entidad."""
             ads_url = f"https://graph.facebook.com/{API_VERSION}/{entity_id}/ads"
             ads_params = {
-                'access_token': self.partner_page_access_token,
+                'access_token': self.sudo().partner_page_access_token,
                 'fields': 'creative{id,object_story_id,effective_object_story_id,thumbnail_url,image_url,object_story_spec,asset_feed_spec}',
                 'limit': 1,
             }
@@ -676,7 +679,7 @@ class project_project(models.Model):
                 if creative_id:
                     creative_url = f"https://graph.facebook.com/{API_VERSION}/{creative_id}"
                     creative_params = {
-                        'access_token': self.partner_page_access_token,
+                        'access_token': self.sudo().partner_page_access_token,
                         'fields': 'id,object_story_id,effective_object_story_id,thumbnail_url,image_url,object_story_spec,asset_feed_spec'
                     }
                     creative_response = requests.get(creative_url, params=creative_params, timeout=30).json()
@@ -711,7 +714,7 @@ class project_project(models.Model):
                     if story_id:
                         story_url = f"https://graph.facebook.com/{API_VERSION}/{story_id}"
                         story_params = {
-                            'access_token': self.partner_page_access_token,
+                            'access_token': self.sudo().partner_page_access_token,
                             'fields': 'full_picture,picture,attachments{media,target,url,type,subattachments}'
                         }
                         story_data = requests.get(story_url, params=story_params, timeout=15).json()
@@ -733,7 +736,7 @@ class project_project(models.Model):
         def _get_adset_ad_names(adset_id):
             ads_url = f"https://graph.facebook.com/{API_VERSION}/{adset_id}/ads"
             ads_params = {
-                'access_token': self.partner_page_access_token,
+                'access_token': self.sudo().partner_page_access_token,
                 'fields': 'name',
                 'limit': 50,
             }
@@ -752,7 +755,7 @@ class project_project(models.Model):
             except (requests.exceptions.RequestException, ValueError, TypeError, KeyError):
                 return []
 
-        if not self.partner_page_access_token:
+        if not self.sudo().partner_page_access_token:
             raise ValidationError("No hay Access Token configurado para esta página.")
         if not self.facebook_ad_campaigns_ids:
             raise ValidationError("Debe seleccionar al menos una campaña de Facebook para continuar.")
@@ -771,7 +774,7 @@ class project_project(models.Model):
             url = f"https://graph.facebook.com/{API_VERSION}/{campaign.campaign_id}"
             time_range_str = f'{{"since":"{since_date}","until":"{until_date}"}}'
             params = {
-                'access_token': self.partner_page_access_token,
+                'access_token': self.sudo().partner_page_access_token,
                 'fields': f'id,name,status,effective_status,insights.time_range({time_range_str}){{impressions,clicks,spend,reach,frequency,actions,cost_per_conversion,account_currency}}',
             }
 
@@ -809,7 +812,7 @@ class project_project(models.Model):
                     try:
                         insights_url = f"https://graph.facebook.com/{API_VERSION}/{campaign.campaign_id}/insights"
                         insights_params = {
-                            'access_token': self.partner_page_access_token,
+                            'access_token': self.sudo().partner_page_access_token,
                             'time_range': time_range_str,
                             'fields': 'impressions,clicks,spend,reach,frequency,actions',
                             'breakdowns': bd
@@ -823,7 +826,7 @@ class project_project(models.Model):
 
                 adsets_url = f"https://graph.facebook.com/{API_VERSION}/{campaign.campaign_id}/adsets"
                 adsets_params = {
-                    'access_token': self.partner_page_access_token,
+                    'access_token': self.sudo().partner_page_access_token,
                     'fields': (
                         f'id,name,status,effective_status,insights.time_range({time_range_str})'
                         '{impressions,clicks,spend,reach,frequency,actions,cost_per_conversion,account_currency}'
@@ -1031,7 +1034,7 @@ class project_project(models.Model):
         try:
             self.ensure_one()
             headers = {
-                "Authorization": f"Bearer {self.partner_tiktok_access_token}",
+                "Authorization": f"Bearer {self.sudo().partner_tiktok_access_token}",
                 "Content-Type": "application/json"
             }
 
@@ -1101,7 +1104,6 @@ class project_project(models.Model):
             all_videos = []
 
             # Convertir timestamps a milisegundos para la API (TikTok usa ms)
-            since_ms = since * 1000  # since en segundos → milisegundos
             until_ms = until * 1000  # until en segundos → milisegundos
 
             # Para la paginación de TikTok (cursor) necesitas milisegundos
@@ -1155,7 +1157,7 @@ class project_project(models.Model):
 
                     cursor = next_cursor
 
-                except (requests.exceptions.RequestException, ValueError, TypeError, KeyError) as e:
+                except (requests.exceptions.RequestException, ValueError, TypeError, KeyError):
                     break
 
             # 3️⃣ Crear resumen
@@ -1678,7 +1680,7 @@ class project_project(models.Model):
             # ⛔ errores funcionales conocidos → se relanzan tal cual
             raise
 
-        except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as e:
+        except (requests.exceptions.RequestException, ValueError, TypeError, KeyError) as e:
             # 🧨 cualquier otro error inesperado
             error_detalle = str(e)
 
@@ -1700,7 +1702,7 @@ class project_project(models.Model):
         # ========================
         for red in redes:
             if red == "Facebook":
-                if not self.partner_facebook_page_id or not self.partner_page_access_token:
+                if not self.partner_facebook_page_id or not self.sudo().partner_page_access_token:
                     raise ValidationError("Faltan credenciales de Facebook (Page ID o Access Token).")
 
             elif red == "Instagram":
@@ -1712,7 +1714,7 @@ class project_project(models.Model):
                     raise ValidationError("Faltan credenciales de Meta Ads (Cuenta Publicitaria o campañas).")
 
             elif red == "TikTok":
-                if not self.partner_tiktok_access_token:
+                if not self.sudo().partner_tiktok_access_token:
                     raise ValidationError("Falta el Access Token de TikTok.")
 
             elif red == "GoogleAds":
@@ -1724,7 +1726,6 @@ class project_project(models.Model):
                     raise ValidationError("Falta el ID de la Organización de LinkedIn.")
 
         MAX_DAYS = 30
-        SECONDS_IN_DAY = 86400
 
         # Mapeo entre modelo red.social.name y las claves de data_sources
         source_map = {
@@ -1776,7 +1777,7 @@ class project_project(models.Model):
             },
             {
                 'name': 'TikTok',
-                'check': self.partner_tiktok_access_token,
+                'check': self.sudo().partner_tiktok_access_token,
                 'fetch_method': self.get_tiktok_data,
                 'data_key': 'tiktok_data',
             },

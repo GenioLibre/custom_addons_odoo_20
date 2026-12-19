@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-:
-import base64
 import hashlib
 import random
 import secrets
@@ -15,6 +14,8 @@ from .res_config_settings import get_linkedin_api_version
 
 API_VERSION = None
 HTTP_TIMEOUT = 30
+# Solo administradores pueden leer los tokens; el código los usa con sudo().
+TOKEN_GROUPS = "base.group_system"
 
 
 class GoogleAdsAccount(models.Model):
@@ -52,7 +53,7 @@ class Partner(models.Model):
                 field.tracking = True
         return result
     credenciales = fields.One2many('gl.credentials', 'credenciales_id')
-    code_verifier = fields.Char(readonly=True)
+    code_verifier = fields.Char(readonly=True, copy=False, groups=TOKEN_GROUPS)
     code_challenge = fields.Char(readonly=True)
     monto = fields.Float(string="Monto a Cobrar", tracking=True)
     publicidad = fields.Float(string="Presupuesto Publicidad", tracking=True)
@@ -62,13 +63,17 @@ class Partner(models.Model):
     id_facebook_ad_account = fields.Char(string="ID Cuenta Publicitaria", related='facebook_ad_account.account_id', readonly=True, store=True, )
     facebook_ad_account = fields.Many2one('facebook.ad.account', string='Cuenta publicitaria de Facebook')
     facebook_page_id = fields.Char(string="Facebook Page id", tracking=True)
-    facebook_page_access_token = fields.Char(readonly=True)
+    facebook_page_access_token = fields.Char(readonly=True, copy=False, groups=TOKEN_GROUPS)
+    facebook_page_connected = fields.Boolean(
+        string="Página de Facebook conectada", compute='_compute_social_connections', compute_sudo=True)
     instagram_page_id = fields.Char(readonly=True)
 
     # TikTok
-    tiktok_auth_code = fields.Char(string="TikTok Auth Code", tracking=True)
-    tiktok_access_token = fields.Char(string="TikTok Page id", tracking=True)
-    tiktok_refresh_token = fields.Char()
+    tiktok_auth_code = fields.Char(string="TikTok Auth Code", copy=False, groups=TOKEN_GROUPS)
+    tiktok_access_token = fields.Char(string="TikTok Access Token", copy=False, groups=TOKEN_GROUPS)
+    tiktok_refresh_token = fields.Char(string="TikTok Refresh Token", copy=False, groups=TOKEN_GROUPS)
+    tiktok_connected = fields.Boolean(
+        string="TikTok conectado", compute='_compute_social_connections', compute_sudo=True)
     tiktok_expires_in = fields.Integer()
     tiktok_refresh_expires_in = fields.Integer()
     tiktok_issued_at = fields.Integer()
@@ -77,7 +82,7 @@ class Partner(models.Model):
     tiktok_avatar_url = fields.Char(string='TikTok Avatar URL')
     tiktok_avatar_proxy_url = fields.Char(string='TikTok Avatar Proxy URL', compute='_compute_tiktok_avatar_proxy_url')
     tiktok_open_id = fields.Char(string='TikTok Open ID')
-    tiktok_oauth_state = fields.Char(copy=False)
+    tiktok_oauth_state = fields.Char(copy=False, groups=TOKEN_GROUPS)
     tiktok_oauth_state_expiry = fields.Integer(copy=False)
 
     # Google Ads
@@ -87,6 +92,12 @@ class Partner(models.Model):
     # LinkeIn
     linkedin_organization = fields.Many2one('linkedin.organization', string='Organización de LinkedIn')
     id_linkedin_organization = fields.Char(string="ID Organización LinkedIn", related='linkedin_organization.account_id', readonly=True, store=True)
+
+    @api.depends('facebook_page_access_token', 'tiktok_access_token')
+    def _compute_social_connections(self):
+        for rec in self:
+            rec.facebook_page_connected = bool(rec.facebook_page_access_token)
+            rec.tiktok_connected = bool(rec.tiktok_access_token)
 
     @api.depends('tiktok_avatar_url')
     def _compute_tiktok_avatar_proxy_url(self):
@@ -158,7 +169,7 @@ class Partner(models.Model):
                 response = requests.get(url, params=params, timeout=HTTP_TIMEOUT)
                 response.raise_for_status()  # Raise an exception if the request returns an HTTP error
                 data = response.json()
-                self.write({
+                self.sudo().write({
                     'facebook_page_access_token': data['access_token'],
                 })
 
@@ -191,7 +202,7 @@ class Partner(models.Model):
         # Usage example:
         codigos = generate_code_challenge()
         oauth_state = secrets.token_urlsafe(24)
-        self.write({
+        self.sudo().write({
             'code_verifier': codigos[0],
             'code_challenge': codigos[1],
             'tiktok_oauth_state': oauth_state,
@@ -225,6 +236,7 @@ class Partner(models.Model):
 
 
     def tiktok_renew_token(self):
+        self.ensure_one()
         parametros = self.env['ir.config_parameter'].sudo()
         tiktok_client = parametros.get_str('tiktok_key')
         tiktok_secret = parametros.get_str('tiktok_secret')
@@ -250,13 +262,16 @@ class Partner(models.Model):
                 "client_key": tiktok_client,
                 "client_secret": tiktok_secret,
                 "grant_type": "refresh_token",
-                "refresh_token": self.tiktok_refresh_token
+                "refresh_token": self.sudo().tiktok_refresh_token
             }
-            response = requests.post(url, headers=headers, data=data, timeout=HTTP_TIMEOUT)
-            response_data = response.json()
-            if response.status_code == 200:
-                data = response.json()
-                self.write({
+            try:
+                response = requests.post(url, headers=headers, data=data, timeout=HTTP_TIMEOUT)
+                response_data = response.json()
+            except (requests.exceptions.RequestException, ValueError) as err:
+                raise ValidationError(f"No se pudo renovar el token de TikTok: {err}") from err
+            if response.status_code == 200 and response_data.get('access_token'):
+                data = response_data
+                self.sudo().write({
                     'tiktok_access_token': data.get('access_token'),
                     'tiktok_expires_in': data.get('expires_in'),
                     'tiktok_refresh_expires_in': data.get('refresh_expires_in'),
@@ -275,7 +290,10 @@ class Partner(models.Model):
                     }
                 }
             else:
-                raise ValidationError(f"Error al publicar Feed en Facebook: {response_data}")
+                raise ValidationError(
+                    "TikTok rechazó la renovación del token: %s. Vuelve a conectar la cuenta."
+                    % (response_data.get('error_description') or response_data.get('error') or response.status_code)
+                )
         else:
             return {
                 'type': 'ir.actions.client',
@@ -299,7 +317,10 @@ class Partner(models.Model):
             "login_customer_id": config_param.get_str("gl_google.login_customer_id"),  # ← ahora dinámico
             "use_proto_plus": True,
         }
-        return GoogleAdsClient.load_from_dict(config)
+        try:
+            return GoogleAdsClient.load_from_dict(config)
+        except ValueError as err:
+            raise ValidationError(f"Revisa la configuración de Google Ads en Ajustes: {err}") from err
 
     def google_obtener_datos(self):
         client = self._get_google_ads_client()
@@ -344,7 +365,7 @@ class Partner(models.Model):
 
     def update_linkedin_organizations(self):
         """Actualiza las organizaciones de LinkedIn desde la API"""
-        LinkedInOrg = self.env['linkedin.organization']
+        LinkedInOrg = self.env['linkedin.organization'].sudo()
         access_token = self.env['ir.config_parameter'].sudo().get_str('linkedin.access_token')
 
         def _get_linkedin_org_name(org_id, headers):
@@ -374,7 +395,7 @@ class Partner(models.Model):
                 # Opción 4: ID como último recurso
                 return f"Organización {org_id}"
 
-            except requests.exceptions.RequestException as e:
+            except requests.exceptions.RequestException:
                 return f"Organización {org_id}"
 
         ######################### Validaciones #################################

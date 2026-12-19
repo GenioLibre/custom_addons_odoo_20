@@ -1,7 +1,5 @@
-from datetime import date
 
-from odoo import models, fields, api
-from odoo.exceptions import ValidationError
+from odoo import models, fields
 
 
 class gl_social_reports(models.Model):

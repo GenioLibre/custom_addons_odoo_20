@@ -8,7 +8,6 @@ import logging
 import re
 from datetime import timedelta
 from email.utils import parsedate_to_datetime
-from urllib.parse import quote_plus
 from xml.etree import ElementTree
 
 import requests

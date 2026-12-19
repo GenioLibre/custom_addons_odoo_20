@@ -9,13 +9,9 @@ _logger = logging.getLogger(__name__)
 
 class PortalProjectCalendar(http.Controller):
     def _get_accessible_project(self, project_id):
-        """Return project only if current user has portal access."""
-        return request.env['project.project'].search([
-            ('id', '=', project_id),
-            '|',
-            ('privacy_visibility', 'in', ['portal', 'invited_users']),
-            ('message_partner_ids', 'in', [request.env.user.partner_id.id]),
-        ], limit=1)
+        """Proyecto visible para el usuario según las reglas de acceso de Odoo
+        (en el portal: proyectos compartidos en los que es colaborador)."""
+        return request.env['project.project'].search([('id', '=', project_id)], limit=1)
 
     @http.route('/my/projects/<int:project_id>/calendar', type='http', auth="user", website=True)
     def portal_project_calendar(self, project_id, **kw):
@@ -89,13 +85,16 @@ class PortalProjectCalendar(http.Controller):
 
         return events
 
+    # Colores por estado de publicación (se repiten en la leyenda del portal).
+    STATUS_COLORS = {
+        'pendiente': '#6c757d',
+        'programado': '#17a2b8',
+        'procesando': '#ffc107',
+        'revisando': '#ffc107',
+        'publicado': '#28a745',
+        'cancelado': '#343a40',
+        'error': '#dc3545',
+    }
+
     def _get_status_color(self, status):
-        """Asignar colores según el estado de la tarea"""
-        color_map = {
-            'borrador': '#6c757d',  # Gris
-            'programado': '#ffc107',  # Amarillo
-            'publicado': '#28a745',  # Verde
-            'completado': '#fd7e14',  # Anaranjado (Bootstrap orange)
-            'cancelado': '#dc3545',  # Rojo
-        }
-        return color_map.get((status or '').strip().lower(), '#007bff')  # Azul por defecto
+        return self.STATUS_COLORS.get((status or '').strip().lower(), '#007bff')
