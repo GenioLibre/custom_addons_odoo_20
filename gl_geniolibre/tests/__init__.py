@@ -8,3 +8,4 @@ from . import test_manual_renewal
 from . import test_contract_integration
 from . import test_core_fixes
 from . import test_portal_calendar
+from . import test_access_rights

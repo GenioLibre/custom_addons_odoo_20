@@ -365,7 +365,7 @@ class Partner(models.Model):
 
     def update_linkedin_organizations(self):
         """Actualiza las organizaciones de LinkedIn desde la API"""
-        LinkedInOrg = self.env['linkedin.organization']
+        LinkedInOrg = self.env['linkedin.organization'].sudo()
         access_token = self.env['ir.config_parameter'].sudo().get_str('linkedin.access_token')
 
         def _get_linkedin_org_name(org_id, headers):

@@ -18,6 +18,7 @@
             <field name="sequence">20</field>
             <field name="privilege_id" ref="privilege_project_task"/>
             <field name="implied_ids" eval="[Command.link(ref('group_project_task_user'))]"/>
+            <field name="user_ids" eval="[Command.link(ref('base.user_admin'))]"/>
         </record>
     </data>
 </odoo>
