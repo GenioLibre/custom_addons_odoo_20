@@ -102,7 +102,7 @@ class FakeMeta:
         return self.handle(method, url, params=params, data=data, **kw)
 
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from odoo import fields
 from odoo.exceptions import ValidationError
@@ -136,6 +136,8 @@ class TestProjectMarketingFlow(TransactionCase):
         self.startPatcher(patch("requests.get", self.meta.get))
         self.startPatcher(patch("requests.post", self.meta.post))
         self.uenv = self.env(user=self.user)
+        # Fuera del cron real no se puede hacer commit.
+        self.startPatcher(patch.object(type(self.env["ir.cron"]), "_commit_progress", MagicMock(return_value=60.0)))
 
     def _import(self):
         wizard = self.uenv["project.marketing.import.wizard"].create({"name": "Import", "partner_id": self.partner.id})
@@ -192,3 +194,24 @@ class TestProjectMarketingFlow(TransactionCase):
         self.assertEqual(marketing.marketing_state, "publicado")
         self.assertEqual(marketing.name, "Nombre del equipo")
         self.assertEqual(marketing.budget, 80)
+
+    def test_nightly_cron_refreshes_and_isolates_errors(self):
+        marketing = self._import()
+        marketing.sudo().write({"ad_spend": 0.0})
+        self.env["project.marketing"]._cron_refresh_paid_publications()
+        self.assertEqual(marketing.ad_spend, 12.5)
+        self.assertFalse(marketing.error_message)
+
+        state = marketing.marketing_state
+        self.meta.fail = "http"
+        self.env["project.marketing"]._cron_refresh_paid_publications()
+        self.assertEqual(marketing.marketing_state, state, "Un error de Meta no debe cambiar el estado")
+        self.assertIn("código 190", marketing.error_message)
+
+    def test_nightly_cron_runs_at_11pm(self):
+        cron = self.env.ref("gl_geniolibre.ir_cron_refresh_paid_publications")
+        self.assertEqual((cron.interval_number, cron.interval_type), (1, "days"))
+        self.env.ref("base.user_admin").tz = "America/Lima"
+        nextcall = self.env["project.marketing"]._paid_refresh_next_call()
+        self.assertEqual(nextcall.hour, 4)  # 23:00 en Lima = 04:00 UTC
+        self.assertEqual((nextcall.minute, nextcall.second), (0, 0))
