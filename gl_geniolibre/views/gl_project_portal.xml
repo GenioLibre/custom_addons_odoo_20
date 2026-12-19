@@ -107,7 +107,7 @@
                                 <t t-else="">
                                     <a t-att-href="'/web/content/%s?access_token=%s' % (attachment.id, attachment.access_token)"
                                        target="_blank">
-                                        <i class="fa fa-paperclip me-2"/>
+                                        <i class="oi me-2" data-icon="attach_file"/>
                                         <t t-out="attachment.name"/>
                                     </a>
                                 </t>

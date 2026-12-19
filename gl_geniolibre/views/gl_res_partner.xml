@@ -24,7 +24,7 @@
                                 <field name="id_facebook_ad_account" string="ID de Cuenta Publicitaria" readonly="1"/>
                                 <field name="facebook_page_connected" string="Página conectada"/>
                                 <field name="instagram_page_id" string="Instagram Business ID"/>
-                                <button string="Actualizar Datos" icon="fa-check" type="object"
+                                <button string="Actualizar Datos" icon="check" type="object"
                                         name="facebook_obtener_datos" class="btn-success mr4"
                                         invisible="facebook_page_id == False"/>
                             </group>
@@ -37,10 +37,10 @@
                                 <field name="tiktok_avatar_proxy_url" string="TikTok Avatar"
                                        widget="image_url"
                                        options="{'size': [150, 150]}"/>
-                                <button string="Obtener Autorización" icon="fa-tiktok" type="object"
+                                <button string="Obtener Autorización" icon="oi_tiktok" type="object"
                                         name="tiktok_get_auth_code" class="btn-success mr4"
                                         invisible="tiktok_connected"/>
-                                <button string="Renovar TOken" icon="fa-tiktok" type="object"
+                                <button string="Renovar TOken" icon="oi_tiktok" type="object"
                                         name="tiktok_renew_token" class="btn-success mr4"
                                         invisible="not tiktok_connected"/>
                             </group>
@@ -53,7 +53,7 @@
                                 <!--                                <field name="ga4_property"/>-->
                                 <button name="google_obtener_datos"
                                         string="Actualizar Datos"
-                                        icon="fa-google"
+                                        icon="oi_google"
                                         type="object"
                                         class="btn-success mr4"/>
                             </group>
@@ -62,7 +62,7 @@
                                 <field name="id_linkedin_organization"/>
                                 <button
                                         name="update_linkedin_organizations"
-                                        icon="fa-linkedin"
+                                        icon="oi_linkedin"
                                         string="Actualizar organizaciones"
                                         type="object"
                                         class="btn-success mr4"
@@ -97,14 +97,14 @@
                             <field name="password" invisible="not show_password"/>
                             <button name="action_reveal_password"
                                     type="object"
-                                    icon="fa-eye"
+                                    icon="visibility"
                                     title="Mostrar contrasena"
                                     class="btn-link"
                                     string=""
                                     invisible="show_password"/>
                             <button name="action_hide_password"
                                     type="object"
-                                    icon="fa-eye-slash"
+                                    icon="visibility_off"
                                     title="Ocultar contrasena"
                                     class="btn-link"
                                     string=""

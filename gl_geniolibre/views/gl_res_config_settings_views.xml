@@ -42,12 +42,12 @@
                             <field name="facebook_api_version"/>
                             <div class="content-group">
                                 <div class="mt8">
-                                    <button string="Generar/Renovar Token System User" icon="fa-refresh" type="object"
+                                    <button string="Generar/Renovar Token System User" icon="refresh" type="object"
                                             name="action_generate_meta_system_user_token"
                                             class="btn-primary"/>
                                 </div>
                                 <div class="mt8">
-                                    <button string="Connectar con Facebook" icon="fa-facebook" type="object"
+                                    <button string="Connectar con Facebook" icon="oi_facebook" type="object"
                                             name="conectar_facebook"
                                             class="btn-primary"/>
                                 </div>
@@ -113,7 +113,7 @@
                             <div class="content-group mt-3">
                                 <div class="mt8">
                                     <button string="Conectar con Google"
-                                            icon="fa-google"
+                                            icon="oi_google"
                                             type="object"
                                             name="conectar_google"
                                             class="btn-primary"/>
@@ -139,7 +139,7 @@
                             <div class="content-group mt-3">
                                 <div class="mt8">
                                     <button string="Conectar con Linkedin"
-                                            icon="fa-linkedin"
+                                            icon="oi_linkedin"
                                             type="object"
                                             name="conectar_linkedin"
                                             class="btn-primary"/>
