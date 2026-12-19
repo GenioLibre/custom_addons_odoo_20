@@ -4,7 +4,7 @@ import os
 import zipfile
 
 from odoo import http
-from odoo.http import content_disposition, request
+from odoo.http import request
 
 PLUGIN_SLUG = 'gl-seo-connector'
 PLUGIN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'wordpress', PLUGIN_SLUG)
@@ -29,10 +29,10 @@ class GlSeoController(http.Controller):
     @http.route('/gl_seo/plugin/download', type='http', auth='user', methods=['GET'])
     def download_plugin(self):
         if not request.env.user.has_group('gl_seo.group_gl_seo_manager'):
-            raise request.not_found()
+            return request.not_found()
         data = build_plugin_zip()
         return request.make_response(data, headers=[
             ('Content-Type', 'application/zip'),
             ('Content-Length', str(len(data))),
-            ('Content-Disposition', content_disposition('%s.zip' % PLUGIN_SLUG)),
+            ('Content-Disposition', 'attachment; filename="%s.zip"' % PLUGIN_SLUG),
         ])
