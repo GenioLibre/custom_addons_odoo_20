@@ -15,18 +15,21 @@
                                     class="btn-primary" icon="download"/>
                         </setting>
                     </block>
-                    <block title="Servidor de IA (local, OpenAI-compatible)" name="gl_seo_ai">
-                        <setting string="Endpoint" help="Ollama: http://IP:11434 · vLLM: http://IP:8000">
+                    <block title="Inteligencia artificial (OpenAI-compatible)" name="gl_seo_ai">
+                        <setting string="Endpoint" help="ChatGPT: https://api.openai.com · Ollama: http://IP:11434">
                             <field name="gl_seo_ai_base_url" placeholder="Vacío = sin IA (solo reglas)"/>
                         </setting>
-                        <setting string="Modelos" help="Nombre exacto como aparece en 'ollama list'.">
+                        <setting string="Modelos"
+                                 help="Potente: analiza y propone (títulos, metas, resumen). Económico: tareas mecánicas (alt de imágenes, llms.txt).">
                             <div class="content-group">
                                 <div class="row"><label for="gl_seo_ai_model" class="col-lg-4 o_light_label"/>
-                                    <field name="gl_seo_ai_model"/></div>
-                                <div class="row"><label for="gl_seo_ai_vision_model" class="col-lg-4 o_light_label"/>
-                                    <field name="gl_seo_ai_vision_model"/></div>
+                                    <field name="gl_seo_ai_model" placeholder="ej. gpt-5"/></div>
+                                <div class="row"><label for="gl_seo_ai_cheap_model" class="col-lg-4 o_light_label"/>
+                                    <field name="gl_seo_ai_cheap_model" placeholder="ej. gpt-5-mini"/></div>
                                 <div class="row"><label for="gl_seo_ai_api_key" class="col-lg-4 o_light_label"/>
                                     <field name="gl_seo_ai_api_key" password="True"/></div>
+                                <div class="row"><label for="gl_seo_ai_send_images" class="col-lg-4 o_light_label"/>
+                                    <field name="gl_seo_ai_send_images"/></div>
                             </div>
                             <button name="action_gl_seo_test_ai" type="object" string="Probar IA" class="btn-link"
                                     icon="arrow_forward"/>

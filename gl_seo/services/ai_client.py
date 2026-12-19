@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Cliente de IA OpenAI-compatible (Ollama, vLLM, LM Studio, o un proveedor externo).
+"""Cliente de IA OpenAI-compatible (OpenAI/ChatGPT, Ollama, vLLM, LM Studio...).
 
 La IA SOLO redacta: recibe JSON compacto ya analizado por las reglas y devuelve JSON.
 Nunca recibe el HTML completo -> pocos tokens.
@@ -25,43 +25,102 @@ class AiError(Exception):
 
 
 class AiClient:
-    def __init__(self, base_url, model, api_key=None, vision_model=None, timeout=180, temperature=0.3):
+    """Dos niveles de modelo:
+
+    * ``model`` (potente): análisis y propuestas — títulos/metas y resumen de la auditoría.
+    * ``cheap_model`` (económico): tareas mecánicas — alt de imágenes y llms.txt.
+      Si está vacío se usa el potente.
+    """
+
+    # Esfuerzo de razonamiento por nivel (solo modelos de razonamiento de OpenAI).
+    EFFORT = {'strong': 'medium', 'cheap': 'low'}
+    # Margen de tokens para el razonamiento interno de los modelos que razonan.
+    REASONING_HEADROOM = 4000
+
+    def __init__(self, base_url, model, api_key=None, cheap_model=None, send_images=False,
+                 timeout=180, temperature=0.3):
         self.base_url = (base_url or '').rstrip('/')
         if not self.base_url:
             raise AiError('Configura la URL del servidor de IA en Ajustes > SEO.')
+        if not model:
+            raise AiError('Configura el modelo potente en Ajustes > SEO.')
         if not self.base_url.endswith('/v1'):
             self.base_url += '/v1'
+        self.is_openai = 'api.openai.com' in self.base_url
         self.model = model
-        self.vision_model = vision_model
+        self.cheap_model = cheap_model or model
+        self.send_images = send_images
         self.timeout = timeout
         self.temperature = temperature
         self.headers = {'Content-Type': 'application/json'}
         if api_key:
             self.headers['Authorization'] = 'Bearer %s' % api_key
         self.tokens_used = 0
+        self.tokens_by_model = {}
 
-    def _chat(self, messages, model=None, max_tokens=600):
+    def _payload(self, messages, model, max_tokens, tier):
         payload = {
-            'model': model or self.model,
+            'model': model,
             'messages': [{'role': 'system', 'content': SYSTEM}] + messages,
-            'temperature': self.temperature,
-            'max_tokens': max_tokens,
             'response_format': {'type': 'json_object'},
         }
+        if self.is_openai:
+            # Los modelos actuales de OpenAI usan max_completion_tokens (incluye el razonamiento)
+            # y no aceptan temperature distinta de 1.
+            payload['max_completion_tokens'] = max_tokens + self.REASONING_HEADROOM
+            payload['reasoning_effort'] = self.EFFORT[tier]
+        else:
+            payload['max_tokens'] = max_tokens
+            payload['temperature'] = self.temperature
+        return payload
+
+    @staticmethod
+    def _adapt(payload, resp):
+        """Ajusta el payload si el servidor rechaza un parámetro concreto. Devuelve True si cambió algo."""
         try:
-            resp = requests.post(self.base_url + '/chat/completions', json=payload, headers=self.headers,
-                                 timeout=self.timeout)
-        except requests.RequestException as e:
-            raise AiError('No se pudo conectar con el servidor de IA: %s' % e)
+            err = (resp.json() or {}).get('error') or {}
+        except ValueError:
+            return False
+        param = err.get('param') if isinstance(err, dict) else None
+        if param == 'max_tokens' and 'max_tokens' in payload:
+            payload['max_completion_tokens'] = payload.pop('max_tokens') + AiClient.REASONING_HEADROOM
+            return True
+        if param in ('temperature', 'reasoning_effort', 'response_format') and param in payload:
+            payload.pop(param)
+            return True
+        return False
+
+    def _chat(self, messages, tier='strong', max_tokens=600):
+        model = self.model if tier == 'strong' else self.cheap_model
+        payload = self._payload(messages, model, max_tokens, tier)
+        for _attempt in range(4):
+            try:
+                resp = requests.post(self.base_url + '/chat/completions', json=payload, headers=self.headers,
+                                     timeout=self.timeout)
+            except requests.RequestException as e:
+                raise AiError('No se pudo conectar con el servidor de IA: %s' % e)
+            if resp.status_code == 400 and self._adapt(payload, resp):
+                continue
+            break
         if resp.status_code >= 400:
-            raise AiError('IA HTTP %s: %s' % (resp.status_code, resp.text[:300]))
+            raise AiError('IA HTTP %s (%s): %s' % (resp.status_code, model, resp.text[:300]))
         data = resp.json()
-        self.tokens_used += (data.get('usage') or {}).get('total_tokens') or 0
-        content = data['choices'][0]['message']['content'] or ''
+        used = (data.get('usage') or {}).get('total_tokens') or 0
+        self.tokens_used += used
+        self.tokens_by_model[model] = self.tokens_by_model.get(model, 0) + used
+        choice = data['choices'][0]
+        content = choice['message'].get('content') or ''
+        if not content.strip() and choice.get('finish_reason') == 'length':
+            raise AiError('El modelo %s agotó el límite de tokens sin responder.' % model)
         return _parse_json(content)
 
     def ping(self):
-        return self._chat([{'role': 'user', 'content': 'Responde {"ok": true}'}], max_tokens=20)
+        """Prueba ambos modelos. Devuelve la lista de modelos que respondieron."""
+        msg = [{'role': 'user', 'content': 'Responde {"ok": true}'}]
+        self._chat(msg, tier='strong', max_tokens=20)
+        if self.cheap_model != self.model:
+            self._chat(msg, tier='cheap', max_tokens=20)
+        return sorted({self.model, self.cheap_model})
 
     # ------------------------------------------------------------------ tareas
     def page_meta(self, ctx):
@@ -75,23 +134,23 @@ class AiClient:
             'Formato: {"seo_title": "", "meta_description": "", "focus_keyword": "", "reason": ""}\n'
             "Contexto:\n%s" % json.dumps(ctx, ensure_ascii=False)
         )
-        return self._chat([{'role': 'user', 'content': prompt}], max_tokens=400)
+        return self._chat([{'role': 'user', 'content': prompt}], tier='strong', max_tokens=400)
 
     def image_alt(self, ctx, image_bytes=None):
-        """Si hay modelo de visión e imagen, describe la imagen; si no, deduce del contexto."""
+        """Modelo económico. Con imagen (y envío de imágenes activo) la describe; si no, deduce del contexto."""
         instr = (
             "Escribe un texto alternativo (alt) de máximo 120 caracteres que describa la imagen "
             "de forma útil para accesibilidad y SEO, sin empezar con 'imagen de'. "
             'Formato: {"alt": ""}\nContexto: %s' % json.dumps(ctx, ensure_ascii=False)
         )
-        if image_bytes and self.vision_model:
+        if image_bytes and self.send_images:
             b64 = base64.b64encode(image_bytes).decode()
             content = [
                 {'type': 'text', 'text': instr},
                 {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,%s' % b64}},
             ]
-            return self._chat([{'role': 'user', 'content': content}], model=self.vision_model, max_tokens=120)
-        return self._chat([{'role': 'user', 'content': instr}], max_tokens=120)
+            return self._chat([{'role': 'user', 'content': content}], tier='cheap', max_tokens=120)
+        return self._chat([{'role': 'user', 'content': instr}], tier='cheap', max_tokens=120)
 
     def llms_txt(self, ctx):
         prompt = (
@@ -100,7 +159,7 @@ class AiClient:
             "con enlaces markdown y una descripción corta cada uno. Máximo 25 enlaces.\n"
             'Formato: {"content": ""}\nContexto: %s' % json.dumps(ctx, ensure_ascii=False)
         )
-        return self._chat([{'role': 'user', 'content': prompt}], max_tokens=1200)
+        return self._chat([{'role': 'user', 'content': prompt}], tier='cheap', max_tokens=1200)
 
     def audit_summary(self, ctx):
         prompt = (
@@ -108,7 +167,7 @@ class AiClient:
             "incluyendo qué cambió respecto a la auditoría anterior si hay datos. "
             'Formato: {"summary": "- ...\\n- ..."}\nDatos: %s' % json.dumps(ctx, ensure_ascii=False)
         )
-        return self._chat([{'role': 'user', 'content': prompt}], max_tokens=700)
+        return self._chat([{'role': 'user', 'content': prompt}], tier='strong', max_tokens=700)
 
 
 def _parse_json(text):

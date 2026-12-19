@@ -117,9 +117,10 @@ class GlSeoWebsite(models.Model):
         icp = self.env['ir.config_parameter'].sudo()
         return AiClient(
             icp.get_str('gl_seo.ai_base_url'),
-            icp.get_str('gl_seo.ai_model') or 'qwen3:32b',
+            icp.get_str('gl_seo.ai_model'),
             api_key=icp.get_str('gl_seo.ai_api_key'),
-            vision_model=icp.get_str('gl_seo.ai_vision_model'),
+            cheap_model=icp.get_str('gl_seo.ai_cheap_model'),
+            send_images=(icp.get_str('gl_seo.ai_send_images') or '').lower() in ('true', '1'),
         )
 
     @api.model
@@ -233,6 +234,9 @@ class GlSeoWebsite(models.Model):
                 'duration': round(time.time() - t0),
                 'tokens_used': ai.tokens_used if ai else 0,
             })
+            if ai and ai.tokens_by_model:
+                audit.message_post(body=self.env._('Tokens IA por modelo: %s', ', '.join(
+                    '%s: %s' % kv for kv in sorted(ai.tokens_by_model.items()))))
         except (WpError, GoogleError, requests.RequestException) as e:
             audit.write({'state': 'error', 'error_message': str(e)})
             self.last_error = str(e)
@@ -411,7 +415,7 @@ class GlSeoWebsite(models.Model):
                 if m['id'] in pending:
                     continue
                 img = None
-                if ai.vision_model:
+                if ai.send_images:
                     try:
                         r = requests.get(m.get('thumb_url') or m['url'], timeout=20)
                         img = r.content if r.ok and len(r.content) < 4_000_000 else None

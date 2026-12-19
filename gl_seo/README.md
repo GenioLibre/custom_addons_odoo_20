@@ -1,6 +1,6 @@
 # GenioLibre – Odoo SEO (`gl_seo`)
 
-Auditoría SEO periódica para webs WordPress, con IA local
+Auditoría SEO periódica para webs WordPress, con IA (ChatGPT u otra API OpenAI-compatible)
 y propuestas de cambio que se aprueban, aplican y revierten desde Odoo.
 
 ## Cómo funciona
@@ -12,7 +12,7 @@ Cron horario (webs con "Próxima auditoría" vencida):            ▼
   1. Rastreo (sitemap Yoast, robots.txt, llms.txt, on-page)   sin IA
   2. Google: Search Console, GA4, Tag Manager, PageSpeed       solo lectura
   3. Reglas SEO deterministas -> problemas + puntuación         sin IA
-  4. IA local redacta propuestas SOLO donde hay problemas      pocos tokens
+  4. IA redacta propuestas SOLO donde hay problemas            pocos tokens
        · títulos / metas Yoast (top N páginas por impresiones)
        · alt de imágenes (con modelo de visión opcional)
        · llms.txt
@@ -55,12 +55,22 @@ Propuesta ──► Aprobar ──► Aplicar en WordPress ──► (Revertir) 
 4. Crear una API key para PageSpeed Insights.
 5. En cada web: propiedad GSC (`sc-domain:dominio.com`), ID GA4 y IDs de GTM.
 
-### 3. IA local
-Cualquier servidor con API OpenAI-compatible:
-* **Ollama** (recomendado para empezar): `http://IP:11434`
-* **vLLM** (cuando haya concurrencia): `http://IP:8000`
+### 3. IA
+Cualquier API OpenAI-compatible. Vacío = sin IA (solo reglas).
+* **ChatGPT**: endpoint `https://api.openai.com` + API key de OpenAI.
+* **Ollama** / **vLLM** (local): `http://IP:11434` / `http://IP:8000`.
 
-Probar con el botón **Probar IA** en Ajustes.
+Dos modelos:
+| Modelo | Tareas | Ejemplo |
+|---|---|---|
+| **Potente** | Analiza y propone: títulos y metas Yoast, resumen de la auditoría | `gpt-5` |
+| **Económico** | Mecánicas: alt de imágenes, llms.txt | `gpt-5-mini` |
+
+Si el económico está vacío se usa el potente. *Enviar imágenes al modelo económico* hace que el alt
+se escriba viendo la imagen. Con OpenAI se envía `max_completion_tokens` y `reasoning_effort`
+(potente: `medium`, económico: `low`); si un modelo no acepta algún parámetro, se reintenta sin él.
+
+Probar con el botón **Probar IA** en Ajustes (prueba los dos modelos).
 
 ## Control de consumo de tokens
 * La IA nunca recibe HTML: solo JSON resumido (título, meta, H1, 500 caracteres de texto,
@@ -68,7 +78,7 @@ Probar con el botón **Probar IA** en Ajustes.
 * Solo se procesan páginas con problemas de título/meta, ordenadas por impresiones,
   hasta *Máx. páginas por auditoría a la IA* (15 por defecto).
 * *Días sin tocar una página tras un cambio* (30) evita reescribir antes de medir.
-* El consumo real queda en cada auditoría (campo *Tokens IA*).
+* El consumo real queda en cada auditoría (campo *Tokens IA* y nota con el desglose por modelo).
 
 ## Seguridad
 * Tokens y contraseñas solo visibles para *SEO: Administrador* (Odoo no cifra campos:
