@@ -46,13 +46,13 @@
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
-                        <button name="action_view_last_audit" type="object" class="oe_stat_button" icon="fa-tachometer">
+                        <button name="action_view_last_audit" type="object" class="oe_stat_button" icon="speed">
                             <field name="last_score" widget="statinfo" string="Puntuación"/>
                         </button>
-                        <button name="action_view_proposals" type="object" class="oe_stat_button" icon="fa-magic">
+                        <button name="action_view_proposals" type="object" class="oe_stat_button" icon="auto_fix_high">
                             <field name="pending_proposal_count" widget="statinfo" string="Propuestas"/>
                         </button>
-                        <button name="action_view_pages" type="object" class="oe_stat_button" icon="fa-file-text-o">
+                        <button name="action_view_pages" type="object" class="oe_stat_button" icon="description">
                             <field name="page_count" widget="statinfo" string="Páginas"/>
                         </button>
                     </div>
