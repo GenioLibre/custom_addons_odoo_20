@@ -68,11 +68,11 @@
 
     <!-- Página "sin conexión" de la PWA. -->
     <template id="webclient_offline_debrand" inherit_id="web.webclient_offline" name="Branding: offline page">
-        <xpath expr="//img[@alt='Odoo logo']" position="replace">
+        <xpath expr="//div[hasclass('card')]/img" position="replace">
             <t t-set="gl_web_favicon" t-value="env['ir.ui.view']._get_branding_favicon_url()"/>
             <img t-if="gl_web_favicon" t-att-src="gl_web_favicon" alt="Logo"/>
         </xpath>
-        <xpath expr="//p[contains(., 'Odoo will load')]" position="replace">
+        <xpath expr="//div[hasclass('card')]/p" position="replace">
             <p>Check your network connection and come back here. The application will load as soon as you're back online.</p>
         </xpath>
     </template>
