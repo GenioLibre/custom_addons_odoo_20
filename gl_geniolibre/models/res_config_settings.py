@@ -125,18 +125,13 @@ class ResConfigSettings(models.TransientModel):
     @api.model
     def get_values(self):
         values = super().get_values()
-        user_group = self.env.ref('gl_geniolibre.group_project_task_user')
-        admin_group = self.env.ref('gl_geniolibre.group_project_task_admin')
+        user_group = self.env.ref('gl_geniolibre.group_project_task_user').with_context(active_test=False)
+        admin_group = self.env.ref('gl_geniolibre.group_project_task_admin').with_context(active_test=False)
         values.update(
             project_task_users=[Command.set(user_group.user_ids.ids)],
             project_task_delete_users=[Command.set(admin_group.user_ids.ids)],
         )
         return values
-
-    def _set_project_task_groups(self):
-        self.env.ref('gl_geniolibre.group_project_task_user').user_ids = [Command.set(self.project_task_users.ids)]
-        # "Puede eliminar tareas" es el grupo de administradores de tareas.
-        self.env.ref('gl_geniolibre.group_project_task_admin').user_ids = [Command.set(self.project_task_delete_users.ids)]
 
     linkedin_api_version = fields.Char(
         string="LinkedIn API Version",
@@ -192,7 +187,13 @@ class ResConfigSettings(models.TransientModel):
     def set_values(self):
         icp = self.env["ir.config_parameter"].sudo()
         super().set_values()
-        self._set_project_task_groups()
+
+        task_users = self.env.ref("gl_geniolibre.group_project_task_user").with_context(active_test=False)
+        task_admins = self.env.ref("gl_geniolibre.group_project_task_admin").with_context(active_test=False)
+        if task_users.user_ids != self.project_task_users:
+            task_users.user_ids = [Command.set(self.project_task_users.ids)]
+        if task_admins.user_ids != self.project_task_delete_users:
+            task_admins.user_ids = [Command.set(self.project_task_delete_users.ids)]
 
         current_token = (self.meta_system_user_access_token or "").strip()
 

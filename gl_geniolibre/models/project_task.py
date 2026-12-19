@@ -11,6 +11,7 @@ from PIL import Image, ImageOps
 
 from io import BytesIO
 from odoo.tools import html2plaintext
+from odoo.tools.binary import BinaryValue
 from odoo import models, fields, api
 from datetime import datetime
 from odoo.exceptions import ValidationError, AccessError
@@ -643,10 +644,10 @@ class project_task(models.Model):
             return 0
 
         attachment = video_attachment[0]
-        if attachment.mimetype != "video/mp4" or not attachment.datas:
+        if attachment.mimetype != "video/mp4" or not attachment.raw:
             return 0
 
-        return get_video_duration_ffprobe(attachment.datas)
+        return get_video_duration_ffprobe(attachment.raw)
 
     @api.onchange('adjuntos_ids', 'tipo')
     def _onchange_tiktok_video_duration(self):
@@ -1386,7 +1387,7 @@ class project_task(models.Model):
                             else:
 
                                 try:
-                                    duration_seconds = get_video_duration_ffprobe(attachment.datas)
+                                    duration_seconds = get_video_duration_ffprobe(attachment.raw)
                                     # Se calcula nuevamente por registro después
                                     # de super().write(); no modificar vals compartido
                                     # en una escritura múltiple.
@@ -1781,7 +1782,7 @@ class project_task(models.Model):
                             API_VERSION = self.env['ir.config_parameter'].sudo().get_str(
                                 'gl_facebook.api_version')
 
-                        image_data = base64.b64decode(self.imagen_portada)
+                        image_data = self.imagen_portada.content
                         image_file = BytesIO(image_data)
                         image_file.name = "miniatura.jpg"
 
@@ -2663,7 +2664,7 @@ class project_task(models.Model):
                     # ------------------------------------------------------------------ 1‑C  subir la miniatura (si existe)
     
                 if has_thumbnail and thumbnail_url:
-                    thumb_bytes = base64.b64decode(self.imagen_portada)
+                    thumb_bytes = self.imagen_portada.content
                     session.put(thumbnail_url, headers={
                         "Content-Type": "image/jpeg"
                     },  # fijo, siempre JPG
@@ -2815,27 +2816,7 @@ class project_task(models.Model):
             return self.action_open_tiktok_confirmation(action_type="publish")
 
         API_VERSION = self.env['ir.config_parameter'].sudo().get_str('gl_facebook.api_version')
-        BASE_URL = f'https://graph.facebook.com/{API_VERSION}'
         from_cron = bool(self.env.context.get("from_cron"))
-
-        # Funciones
-        def upload_images_to_facebook(attachment):
-
-            image_bytes = base64.b64decode(attachment.datas)
-            files = {
-                'source': ("image.jpg", image_bytes, "image/jpeg")  # File name and MIME type
-            }
-            data = {
-                "access_token": self.sudo().partner_page_access_token,
-                "published": False,
-                "temporary": True,
-            }
-            url = f"{BASE_URL}/{self.partner_facebook_page_id}/photos"
-            response_upload = requests.post(url, files=files, data=data, timeout=SOCIAL_HTTP_TIMEOUT)
-            if response_upload.status_code == 200:
-                return response_upload.json().get('id')
-            else:
-                raise Exception(f"Error al subir una imagen en Facebook: {response_upload.json()}")
 
         # Validaciones iniciales (detienen todo el proceso si fallan)
         if not self.imagen_portada and self.tipo == "video_reels":
@@ -3177,29 +3158,34 @@ def upload_files_to_s3(files, aws_api, aws_secret, aws_bucket, aws_public_domain
     random_digits = ''.join(random.choices('0123456789', k=5))
 
     for idx, item in enumerate(files, start=1):
+        file_name_raw = f"archivo {idx}"
 
         try:
-            # Detectar tipo de objeto
-            if hasattr(item, 'datas') and hasattr(item, 'name'):  # ir.attachment
-                file_name_raw = item.name
-                file_data = item.datas
-            elif isinstance(item, (tuple, list)) and len(item) == 2:  # (name, data)
-                file_name_raw, file_data = item
-            elif isinstance(item, str):  # base64 string
+            if getattr(item, '_name', None) == 'ir.attachment':
+                file_name_raw = item.name or file_name_raw
+                file_data = item.raw
+            elif isinstance(item, (tuple, list)) and len(item) == 2:
+                name, file_data = item
+                if not isinstance(name, str) or not name:
+                    raise ValidationError("El nombre del archivo es inválido.")
+                file_name_raw = name
+            elif isinstance(item, (str, BinaryValue)):
                 file_name_raw = f"upload_{timestamp}_{random_digits}-{idx}.jpg"
                 file_data = item
             else:
                 raise ValidationError("Formato de archivo no soportado o inválido.")
 
-            file_ext = file_name_raw.split('.')[-1].lower()
+            _, _, file_ext = file_name_raw.rpartition('.')
+            file_ext = file_ext.lower()
             if file_ext not in allowed_extensions:
                 raise ValidationError(f"Tipo de archivo '{file_ext}' no permitido. Solo JPG, JPEG o MP4.")
 
             file_name = f"media_{timestamp}_{random_digits}-{idx}.{file_ext}"
             _logger.info(f"Preparando archivo {file_name_raw} para subida ({file_ext})...")
 
-            # Decodificar y subir
-            file_bytes = base64.b64decode(file_data)
+            file_bytes = file_data.content if isinstance(file_data, BinaryValue) else base64.b64decode(file_data or b'')
+            if not file_bytes:
+                raise ValidationError("El archivo está vacío o no se encontró su contenido.")
 
             max_bytes = MAX_VIDEO_UPLOAD_BYTES if file_ext == 'mp4' else MAX_IMAGE_UPLOAD_BYTES
             if len(file_bytes) > max_bytes:
@@ -3228,8 +3214,8 @@ def upload_files_to_s3(files, aws_api, aws_secret, aws_bucket, aws_public_domain
             _logger.info(f"Archivo subido correctamente: {file_url}")
 
         except (ValidationError, binascii.Error, botocore.exceptions.BotoCoreError, botocore.exceptions.ClientError, ValueError, TypeError) as e:
-            _logger.exception(f"Error al subir {file_name_raw} a S3")
-            raise ValidationError(f"Error al subir archivo {file_name_raw}: {str(e)}")
+            _logger.exception("Error al subir %s a S3", file_name_raw)
+            raise ValidationError(f"No se pudo subir {file_name_raw}. {e}") from e
 
     _logger.info(f"Todos los archivos subidos correctamente. Total: {len(uploaded_urls)}")
     return uploaded_urls
@@ -3298,12 +3284,9 @@ def normalize_image_for_meta(file_bytes, file_name="image.jpg"):
         return file_bytes
 
 
-def get_video_duration_ffprobe(base64_data):
-    import subprocess, json, base64
-    from odoo.exceptions import ValidationError
-
+def get_video_duration_ffprobe(video):
     try:
-        video_bytes = base64.b64decode(base64_data)
+        video_bytes = video.content
         if len(video_bytes) > MAX_VIDEO_UPLOAD_BYTES:
             raise ValidationError(
                 f"El video supera el límite permitido de "

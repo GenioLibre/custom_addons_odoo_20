@@ -7,6 +7,26 @@
                position="replace"/>
     </template>
 
+    <template id="login_branding_favicon" inherit_id="web.login_layout">
+        <xpath expr="//t[@t-set='head']" position="before">
+            <t t-set="gl_web_favicon" t-value="env['ir.ui.view']._get_branding_favicon_url()"/>
+        </xpath>
+    </template>
+
+    <template id="webclient_branding_favicon" inherit_id="web.webclient_bootstrap">
+        <xpath expr="//t[@t-call='web.layout']" position="before">
+            <t t-set="gl_web_favicon" t-value="env['ir.ui.view']._get_branding_favicon_url()"/>
+        </xpath>
+    </template>
+
+    <template id="layout_branding_favicon" inherit_id="web.layout">
+        <xpath expr="//link[@rel='shortcut icon']" position="attributes">
+            <attribute name="type"/>
+            <attribute name="t-att-type">'image/png' if gl_web_favicon else 'image/x-icon'</attribute>
+            <attribute name="t-att-href">gl_web_favicon or x_icon or '/web/static/img/favicon.ico'</attribute>
+        </xpath>
+    </template>
+
     <record id="res_config_settings_view_form" model="ir.ui.view">
         <field name="name">res.config.settings.web.window.title.lite.odoo20</field>
         <field name="model">res.config.settings</field>
@@ -20,6 +40,12 @@
                                  help="Título personalizado que aparecerá en la pestaña del navegador.">
                             <field name="web_window_title"
                                    placeholder="Shek Store"/>
+                        </setting>
+                        <setting id="gl_web_favicon"
+                                 string="Favicon"
+                                 help="Sube una imagen PNG, JPG o ICO para la pestaña del backend y de la pantalla de acceso.">
+                            <field name="web_favicon" widget="image" class="oe_avatar"
+                                   options="{'accepted_file_extensions': '.png,.jpg,.jpeg,.ico'}"/>
                         </setting>
                     </block>
                 </div>

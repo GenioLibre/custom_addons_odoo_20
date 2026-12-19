@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 {
     "name": "GenioLibre - Branding Lite",
-    "version": "20.0.1.0.0",
+    "version": "20.0.1.1.0",
     "author": "GenioLibre",
     "summary": "Branding básico para el backend de Odoo 20",
     "description": """
-        Branding básico para Odoo 20: título personalizado de ventana,
+        Branding básico para Odoo 20: título de ventana y favicon personalizados,
         limpieza del menú de usuario y ocultación de Powered by Odoo
         en la pantalla de inicio de sesión.
     """,
