@@ -22,7 +22,7 @@ PUBLICATION_STATUS_SELECTION = [
 ]
 
 _SECRET_QUERY_KEYS = re.compile(
-    r"([?&](?:access_token|token|client_secret|api_key|secret)=)[^&\s]+",
+    r"([?&](?:access_token|input_token|refresh_token|appsecret_proof|token|client_secret|api_key|secret)=)[^&\s]+",
     re.IGNORECASE,
 )
 _LONG_SECRET = re.compile(r"(?<![A-Za-z0-9])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9])")
