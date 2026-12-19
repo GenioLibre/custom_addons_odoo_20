@@ -66,6 +66,7 @@
             'gl_geniolibre/static/src/js/clipboard.js',
             'gl_geniolibre/static/src/js/project_marketing_dashboard_list_open.js',
             'gl_geniolibre/static/src/xml/gl_many2many_attachment_preview_template.xml',
+            'gl_geniolibre/static/src/paid_dashboard/*',
         ],
         "project.webclient": [
             'gl_geniolibre/static/src/js/project_sharing_calendar.js',

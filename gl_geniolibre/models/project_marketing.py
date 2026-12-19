@@ -2033,20 +2033,34 @@ class ProjectMarketing(models.Model):
     def _cron_refresh_paid_publications(self):
         """Cada noche: estado, métricas e imagen de cada publicación paga de Meta.
         Solo lee de Meta. Un error en una publicación no detiene las demás."""
-        try:
-            _get_meta_marketing_access_token(self.env)
-            self._get_meta_api_version()
-        except ValidationError as exc:
-            _logger.warning("Actualización de Publicaciones Paga omitida: %s", exc)
-            return
-        records = self.search([
+        self._refresh_paid_publications(commit=True)
+
+    def _paid_refresh_domain(self):
+        return [
             ("active", "=", True),
             ("platform", "=", "meta"),
             ("meta_ad_id", "!=", False),
             ("marketing_state", "!=", "terminado"),
-        ])
+        ]
+
+    @api.model
+    def _refresh_paid_publications(self, commit=False):
+        """Actualiza desde Meta las publicaciones pagas vigentes.
+        Devuelve (actualizadas, con_error). Con commit=True guarda cada avance
+        (solo para la tarea programada)."""
+        try:
+            _get_meta_marketing_access_token(self.env)
+            self._get_meta_api_version()
+        except ValidationError as exc:
+            if not commit:
+                raise
+            _logger.warning("Actualización de Publicaciones Paga omitida: %s", exc)
+            return 0, 0
+        records = self.search(self._paid_refresh_domain())
         Cron = self.env["ir.cron"]
-        Cron._commit_progress(remaining=len(records))
+        if commit:
+            Cron._commit_progress(remaining=len(records))
+        done = failed = 0
         for record in records:
             error = False
             try:
@@ -2060,8 +2074,140 @@ class ProjectMarketing(models.Model):
                 _logger.warning("No se pudo actualizar la publicación paga %s: %s", record.id, error)
             if error:
                 record.error_message = error
-            if not Cron._commit_progress(1):
+                failed += 1
+            else:
+                done += 1
+            if commit and not Cron._commit_progress(1):
                 break
+        return done, failed
+
+    # ------------------------------------------------------------------
+    # Dashboard
+    # ------------------------------------------------------------------
+    _DASHBOARD_PROBLEM_STATUSES = ("DISAPPROVED", "WITH_ISSUES", "PENDING_REVIEW")
+
+    @api.model
+    def action_refresh_paid_dashboard(self):
+        """Botón del dashboard: actualizar todo ahora."""
+        if not self.has_access("write"):
+            raise ValidationError("No tienes permiso para actualizar las publicaciones pagas.")
+        done, failed = self._refresh_paid_publications(commit=False)
+        return {"done": done, "failed": failed}
+
+    @api.model
+    def get_paid_dashboard_data(self, account_id=False, partner_id=False):
+        """Resumen de Publicaciones Paga para el dashboard."""
+        domain = [("active", "=", True), ("platform", "=", "meta")]
+        if account_id:
+            domain.append(("ad_account_id", "=", int(account_id)))
+        if partner_id:
+            domain.append(("partner_id", "=", int(partner_id)))
+        records = self.search(domain)
+        company = self.env.company
+        currency = company.currency_id
+        today = fields.Date.context_today(self)
+
+        def metrics(recs):
+            ads = recs.mapped("meta_ad_id")
+            spend = sum(ads.mapped("spend"))
+            results = sum(ads.mapped("results"))
+            impressions = sum(ads.mapped("impressions"))
+            clicks = sum(ads.mapped("clicks"))
+            return {
+                "spend": spend,
+                "results": results,
+                "impressions": impressions,
+                "reach": sum(ads.mapped("reach")),
+                "clicks": clicks,
+                "budget": sum(recs.mapped("budget")),
+                "cost_per_result": spend / results if results else 0.0,
+                "ctr": clicks * 100.0 / impressions if impressions else 0.0,
+                "cpc": spend / clicks if clicks else 0.0,
+                "cpm": spend * 1000.0 / impressions if impressions else 0.0,
+            }
+
+        state_labels = dict(self._fields["marketing_state"]._description_selection(self.env))
+        states = []
+        for key in ("por_publicitar", "publicado", "pausado", "terminado"):
+            recs = records.filtered(lambda r, key=key: r.marketing_state == key)
+            states.append({
+                "key": key,
+                "label": state_labels.get(key, key),
+                "count": len(recs),
+                "spend": sum(recs.meta_ad_id.mapped("spend")),
+            })
+
+        by_partner = {}
+        for record in records.filtered("meta_ad_id"):
+            row = by_partner.setdefault(record.partner_id.id, {
+                "id": record.partner_id.id,
+                "name": record.partner_id.display_name or "Sin cliente",
+                "count": 0, "spend": 0.0, "results": 0.0,
+            })
+            row["count"] += 1
+            row["spend"] += record.meta_ad_id.spend
+            row["results"] += record.meta_ad_id.results
+        clients = sorted(by_partner.values(), key=lambda r: r["spend"], reverse=True)[:8]
+
+        top = sorted(records.filtered("meta_ad_id"), key=lambda r: r.meta_ad_id.spend, reverse=True)[:6]
+        top_publications = [{
+            "id": r.id,
+            "name": r.name,
+            "partner": r.partner_id.display_name or "",
+            "state": state_labels.get(r.marketing_state, r.marketing_state or ""),
+            "state_key": r.marketing_state,
+            "spend": r.meta_ad_id.spend,
+            "results": r.meta_ad_id.results,
+            "cost_per_result": r.meta_ad_id.spend / r.meta_ad_id.results if r.meta_ad_id.results else 0.0,
+        } for r in top]
+
+        def alert(key, label, recs, level):
+            return {"key": key, "label": label, "count": len(recs), "ids": recs.ids, "level": level}
+
+        alerts = [
+            alert("error", "Con error al actualizar", records.filtered("error_message"), "danger"),
+            alert("problem", "Anuncio rechazado o con problemas",
+                  records.filtered(lambda r: (r.meta_ad_id.effective_status or "").upper() in self._DASHBOARD_PROBLEM_STATUSES),
+                  "danger"),
+            alert("over_budget", "Gastó más que el presupuesto",
+                  records.filtered(lambda r: r.budget and r.meta_ad_id and r.meta_ad_id.spend > r.budget), "warning"),
+            alert("ending", "Termina en 3 días o menos",
+                  records.filtered(lambda r: r.marketing_state == "publicado" and r.end_date
+                                   and today <= r.end_date <= today + timedelta(days=3)), "warning"),
+            alert("no_ad", "Sin anuncio vinculado", records.filtered(lambda r: not r.meta_ad_id), "info"),
+        ]
+
+        Account = self.env["facebook.ad.account"]
+        accounts = Account.search([("id", "=", int(account_id))] if account_id else [])
+        account_rows = sorted([{
+            "id": a.id,
+            "name": a.name,
+            "campaigns": a.campaign_count,
+            "active_campaigns": a.active_campaign_count,
+            "spend": a.total_spend,
+            "results": a.total_results,
+            "last_sync": fields.Datetime.to_string(a.last_sync_at) if a.last_sync_at else False,
+        } for a in accounts], key=lambda r: r["spend"], reverse=True)
+
+        synced = [d for d in records.meta_ad_id.mapped("last_sync_at") if d]
+        cron = self.env.ref("gl_geniolibre.ir_cron_refresh_paid_publications", raise_if_not_found=False)
+        partners = self.search([("active", "=", True), ("platform", "=", "meta")]).mapped("partner_id")
+        return {
+            "currency": {"symbol": currency.symbol or "", "position": currency.position or "before"},
+            "kpis": dict(metrics(records), total=len(records), with_ad=len(records.filtered("meta_ad_id"))),
+            "states": states,
+            "clients": clients,
+            "top_publications": top_publications,
+            "alerts": alerts,
+            "accounts": account_rows,
+            "last_sync": fields.Datetime.to_string(max(synced)) if synced else False,
+            "next_refresh": fields.Datetime.to_string(cron.sudo().nextcall) if cron and cron.sudo().active else False,
+            "can_refresh": self.has_access("write"),
+            "filters": {
+                "accounts": [{"id": a.id, "name": a.name} for a in Account.search([], order="name")],
+                "partners": [{"id": p.id, "name": p.display_name} for p in partners.sorted("name")],
+            },
+        }
 
     @api.model
     def _cron_activate_scheduled_marketing(self):
