@@ -715,8 +715,13 @@
             </field>
         </record>
 
+        <record id="action_gl_paid_marketing_dashboard" model="ir.actions.client">
+            <field name="name">Dashboard</field>
+            <field name="tag">gl_paid_marketing_dashboard</field>
+        </record>
+
         <record id="action_project_marketing_dashboard" model="ir.actions.act_window">
-            <field name="name">Cuentas Comerciales</field>
+            <field name="name">Cuentas Publicitarias</field>
             <field name="res_model">facebook.ad.account</field>
             <field name="view_mode">kanban,list,form</field>
             <field name="view_id" ref="view_facebook_ad_account_marketing_kanban"/>
@@ -759,10 +764,16 @@
                   name="Publicaciones Paga"
                   parent="project.menu_main_pm"
                   sequence="51"
-                  action="action_project_marketing_dashboard"/>
+                  action="action_gl_paid_marketing_dashboard"/>
+
+        <menuitem id="menu_gl_paid_marketing_dashboard"
+                  name="Dashboard"
+                  parent="menu_project_marketing_root"
+                  sequence="1"
+                  action="action_gl_paid_marketing_dashboard"/>
 
         <menuitem id="menu_project_marketing_dashboard"
-                  name="Dashboard"
+                  name="Cuentas Publicitarias"
                   parent="menu_project_marketing_root"
                   sequence="5"
                   action="action_project_marketing_dashboard"/>

@@ -227,3 +227,34 @@ class TestProjectMarketingFlow(TransactionCase):
         project.fetch_facebook_campaigns()
         self.assertTrue(project.facebook_ad_campaigns_ids)
         self.assertEqual(self.meta.tokens, {"SYS-TOKEN"})
+
+    def test_dashboard_summary(self):
+        marketing = self._import()
+        marketing.action_sync_ad_metrics()
+        marketing.sudo().write({"budget": 10.0, "error_message": "falló"})
+        data = self.uenv["project.marketing"].get_paid_dashboard_data(partner_id=self.partner.id)
+        self.assertEqual(data["kpis"]["total"], 1)
+        self.assertEqual(data["kpis"]["spend"], 12.5)
+        self.assertTrue(data["can_refresh"])
+        alerts = {a["key"]: a for a in data["alerts"]}
+        self.assertIn(marketing.id, alerts["error"]["ids"])
+        self.assertIn(marketing.id, alerts["over_budget"]["ids"])
+        self.assertIn(marketing.id, [r["id"] for r in data["top_publications"]])
+        self.assertEqual([s["key"] for s in data["states"]], ["por_publicitar", "publicado", "pausado", "terminado"])
+        # Filtro por cliente
+        other = self.env["res.partner"].create({"name": "Otro cliente"})
+        filtered = self.uenv["project.marketing"].get_paid_dashboard_data(partner_id=other.id)
+        self.assertEqual(filtered["kpis"]["total"], 0)
+        # Un usuario interno solo lee: ve el resumen pero no puede actualizar
+        reader = new_test_user(self.env, login="gl_paid_reader", groups="base.group_user")
+        self.assertFalse(self.env(user=reader)["project.marketing"].get_paid_dashboard_data()["can_refresh"])
+        with self.assertRaises(ValidationError):
+            self.env(user=reader)["project.marketing"].action_refresh_paid_dashboard()
+
+    def test_dashboard_refresh_now(self):
+        marketing = self._import()
+        marketing.sudo().meta_ad_id.spend = 0.0
+        result = self.uenv["project.marketing"].action_refresh_paid_dashboard()
+        self.assertGreaterEqual(result["done"], 1)
+        self.assertEqual(marketing.ad_spend, 12.5)
+        self.assertFalse(marketing.error_message)

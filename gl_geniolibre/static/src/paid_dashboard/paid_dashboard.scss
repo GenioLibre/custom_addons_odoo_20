@@ -1,0 +1,61 @@
+.o_gl_paid_dashboard {
+    background-color: $o-gray-100;
+
+    .o_gl_pd_header {
+        background-color: $o-view-background-color;
+    }
+    .o_gl_pd_card {
+        background-color: $o-view-background-color;
+        border: 1px solid $border-color;
+        border-radius: $border-radius-lg;
+        padding: 1rem 1.25rem;
+    }
+    .o_gl_pd_label {
+        color: $text-muted;
+        font-size: .85rem;
+        text-transform: uppercase;
+        letter-spacing: .03em;
+    }
+    .o_gl_pd_value {
+        font-size: 1.75rem;
+        font-weight: 600;
+        line-height: 1.2;
+    }
+    .o_gl_pd_sub {
+        color: $text-muted;
+        font-size: .85rem;
+    }
+    .o_gl_pd_kpi_main {
+        border-color: $o-action;
+    }
+    .o_gl_pd_clickable {
+        cursor: pointer;
+    }
+    .o_gl_pd_state {
+        cursor: pointer;
+        border-left-width: 4px;
+        &:hover {
+            box-shadow: $box-shadow-sm;
+        }
+    }
+    .o_gl_pd_state_por_publicitar { border-left-color: $info; }
+    .o_gl_pd_state_publicado { border-left-color: $success; }
+    .o_gl_pd_state_pausado { border-left-color: $warning; }
+    .o_gl_pd_state_terminado { border-left-color: $secondary; }
+    .o_gl_pd_pill {
+        border-left-width: 4px;
+        border-left-style: solid;
+        padding-left: .4rem;
+        font-size: .85rem;
+    }
+    .o_gl_pd_bar {
+        background-color: $o-gray-200;
+        border-radius: 4px;
+        height: 8px;
+        > div {
+            background-color: $o-action;
+            border-radius: 4px;
+            height: 100%;
+        }
+    }
+}
