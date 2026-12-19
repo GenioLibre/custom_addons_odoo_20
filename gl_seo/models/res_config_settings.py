@@ -27,6 +27,9 @@ class ResConfigSettings(models.TransientModel):
     gl_seo_psi_api_key = fields.Char(string='API key PageSpeed Insights', config_parameter='gl_seo.psi_api_key',
                                      groups=MANAGER)
 
+    def action_gl_seo_download_plugin(self):
+        return {'type': 'ir.actions.act_url', 'url': '/gl_seo/plugin/download', 'target': 'download'}
+
     def action_gl_seo_test_ai(self):
         self.ensure_one()
         self.set_values()
