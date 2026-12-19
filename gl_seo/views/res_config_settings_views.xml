@@ -17,7 +17,7 @@
                     </block>
                     <block title="Servidor de IA (local, OpenAI-compatible)" name="gl_seo_ai">
                         <setting string="Endpoint" help="Ollama: http://IP:11434 · vLLM: http://IP:8000">
-                            <field name="gl_seo_ai_base_url"/>
+                            <field name="gl_seo_ai_base_url" placeholder="Vacío = sin IA (solo reglas)"/>
                         </setting>
                         <setting string="Modelos" help="Nombre exacto como aparece en 'ollama list'.">
                             <div class="content-group">

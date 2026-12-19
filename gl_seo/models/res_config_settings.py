@@ -11,8 +11,9 @@ class ResConfigSettings(models.TransientModel):
     _inherit = 'res.config.settings'
 
     gl_seo_ai_base_url = fields.Char(
-        string='URL servidor IA', config_parameter='gl_seo.ai_base_url', default='http://localhost:11434',
-        help='Endpoint OpenAI-compatible. Ollama: http://IP:11434 — vLLM: http://IP:8000', groups=MANAGER)
+        string='URL servidor IA', config_parameter='gl_seo.ai_base_url',
+        help='Endpoint OpenAI-compatible. Ollama: http://IP:11434 — vLLM: http://IP:8000. '
+             'Vacío = sin IA: la auditoría solo aplica reglas.', groups=MANAGER)
     gl_seo_ai_model = fields.Char(
         string='Modelo de texto', config_parameter='gl_seo.ai_model', default='qwen3:32b',
         help='Nombre exacto del modelo (ollama list).', groups=MANAGER)

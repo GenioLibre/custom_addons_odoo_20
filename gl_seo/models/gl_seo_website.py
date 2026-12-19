@@ -217,11 +217,15 @@ class GlSeoWebsite(models.Model):
                 audit._add_issues(iss, page=page)
             try:
                 ai = self._get_ai_client()
-                self._generate_proposals(audit, site, ai)
-                self._auto_apply(audit)
-                audit.summary = self._make_summary(audit, ai)
             except AiError as e:
-                audit.message_post(body=self.env._('IA no disponible, solo reglas: %s', str(e)))
+                audit.message_post(body=self.env._('IA no configurada, solo reglas: %s', str(e)))
+            self._generate_proposals(audit, site, ai)
+            self._auto_apply(audit)
+            if ai:
+                try:
+                    audit.summary = self._make_summary(audit, ai)
+                except AiError as e:
+                    audit.message_post(body=self.env._('IA no disponible, sin resumen: %s', str(e)))
             audit.write({
                 'state': 'done',
                 'score': rules.score(site_issues, page_issues),
@@ -343,6 +347,7 @@ class GlSeoWebsite(models.Model):
         ]))
 
     def _generate_proposals(self, audit, site, ai):
+        """Propuestas de la auditoría. Sin IA (ai=None) solo crea las deterministas (robots.txt)."""
         Proposal = self.env['gl.seo.proposal']
         biz = self._business_ctx()
         g = None
@@ -358,7 +363,7 @@ class GlSeoWebsite(models.Model):
         meta_pages = meta_pages.filtered(lambda p: not self._page_in_cooldown(p, 'post_meta'))
         meta_pages = meta_pages.sorted(lambda p: (p.gsc_impressions, p.content_changed), reverse=True)
         used_titles = {(t or '').lower() for t in self.page_ids.mapped('title') if t}
-        for page in meta_pages[:self.ai_page_limit]:
+        for page in (meta_pages[:self.ai_page_limit] if ai else []):
             raw = json.loads(page.raw_data or '{}')
             queries = []
             if g and g.session and self.gsc_site_url:
@@ -398,7 +403,7 @@ class GlSeoWebsite(models.Model):
             })
 
         # 2) Alt de imágenes (biblioteca de medios)
-        if audit.issue_ids.filtered(lambda i: i.code == 'img_alt') and self.connection_state == 'ok':
+        if ai and audit.issue_ids.filtered(lambda i: i.code == 'img_alt') and self.connection_state == 'ok':
             media = self._wp().list_media(per_page=self.ai_image_limit or 20, missing_alt=True).get('items', [])
             pending = set(Proposal.search([('website_id', '=', self.id), ('proposal_type', '=', 'image_alt'),
                                            ('state', 'in', ('proposed', 'approved'))]).mapped('wp_object_id'))
@@ -448,7 +453,7 @@ class GlSeoWebsite(models.Model):
             })
 
         # 4) llms.txt
-        if self.connection_state == 'ok' and 'llms_missing' in codes and not open_site('llms'):
+        if ai and self.connection_state == 'ok' and 'llms_missing' in codes and not open_site('llms'):
             key_pages = self.page_ids.filtered(lambda p: p.status_code == 200).sorted(
                 'gsc_impressions', reverse=True)[:25]
             ctx = dict(biz, url=self.url,
