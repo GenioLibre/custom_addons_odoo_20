@@ -14,9 +14,9 @@
                 <field name="clicks_delta" optional="show"/>
                 <field name="state" widget="badge" decoration-info="state == 'proposed'"
                        decoration-success="state == 'applied'" decoration-warning="state == 'approved'"/>
-                <button name="action_approve_and_apply" type="object" string="Aprobar y aplicar" icon="fa-check"
+                <button name="action_approve_and_apply" type="object" string="Aprobar y aplicar" icon="check"
                         invisible="state != 'proposed'"/>
-                <button name="action_reject" type="object" string="Rechazar" icon="fa-times"
+                <button name="action_reject" type="object" string="Rechazar" icon="close"
                         invisible="state not in ('proposed', 'approved')"/>
             </list>
         </field>
