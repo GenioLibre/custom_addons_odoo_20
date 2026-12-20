@@ -38,7 +38,7 @@ class GlSeoAudit(models.Model):
             rec.critical_count = len(rec.issue_ids.filtered(lambda i: i.severity == 'critical'))
             rec.high_count = len(rec.issue_ids.filtered(lambda i: i.severity == 'high'))
 
-    def _add_issues(self, issues, page=None):
+    def _add_issues(self, issues, page=None, source='rules'):
         self.ensure_one()
         self.env['gl.seo.issue'].create([{
             'audit_id': self.id,
@@ -48,6 +48,7 @@ class GlSeoAudit(models.Model):
             'message': i['message'],
             'recommendation': i.get('recommendation'),
             'fixable': i.get('fixable', False),
+            'source': source,
         } for i in issues])
 
 
@@ -67,6 +68,8 @@ class GlSeoIssue(models.Model):
     message = fields.Char(required=True)
     recommendation = fields.Char()
     fixable = fields.Boolean(string='Automatizable')
+    source = fields.Selection([('rules', 'Reglas'), ('ai', 'IA')], string='Origen', default='rules',
+                              required=True, index=True)
 
     @api.depends('severity')
     def _compute_severity_order(self):

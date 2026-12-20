@@ -12,11 +12,13 @@ Cron horario (webs con "Próxima auditoría" vencida):            ▼
   1. Rastreo (sitemap Yoast, robots.txt, llms.txt, on-page)   sin IA
   2. Google: Search Console, GA4, Tag Manager, PageSpeed       solo lectura
   3. Reglas SEO deterministas -> problemas + puntuación         sin IA
+     páginas técnicas (carrito, checkout...) -> "No indexar"   sin IA
   4. IA redacta propuestas SOLO donde hay problemas            pocos tokens
        · títulos / metas Yoast (top N páginas por impresiones)
        · alt de imágenes (con modelo de visión opcional)
        · llms.txt
      robots.txt / política de bots IA                          sin IA
+     análisis IA página a página (páginas principales)         modelo potente
   5. Resumen de la auditoría                                    1 llamada
 Propuesta ──► Aprobar ──► Aplicar en WordPress ──► (Revertir) ──► Impacto a 28 días
 ```
@@ -71,6 +73,31 @@ se escriba viendo la imagen. Con OpenAI se envía `max_completion_tokens` y `rea
 (potente: `medium`, económico: `low`); si un modelo no acepta algún parámetro, se reintenta sin él.
 
 Probar con el botón **Probar IA** en Ajustes (prueba los dos modelos).
+
+## Páginas técnicas y "No indexar"
+El módulo audita las URLs del sitemap de Yoast. Las páginas que no aportan en Google se marcan como
+**técnicas** y no cuentan para la puntuación ni se mandan a la IA:
+* carrito, checkout y mi cuenta de WooCommerce (el plugin las identifica);
+* por patrón de URL: gracias / pedido recibido, acceso, búsqueda interna, URLs con parámetros
+  (`add-to-cart`, `orderby`...), etiquetas, autor, archivos de fecha, feeds y adjuntos.
+
+Si una página técnica es indexable, la auditoría crea una propuesta **No indexar**: al aplicarla, Yoast
+le pone `noindex` y la saca del sitemap. Se revierte como cualquier propuesta. También hay un botón
+**No indexar** en la página (o en la lista, para varias a la vez). Requiere el plugin **1.1.0**.
+Los archivos (etiquetas, autor, fecha) no son páginas de WordPress: se desactivan en
+*Yoast > Ajustes > "Mostrar en los resultados de búsqueda"*.
+
+En cada web, *Automatización > URLs excluidas*: una por línea; las URLs que contengan ese texto no se rastrean.
+
+## Análisis IA página a página
+Con IA configurada, el **modelo potente** analiza las páginas principales de contenido (las de más
+impresiones, hasta *Máx. páginas a analizar con IA*, 10 por defecto) con su texto, encabezados y las
+búsquedas reales de Search Console. Evalúa lo que las reglas no pueden: intención de búsqueda, calidad del
+contenido, E-E-A-T, estructura, enlaces internos y conversión. Deja una **nota IA** (0-100), un resumen y
+problemas con origen *IA*. No cambia la puntuación de la web, que sigue siendo de las reglas.
+
+Una página no se vuelve a analizar hasta que cambie su contenido o pasen los *días sin tocar*.
+Botón **Analizar con IA** en la página (o en la lista, hasta 20) para hacerlo al momento.
 
 ## Control de consumo de tokens
 * La IA nunca recibe HTML: solo JSON resumido (título, meta, H1, 500 caracteres de texto,

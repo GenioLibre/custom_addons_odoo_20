@@ -4,21 +4,55 @@
         <field name="name">gl.seo.page.list</field>
         <field name="model">gl.seo.page</field>
         <field name="arch" type="xml">
-            <list decoration-danger="status_code != 200">
+            <list decoration-danger="status_code != 200" decoration-muted="is_technical">
+                <header>
+                    <button name="action_noindex" type="object" string="No indexar" icon="visibility_off"
+                            groups="gl_seo.group_gl_seo_manager"
+                            confirm="Las páginas seleccionadas se marcarán como &quot;No indexar&quot; en Yoast y saldrán del sitemap. Se puede revertir desde Propuestas. ¿Continuar?"/>
+                    <button name="action_ai_audit" type="object" string="Analizar con IA" icon="auto_awesome"
+                            groups="gl_seo.group_gl_seo_manager"/>
+                </header>
                 <field name="website_id" optional="hide"/>
                 <field name="url" widget="url"/>
                 <field name="status_code"/>
+                <field name="is_technical" column_invisible="1"/>
+                <field name="technical_reason" optional="show"/>
+                <field name="robots_noindex" optional="show"/>
                 <field name="title" optional="show"/>
-                <field name="title_length" string="Largo título" optional="show"/>
-                <field name="meta_length" string="Largo meta" optional="show"/>
+                <field name="title_length" string="Largo título" optional="hide"/>
+                <field name="meta_length" string="Largo meta" optional="hide"/>
                 <field name="word_count" optional="show"/>
-                <field name="img_missing_alt_count" optional="show"/>
+                <field name="img_missing_alt_count" optional="hide"/>
                 <field name="gsc_clicks"/>
                 <field name="gsc_impressions"/>
                 <field name="gsc_ctr" optional="show"/>
                 <field name="gsc_position"/>
+                <field name="ai_score" optional="show"/>
                 <field name="issue_count" string="Problemas"/>
             </list>
+        </field>
+    </record>
+
+    <record id="view_gl_seo_page_search" model="ir.ui.view">
+        <field name="name">gl.seo.page.search</field>
+        <field name="model">gl.seo.page</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="url"/>
+                <field name="title"/>
+                <field name="website_id"/>
+                <filter name="filter_content" string="Páginas de contenido" domain="[('is_technical', '=', False)]"/>
+                <filter name="filter_technical" string="Páginas técnicas" domain="[('is_technical', '=', True)]"/>
+                <filter name="filter_technical_indexable" string="Técnicas indexables"
+                        domain="[('is_technical', '=', True), ('robots_noindex', '=', False)]"/>
+                <separator/>
+                <filter name="filter_ai" string="Analizadas con IA" domain="[('ai_audit_date', '!=', False)]"/>
+                <filter name="filter_errors" string="Con error HTTP" domain="[('status_code', '!=', 200)]"/>
+                <group>
+                    <filter name="group_website" string="Web" context="{'group_by': 'website_id'}"/>
+                    <filter name="group_technical" string="Tipo técnico" context="{'group_by': 'technical_reason'}"/>
+                </group>
+            </search>
         </field>
     </record>
 
@@ -27,9 +61,21 @@
         <field name="model">gl.seo.page</field>
         <field name="arch" type="xml">
             <form create="false">
+                <header>
+                    <button name="action_ai_audit" type="object" string="Analizar con IA" class="btn-primary"
+                            icon="auto_awesome" groups="gl_seo.group_gl_seo_manager"
+                            invisible="is_technical or status_code != 200"/>
+                    <button name="action_noindex" type="object" string="No indexar" icon="visibility_off"
+                            groups="gl_seo.group_gl_seo_manager" invisible="not wp_id or yoast_noindex"
+                            confirm="La página se marcará como &quot;No indexar&quot; en Yoast y saldrá del sitemap. Se puede revertir desde Propuestas. ¿Continuar?"/>
+                </header>
                 <sheet>
                     <div class="oe_title">
                         <h2><field name="url" widget="url" readonly="1"/></h2>
+                    </div>
+                    <div class="alert alert-info" role="alert" invisible="not is_technical">
+                        Página técnica (<field name="technical_reason" readonly="1" class="d-inline"/>):
+                        no debería indexarse y no cuenta para la puntuación.
                     </div>
                     <group>
                         <group string="On-page">
@@ -41,6 +87,9 @@
                             <field name="h1"/>
                             <field name="canonical"/>
                             <field name="schema_types"/>
+                            <field name="is_technical" invisible="1"/>
+                            <field name="robots_noindex"/>
+                            <field name="yoast_noindex"/>
                         </group>
                         <group string="Rendimiento">
                             <field name="status_code"/>
@@ -57,10 +106,18 @@
                         </group>
                     </group>
                     <notebook>
+                        <page string="Análisis IA" name="ai" invisible="is_technical">
+                            <group>
+                                <field name="ai_score"/>
+                                <field name="ai_audit_date"/>
+                            </group>
+                            <field name="ai_summary" nolabel="1" readonly="1"/>
+                        </page>
                         <page string="Problemas">
                             <field name="issue_ids" readonly="1">
                                 <list>
                                     <field name="audit_id"/>
+                                    <field name="source" widget="badge" decoration-info="source == 'ai'"/>
                                     <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
                                            decoration-warning="severity == 'medium'"/>
                                     <field name="message"/>

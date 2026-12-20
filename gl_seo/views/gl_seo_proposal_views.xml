@@ -108,6 +108,12 @@
                         <field name="new_content" readonly="state not in ('proposed', 'approved')" string="Reglas extra propuestas"/>
                     </group>
 
+                    <group string="No indexar" invisible="proposal_type != 'noindex'">
+                        <div colspan="2" class="text-muted">
+                            Marca la página como "No indexar" en Yoast: deja de mostrarse en Google y sale del sitemap.
+                        </div>
+                    </group>
+
                     <group string="llms.txt" invisible="proposal_type != 'llms'">
                         <field name="old_content" readonly="1"/>
                         <field name="new_content" readonly="state not in ('proposed', 'approved')"/>

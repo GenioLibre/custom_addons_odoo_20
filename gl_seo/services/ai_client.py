@@ -136,6 +136,28 @@ class AiClient:
         )
         return self._chat([{'role': 'user', 'content': prompt}], tier='strong', max_tokens=400)
 
+    def page_audit(self, ctx):
+        """Modelo potente. Auditoría cualitativa de una página: lo que las reglas no pueden juzgar."""
+        prompt = (
+            "Audita esta página como consultor SEO senior. Las reglas automáticas ya revisaron longitudes, "
+            "H1, canonical, alt e indexación: NO repitas esos problemas. Evalúa lo que requiere criterio:\n"
+            "- intencion: ¿la página responde a lo que buscan las búsquedas reales de Search Console? "
+            "(ej. aparece por 'precio' y no muestra precios). Explica un CTR bajo si lo hay.\n"
+            "- contenido: profundidad, datos concretos, originalidad, texto genérico o desactualizado.\n"
+            "- eeat: señales de experiencia, autoría, confianza (contacto, reseñas, garantías).\n"
+            "- estructura: orden de los encabezados, respuesta clara al inicio, legibilidad.\n"
+            "- enlaces: enlaces internos que faltan o textos de enlace pobres.\n"
+            "- conversion: llamada a la acción clara y coherente con la intención.\n"
+            "Máximo 6 hallazgos, solo los que valgan la pena, ordenados por impacto, cada uno concreto "
+            "y aplicable a ESTA página (cita el texto o la búsqueda). No inventes datos que no estén en el contexto. "
+            "score: 0-100, calidad SEO global de la página. summary: 2-3 frases.\n"
+            'Formato: {"score": 0, "summary": "", "issues": [{"severity": "high|medium|low", '
+            '"category": "intencion|contenido|eeat|estructura|enlaces|conversion", '
+            '"message": "", "recommendation": ""}]}\n'
+            "Contexto:\n%s" % json.dumps(ctx, ensure_ascii=False)
+        )
+        return self._chat([{'role': 'user', 'content': prompt}], tier='strong', max_tokens=1800)
+
     def image_alt(self, ctx, image_bytes=None):
         """Modelo económico. Con imagen (y envío de imágenes activo) la describe; si no, deduce del contexto."""
         instr = (

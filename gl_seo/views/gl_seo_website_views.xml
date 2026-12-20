@@ -113,6 +113,13 @@
                                     <field name="ai_image_limit"/>
                                     <field name="cooldown_days"/>
                                 </group>
+                                <group string="Análisis IA página a página">
+                                    <field name="ai_page_audit"/>
+                                    <field name="ai_audit_page_limit" invisible="not ai_page_audit"/>
+                                </group>
+                                <group string="Exclusiones">
+                                    <field name="exclude_patterns" placeholder="/promo-antigua/&#10;/landing-test/"/>
+                                </group>
                                 <group string="Cambios">
                                     <field name="ai_policy"/>
                                     <field name="auto_apply_alt"/>

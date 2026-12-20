@@ -5,6 +5,8 @@
 ``fixable`` = el módulo puede generar una propuesta automática para ese issue.
 """
 
+import re
+
 TITLE_MIN, TITLE_MAX = 30, 60
 DESC_MIN, DESC_MAX = 70, 160
 THIN_CONTENT = 300
@@ -13,6 +15,56 @@ THIN_CONTENT = 300
 def _issue(code, severity, message, recommendation='', fixable=False):
     return {'code': code, 'severity': severity, 'message': message,
             'recommendation': recommendation, 'fixable': fixable}
+
+
+# Páginas que no aportan nada en Google: se auditan aparte y se propone no indexarlas.
+WC_ROLES = {'cart': 'Carrito', 'checkout': 'Checkout', 'myaccount': 'Mi cuenta'}
+TECHNICAL_PATTERNS = [
+    (r'/(cart|carrito|cesta)(/|$)', 'Carrito'),
+    (r'/(checkout|finalizar-compra|pagar)(/|$)', 'Checkout'),
+    (r'/(my-account|mi-cuenta)(/|$)', 'Mi cuenta'),
+    (r'/(order-received|pedido-recibido|thank-you|gracias)(/|$)', 'Página de gracias'),
+    (r'/(wp-login\.php|wp-admin|login|acceder)(/|$)', 'Acceso'),
+    (r'/(search|buscar)/|[?&]s=', 'Búsqueda interna'),
+    (r'[?&](add-to-cart|orderby|filter_[a-z_]+)=', 'URL con parámetros'),
+    (r'/(tag|etiqueta|product-tag|etiqueta-producto)/', 'Archivo de etiquetas'),
+    (r'/(author|autor)/', 'Archivo de autor'),
+    (r'/\d{4}/(\d{2}/)?$', 'Archivo de fecha'),
+    (r'/feed/?$', 'Feed'),
+    (r'/attachment/|[?&]attachment_id=', 'Adjunto'),
+]
+
+
+def technical_reason(url, special=''):
+    """Motivo por el que la URL es técnica (no debería indexarse) o '' si es una página normal."""
+    if special in WC_ROLES:
+        return WC_ROLES[special]
+    low = (url or '').lower()
+    for pattern, reason in TECHNICAL_PATTERNS:
+        if re.search(pattern, low):
+            return reason
+    return ''
+
+
+def is_excluded(url, patterns):
+    """Exclusiones manuales de la web: una por línea, la URL se ignora si contiene el texto."""
+    low = (url or '').lower()
+    return any(p and p in low for p in (x.strip().lower() for x in (patterns or '').splitlines()))
+
+
+def technical_rules(page, reason, can_fix):
+    """Para páginas técnicas solo importa que no se indexen."""
+    if page.get('status_code') != 200:
+        return []
+    noindex = 'noindex' in (page.get('meta_robots') or '').lower()
+    if not noindex:
+        return [_issue('technical_indexable', 'medium', 'Página técnica indexable (%s).' % reason,
+                       'No indexar: en Yoast "Permitir que los motores de búsqueda muestren esta página" = No.'
+                       if can_fix else 'Desactivar este tipo de archivo en Yoast > Ajustes > "Mostrar en resultados".',
+                       can_fix)]
+    return [_issue('technical_in_sitemap', 'low', 'Página técnica con noindex pero incluida en el sitemap (%s).' % reason,
+                   'Marcarla como "No indexar" en Yoast la saca del sitemap.' if can_fix
+                   else 'Desactivar este tipo de archivo en Yoast > Ajustes > "Mostrar en resultados".', can_fix)]
 
 
 def site_rules(site):
