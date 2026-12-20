@@ -1,6 +1,8 @@
 import io
 import re
 import zipfile
+from collections import defaultdict, deque
+from unittest.mock import patch
 
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import HttpCase, TransactionCase, new_test_user, tagged
@@ -118,6 +120,36 @@ class TestChurchSecurity(IemScopeMixin, TransactionCase):
         with self.assertRaises(ValidationError):
             Line.create({"inscripcion_id": inscripcion.id, "member_id": self.discipulador_member.id})
 
+    def test_financial_report_keeps_currencies_apart(self):
+        usd, pen = self.env.ref("base.USD"), self.env.ref("base.PEN")
+        (usd | pen).active = True
+        contribution_type = self.env["iem.financial.contribution.type"].create({"name": "Ofrenda prueba"})
+        Contribution = self.env["iem.financial.contribution"]
+        for amount, currency in ((100, pen), (50, pen), (30, usd)):
+            Contribution.create({
+                "member_id": self.pastor_member.id,
+                "contribution_type_id": contribution_type.id,
+                "amount": amount,
+                "currency_id": currency.id,
+                "registration_date": "2026-03-10",
+            }).action_confirm()
+        report = self.env["iem.financial.contribution.report.mixin"]
+        payload = report._get_report_payload(2026, contribution_type_ids=contribution_type.ids)
+        totals = {section["currency"]: section["total_amount"] for section in payload["sections"]}
+        self.assertEqual(totals, {pen: 150, usd: 30})
+        self.assertEqual(payload["member_count"], 1)
+        action = report._export_payload_to_xlsx(payload)
+        attachment = self.env["ir.attachment"].browse(int(action["url"].split("/")[3].split("?")[0]))
+        with zipfile.ZipFile(io.BytesIO(attachment.raw.content)) as workbook:
+            self.assertIn(b"USD", workbook.read("xl/workbook.xml"))
+
+    def test_vacancies(self):
+        member_list = self.env["iem.church.member.list"].create({"name": "Lista prueba", "vacancies": 1})
+        Line = self.env["iem.church.member.list.line"]
+        Line.create({"list_id": member_list.id, "member_id": self.pastor_member.id})
+        with self.assertRaises(UserError):
+            Line.create({"list_id": member_list.id, "member_id": self.discipulador_member.id})
+
     def test_export_keeps_formulas_as_text(self):
         member = self._member("=HYPERLINK(1)")
         action = self.env["church.member"]._export_basic_list_xlsx(member)
@@ -183,3 +215,16 @@ class TestPublicForms(IemScopeMixin, HttpCase):
         member = self.env["church.member"].search([("iem_document_number", "=", "12345678")])
         self.assertEqual(member.current_position, "pastor")
         self.assertTrue(member.is_member)
+
+    def test_submissions_limited_per_ip(self):
+        registro = "odoo.addons.iem_church_management.controllers.registro"
+        with patch(f"{registro}._MAX_SUBMISSIONS_PER_IP", 1), patch(f"{registro}._submissions", defaultdict(deque)):
+            for vat in ("11111111", "22222222"):
+                # A fresh session each time, as a script dropping its cookies would.
+                self.opener.cookies.clear()
+                csrf = self._csrf()
+                self._post("/church/registro/validate_access", csrf_token=csrf, access_password="secreta")
+                self._submit(csrf, current_position="miembro", vat=vat)
+        Member = self.env["church.member"]
+        self.assertTrue(Member.search([("iem_document_number", "=", "11111111")]))
+        self.assertFalse(Member.search([("iem_document_number", "=", "22222222")]))

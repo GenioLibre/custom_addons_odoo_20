@@ -1,5 +1,4 @@
 from dateutil.relativedelta import relativedelta
-from lxml import etree
 
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError, ValidationError
@@ -137,42 +136,6 @@ class IemChurchMemberList(models.Model):
     can_edit_predio = fields.Boolean(compute="_compute_scope_edit_flags")
     can_edit_red = fields.Boolean(compute="_compute_scope_edit_flags")
     can_edit_discipulado = fields.Boolean(compute="_compute_scope_edit_flags")
-
-    @api.model
-    def fields_view_get(self, view_id=None, view_type="form", toolbar=False, submenu=False):
-        result = super().fields_view_get(view_id=view_id, view_type=view_type, toolbar=toolbar, submenu=submenu)
-        if view_type != "form" or not result.get("arch"):
-            return result
-
-        params = self.env.context.get("params") or {}
-        record_id = (
-            params.get("id")
-            or self.env.context.get("active_id")
-            or self.env.context.get("id")
-        )
-        if not record_id:
-            return result
-
-        record = self.browse(record_id).exists()
-        if not record:
-            return result
-
-        arch = etree.XML(result["arch"])
-        member_line_field = result.get("fields", {}).get("member_line_ids", {})
-        member_line_views = member_line_field.get("views", {})
-        label_map = {
-            "extra_boolean": record.boolean_extra_label,
-            "extra_amount": record.amount_extra_label,
-            "extra_text": record.text_extra_label,
-            "extra_image": record.image_extra_label,
-        }
-        for field_name, label in label_map.items():
-            if not label:
-                continue
-            for node in arch.xpath(f"//field[@name='member_line_ids']//field[@name='{field_name}']"):
-                node.set("string", label)
-        result["arch"] = etree.tostring(arch, encoding="unicode")
-        return result
 
     @api.depends("member_line_ids.source")
     def _compute_member_counts(self):
@@ -574,6 +537,18 @@ class IemChurchMemberList(models.Model):
             raise UserError(_("La lista no tiene miembros para imprimir."))
         return self.env.ref("iem_church_management.action_report_church_member_registration").report_action(members)
 
+    def _serialize_vacancy_check(self):
+        """Make concurrent sign-ups to the same list run one after the other.
+
+        Touching the row makes a second transaction wait here and then fail with a
+        serialization error, which Odoo retries with fresh data, so the vacancy count
+        it sees includes the first sign-up.
+        """
+        self.env.cr.execute(
+            "UPDATE iem_church_member_list SET write_date = write_date WHERE id IN %s",
+            [tuple(self.ids)],
+        )
+
     def _member_domain_by_scope(self):
         self.ensure_one()
         domain = [("is_member", "=", True)]
@@ -636,6 +611,11 @@ class IemChurchMemberListLine(models.Model):
     extra_text = fields.Char(string="Notas")
     extra_image = fields.Binary(string="Imagen", attachment=True)
     currency_id = fields.Many2one(related="list_id.currency_id", store=True, readonly=True)
+    # Titles the list gives its extra columns; the web client shows them as labels.
+    boolean_extra_label = fields.Char(related="list_id.boolean_extra_label")
+    amount_extra_label = fields.Char(related="list_id.amount_extra_label")
+    text_extra_label = fields.Char(related="list_id.text_extra_label")
+    image_extra_label = fields.Char(related="list_id.image_extra_label")
 
     member_name = fields.Char(related="member_id.name", store=True, readonly=True)
     member_document = fields.Char(related="member_id.iem_document_number", store=True, readonly=True)
@@ -650,36 +630,6 @@ class IemChurchMemberListLine(models.Model):
         if not self.list_id:
             return {"domain": {"member_id": [("is_member", "=", True)]}}
         return {"domain": {"member_id": self.list_id._member_domain_by_scope()}}
-
-    @api.model
-    def fields_view_get(self, view_id=None, view_type="form", toolbar=False, submenu=False):
-        result = super().fields_view_get(view_id=view_id, view_type=view_type, toolbar=toolbar, submenu=submenu)
-        params = self.env.context.get("params") or {}
-        record_id = (
-            params.get("id")
-            or self.env.context.get("active_id")
-            or self.env.context.get("id")
-        )
-        line = self.browse(record_id).exists() if record_id else self.env["iem.church.member.list.line"]
-        label_map = {
-            "extra_boolean": self.env.context.get("list_boolean_label") or (line.list_id.boolean_extra_label if line else False),
-            "extra_amount": self.env.context.get("list_amount_label") or (line.list_id.amount_extra_label if line else False),
-            "extra_text": self.env.context.get("list_text_label") or (line.list_id.text_extra_label if line else False),
-            "extra_image": self.env.context.get("list_image_label") or (line.list_id.image_extra_label if line else False),
-        }
-        if not any(label_map.values()) or not result.get("arch"):
-            return result
-
-        arch = etree.XML(result["arch"])
-        for field_name, label in label_map.items():
-            if not label:
-                continue
-            if result.get("fields", {}).get(field_name):
-                result["fields"][field_name]["string"] = label
-            for node in arch.xpath(f"//field[@name='{field_name}']"):
-                node.set("string", label)
-        result["arch"] = etree.tostring(arch, encoding="unicode")
-        return result
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -730,6 +680,8 @@ class IemChurchMemberListLine(models.Model):
 
         for list_id, member_ids in incoming_by_list.items():
             list_rec = self.env["iem.church.member.list"].browse(list_id).exists()
+            if list_rec.vacancies > 0:
+                list_rec._serialize_vacancy_check()
             existing_member_ids = set(list_rec.member_line_ids.mapped("member_id").ids) if list_rec else set()
             if (
                 list_rec
@@ -742,6 +694,7 @@ class IemChurchMemberListLine(models.Model):
         target_list = self.env["iem.church.member.list"].browse(vals.get("list_id")).exists()
         if not target_list or target_list.vacancies <= 0:
             return
+        target_list._serialize_vacancy_check()
         moving_count = len(self.filtered(lambda line: line.list_id != target_list))
         if target_list.member_count + moving_count > target_list.vacancies:
             raise UserError(_("Vacantes agotadas."))

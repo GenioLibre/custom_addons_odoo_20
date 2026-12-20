@@ -20,6 +20,11 @@ _MAX_FAILED_ATTEMPTS = 10
 _FAILED_ATTEMPTS_WINDOW = 600
 _failed_attempts = defaultdict(deque)
 _failed_attempts_lock = threading.Lock()
+# Submissions allowed per IP address and form. Generous, because several leaders
+# may report from the same church network at the same time.
+_MAX_SUBMISSIONS_PER_IP = 30
+_SUBMISSIONS_WINDOW = 600
+_submissions = defaultdict(deque)
 
 
 class IemChurchWebsite(http.Controller):
@@ -58,6 +63,24 @@ class IemChurchWebsite(http.Controller):
         while attempts and now - attempts[0] > _FAILED_ATTEMPTS_WINDOW:
             attempts.popleft()
         return attempts
+
+    def _submit_too_soon(self, session_key, rate_limit_seconds):
+        """True when this session, or this IP address, has been submitting too often."""
+        now = time.time()
+        last_submit = request.session.get(session_key)
+        if last_submit and now - last_submit < rate_limit_seconds:
+            return True
+        with _failed_attempts_lock:
+            submissions = _submissions[session_key, self._client_address()]
+            while submissions and now - submissions[0] > _SUBMISSIONS_WINDOW:
+                submissions.popleft()
+            return len(submissions) >= _MAX_SUBMISSIONS_PER_IP
+
+    def _remember_submit(self, session_key):
+        now = time.time()
+        request.session[session_key] = int(now)
+        with _failed_attempts_lock:
+            _submissions[session_key, self._client_address()].append(now)
 
     def _check_access_password(self, password):
         """Return an error message, or False when ``password`` opens the public forms."""
@@ -465,9 +488,7 @@ class IemChurchWebsite(http.Controller):
             return request.redirect("/church/registro?submitted=1")
 
         # Simple rate limit per session.
-        now = int(time.time())
-        last_submit = request.session.get(self._rate_limit_key())
-        if last_submit and (now - last_submit) < settings["rate_limit_seconds"]:
+        if self._submit_too_soon(self._rate_limit_key(), settings["rate_limit_seconds"]):
             return self._render_public_form(
                 form=form_values,
                 error=_("Por favor espera un momento antes de volver a enviar el formulario."),
@@ -600,7 +621,7 @@ class IemChurchWebsite(http.Controller):
         except (ValidationError, UserError) as exc:
             return self._render_public_form(form=form_values, error=str(exc))
 
-        request.session[self._rate_limit_key()] = now
+        self._remember_submit(self._rate_limit_key())
         request.session[self._access_verified_key()] = False
         request.session[self._access_verified_at_key()] = 0
         return request.redirect("/church/registro?submitted=1&member_name=%s" % quote(member.display_name or member.name or ""))
@@ -693,9 +714,7 @@ class IemChurchWebsite(http.Controller):
         if (kwargs.get("website") or "").strip():
             return request.redirect("/church/lista/registro?submitted=1")
 
-        now = int(time.time())
-        last_submit = request.session.get(self._list_rate_limit_key())
-        if last_submit and (now - last_submit) < settings["rate_limit_seconds"]:
+        if self._submit_too_soon(self._list_rate_limit_key(), settings["rate_limit_seconds"]):
             return self._render_public_member_list_form(
                 form=form_values,
                 error=_("Por favor espera un momento antes de volver a enviar el formulario."),
@@ -843,7 +862,7 @@ class IemChurchWebsite(http.Controller):
         except (ValidationError, UserError) as exc:
             return self._render_public_member_list_form(form=form_values, error=str(exc))
 
-        request.session[self._list_rate_limit_key()] = now
+        self._remember_submit(self._list_rate_limit_key())
         request.session[self._list_access_verified_key()] = False
         request.session[self._list_access_verified_at_key()] = 0
         return request.redirect("/church/lista/registro?submitted=1&updated=%s&member_name=%s" % ("1" if member_list.predefined_list else "0", quote(member.display_name or member.name or "")))
@@ -988,9 +1007,7 @@ class IemChurchWebsite(http.Controller):
         if (kwargs.get("website") or "").strip():
             return request.redirect("/church/asistencia/registro?submitted=1")
 
-        now = int(time.time())
-        last_submit = request.session.get(self._weekly_attendance_rate_limit_key())
-        if last_submit and (now - last_submit) < settings["rate_limit_seconds"]:
+        if self._submit_too_soon(self._weekly_attendance_rate_limit_key(), settings["rate_limit_seconds"]):
             return self._render_weekly_attendance_form(
                 form=form_values,
                 error=_("Por favor espera un momento antes de volver a enviar el formulario."),
@@ -1064,7 +1081,7 @@ class IemChurchWebsite(http.Controller):
         except (ValidationError, UserError) as exc:
             return self._render_weekly_attendance_form(form=form_values, error=str(exc))
 
-        request.session[self._weekly_attendance_rate_limit_key()] = now
+        self._remember_submit(self._weekly_attendance_rate_limit_key())
         request.session[self._weekly_attendance_access_verified_key()] = False
         request.session[self._weekly_attendance_access_verified_at_key()] = 0
         return request.redirect("/church/asistencia/registro?submitted=1&celula_name=%s" % quote(celula.display_name or celula.name or ""))

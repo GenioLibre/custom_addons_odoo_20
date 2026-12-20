@@ -1,6 +1,6 @@
 {
     "name": "IEM Church Management",
-    "version": "20.0.1.1.14",
+    "version": "20.0.1.1.15",
     "category": "Industries",
     "summary": "Church membership and organizational structure management",
     "author": "IEM",
@@ -47,6 +47,8 @@
             "iem_church_management/static/src/js/church_member_image_field.js",
             "iem_church_management/static/src/xml/church_member_image_field.xml",
             "iem_church_management/static/src/scss/church_member.scss",
+            "iem_church_management/static/src/js/member_list_extra_labels.js",
+            "iem_church_management/static/src/xml/member_list_extra_labels.xml",
         ],
         "web.assets_backend_lazy": [
             "iem_church_management/static/src/js/church_weekly_attendance_pivot.js",
