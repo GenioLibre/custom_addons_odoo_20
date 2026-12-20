@@ -1,5 +1,8 @@
 from odoo import api, fields, models, _
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
+
+# Fields the access rules read from the user's own contact.
+SCOPE_FIELDS = {"predio_id", "red_id", "discipulado_id", "celula_id"}
 
 
 class IemIdentificationType(models.Model):
@@ -31,7 +34,8 @@ class ResPartner(models.Model):
         default=lambda self: self.env["res.country"].search([("code", "=", "PE")], limit=1)
         or self.env.company.country_id,
     )
-    is_member = fields.Boolean(string="Es Miembro de la Iglesia", default=True)
+    # Only the public registration form marks new contacts as members; in the backend it is set by hand.
+    is_member = fields.Boolean(string="Es Miembro de la Iglesia", default=False)
     gender = fields.Selection(
         [
             ("male", "Masculino"),
@@ -40,12 +44,25 @@ class ResPartner(models.Model):
         string="Sexo",
     )
 
-    @api.model_create_multi
-    def create(self, vals_list):
-        # In this module, every new contact is treated as a church member.
-        for vals in vals_list:
-            vals["is_member"] = True
-        return super().create(vals_list)
+    def write(self, vals):
+        if SCOPE_FIELDS & vals.keys() and not self.env.su:
+            self._check_scope_change_allowed()
+        return super().write(vals)
+
+    def _check_scope_change_allowed(self):
+        """The record rules read the scope from the user's contact: keep users from widening their own."""
+        level_of = self.env["iem.church.member.list"]._access_level_for_user
+        level = level_of(self.env.user)
+        if level >= 4:
+            return
+        for partner in self:
+            if partner == self.env.user.partner_id:
+                raise AccessError(_("No puedes cambiar tu propio Predio, Red, Discipulado o Célula."))
+            users = partner.sudo().with_context(active_test=False).user_ids.filtered(lambda user: not user.share)
+            if any(level_of(user) >= level for user in users):
+                raise AccessError(
+                    _("No puedes cambiar el Predio, Red, Discipulado o Célula de un usuario con tu mismo nivel o superior.")
+                )
 
     def unlink(self):
         if not self.env.context.get("skip_church_member_partner_cleanup"):

@@ -76,6 +76,15 @@ class AcademiaInscripcion(models.Model):
             if rec.capacity and rec.capacity < 0:
                 raise ValidationError(_("Los cupos no pueden ser negativos."))
 
+    @api.constrains("capacity", "line_ids")
+    def _check_capacity(self):
+        for rec in self:
+            if rec.capacity and len(rec.line_ids) > rec.capacity:
+                raise ValidationError(
+                    _("No hay cupos disponibles: %(enrolled)s inscritos para %(capacity)s cupos.")
+                    % {"enrolled": len(rec.line_ids), "capacity": rec.capacity}
+                )
+
     def action_close_enrollment(self):
         for rec in self:
             rec.stage = "en_curso"
@@ -126,4 +135,6 @@ class AcademiaInscripcionMember(models.Model):
             inscripcion = self.env["academia.inscripcion"].browse(inscripcion_id)
             if inscripcion.stage != "inscripcion":
                 raise ValidationError(_("No se pueden agregar estudiantes cuando la inscripción está en curso o finalizada."))
-        return super().create(vals_list)
+        records = super().create(vals_list)
+        records.inscripcion_id._check_capacity()
+        return records

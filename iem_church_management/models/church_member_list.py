@@ -808,3 +808,9 @@ class IemChurchMemberListLine(models.Model):
                     _("Como obrero o pastor solo puedes agregar o modificar miembros de tu red.")
                 )
             return
+
+        if user.has_group("iem_church_management.group_iem_pastor_gobierno"):
+            if partner.predio_id and member.predio_id != partner.predio_id:
+                raise UserError(
+                    _("Como pastor de gobierno solo puedes agregar o modificar miembros de tu predio.")
+                )

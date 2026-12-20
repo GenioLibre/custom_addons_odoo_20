@@ -1,14 +1,25 @@
+import hmac
+import threading
 import time
-from datetime import date, datetime
+from collections import defaultdict, deque
+from datetime import datetime
 from urllib.parse import quote
-
-import requests
 
 from odoo import http, fields, _
 from odoo.exceptions import ValidationError, UserError
 from odoo.http import request
 from odoo.tools.binary import BinaryBytes
 from odoo.tools.image import image_process
+
+from ..models.church_member import PUBLIC_FORM_EXCLUDED_POSITIONS
+
+# Wrong access passwords allowed per IP address before it has to wait.
+# Kept in memory, so each worker process counts on its own. Behind a reverse proxy,
+# Odoo needs proxy_mode for the real client address; otherwise all visitors share one.
+_MAX_FAILED_ATTEMPTS = 10
+_FAILED_ATTEMPTS_WINDOW = 600
+_failed_attempts = defaultdict(deque)
+_failed_attempts_lock = threading.Lock()
 
 
 class IemChurchWebsite(http.Controller):
@@ -39,10 +50,58 @@ class IemChurchWebsite(http.Controller):
             "rate_limit_seconds": (params.get_int("iem.public_member_form_rate_limit", 60) or 60),
         }
 
+    def _client_address(self):
+        return request.httprequest.remote_addr or ""
+
+    def _recent_failed_attempts(self, address, now):
+        attempts = _failed_attempts[address]
+        while attempts and now - attempts[0] > _FAILED_ATTEMPTS_WINDOW:
+            attempts.popleft()
+        return attempts
+
+    def _check_access_password(self, password):
+        """Return an error message, or False when ``password`` opens the public forms."""
+        expected = self._get_public_form_settings()["access_password"]
+        if not expected:
+            return _("El formulario no está disponible: falta configurar la clave de acceso.")
+        address = self._client_address()
+        now = time.time()
+        with _failed_attempts_lock:
+            if len(self._recent_failed_attempts(address, now)) >= _MAX_FAILED_ATTEMPTS:
+                return _("Demasiados intentos fallidos. Espera unos minutos e inténtalo de nuevo.")
+        if hmac.compare_digest((password or "").strip().encode(), expected.encode()):
+            return False
+        with _failed_attempts_lock:
+            self._recent_failed_attempts(address, now).append(now)
+        return _("La clave no es correcta. El formulario no sera guardado.")
+
+    def _validate_access(self, password, verified_key, verified_at_key):
+        error = self._check_access_password(password)
+        request.session[verified_key] = not error
+        request.session[verified_at_key] = 0 if error else int(time.time())
+        if error:
+            return request.make_json_response({"ok": False, "message": error})
+        return request.make_json_response({"ok": True})
+
+    def _session_access_is_valid(self, verified_key, verified_at_key):
+        verified_at = int(request.session.get(verified_at_key) or 0)
+        return bool(
+            request.session.get(verified_key)
+            and verified_at
+            and int(time.time()) - verified_at <= self._access_verify_ttl_seconds()
+        )
+
+    def _member_form_access_is_valid(self):
+        return self._session_access_is_valid(self._access_verified_key(), self._access_verified_at_key())
+
+    def _public_position_options(self):
+        selection = request.env["church.member"]._fields["current_position"]._description_selection(request.env)
+        return [option for option in selection if option[0] not in PUBLIC_FORM_EXCLUDED_POSITIONS]
+
     def _get_public_form_reference_data(self):
         env = request.env
         member_model = env["church.member"].sudo()
-        current_position_options = member_model._fields["current_position"].selection
+        current_position_options = self._public_position_options()
         marital_status_options = member_model._fields["marital_status"].selection
         peru = env["res.country"].sudo().search([("code", "=", "PE")], limit=1)
         province_suggestions, district_suggestions = self._get_partner_location_suggestions(peru.id)
@@ -245,9 +304,13 @@ class IemChurchWebsite(http.Controller):
         return request.render("iem_church_management.church_weekly_attendance_public_form", values)
 
     def _weekly_attendance_access_is_valid(self):
-        verified_at = int(request.session.get(self._weekly_attendance_access_verified_at_key()) or 0)
-        access_valid = bool(request.session.get(self._weekly_attendance_access_verified_key()))
-        return access_valid and verified_at and (int(time.time()) - verified_at) <= self._access_verify_ttl_seconds()
+        return self._session_access_is_valid(
+            self._weekly_attendance_access_verified_key(),
+            self._weekly_attendance_access_verified_at_key(),
+        )
+
+    def _list_access_is_valid(self):
+        return self._session_access_is_valid(self._list_access_verified_key(), self._list_access_verified_at_key())
 
     def _parse_week_values(self, week_key):
         try:
@@ -320,20 +383,9 @@ class IemChurchWebsite(http.Controller):
         csrf=True,
     )
     def church_member_form_validate_access(self, **kwargs):
-        settings = self._get_public_form_settings()
-        access_password = (kwargs.get("access_password") or "").strip()
-        if settings["access_password"] and access_password != settings["access_password"]:
-            request.session[self._access_verified_key()] = False
-            request.session[self._access_verified_at_key()] = 0
-            return request.make_json_response(
-                {
-                    "ok": False,
-                    "message": "La clave no es correcta. El formulario no sera guardado.",
-                }
-            )
-        request.session[self._access_verified_key()] = True
-        request.session[self._access_verified_at_key()] = int(time.time())
-        return request.make_json_response({"ok": True})
+        return self._validate_access(
+            kwargs.get("access_password"), self._access_verified_key(), self._access_verified_at_key()
+        )
 
     @http.route(
         ["/church/registro/check_dni"],
@@ -344,6 +396,8 @@ class IemChurchWebsite(http.Controller):
         csrf=True,
     )
     def church_member_form_check_dni(self, **kwargs):
+        if not self._member_form_access_is_valid():
+            return request.make_json_response({"ok": False, "message": "Valida nuevamente la clave de acceso."})
         identification_type_id = self._to_int_or_false(kwargs.get("iem_identification_type_id"))
         vat = (kwargs.get("vat") or "").strip()
         if not identification_type_id or not vat:
@@ -369,6 +423,8 @@ class IemChurchWebsite(http.Controller):
         csrf=True,
     )
     def church_member_form_fetch_dni(self, **kwargs):
+        if not self._member_form_access_is_valid():
+            return request.make_json_response({"ok": False, "message": "Valida nuevamente la clave de acceso."})
         identification_type_id = self._to_int_or_false(kwargs.get("iem_identification_type_id"))
         vat = (kwargs.get("vat") or "").strip()
         if not identification_type_id or not vat:
@@ -386,44 +442,11 @@ class IemChurchWebsite(http.Controller):
                 {"ok": False, "message": "Ingresa un DNI valido de 8 digitos."}
             )
 
-        token = request.env["ir.config_parameter"].sudo().get_str("iem.dni_api_token")
-        if not token:
-            return request.make_json_response(
-                {"ok": False, "message": "Falta configurar el token de la API DNI."}
-            )
-
         try:
-            response = requests.get(
-                "https://api.decolecta.com/v1/reniec/dni",
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Content-Type": "application/json",
-                },
-                params={"numero": vat},
-                timeout=10,
-            )
-            response.raise_for_status()
-            payload = response.json()
-        except requests.RequestException as exc:
-            return request.make_json_response(
-                {"ok": False, "message": f"Error consultando API DNI: {exc}"}
-            )
-
-        names = (payload.get("first_name") or "").strip()
-        ap_pat = (payload.get("first_last_name") or "").strip()
-        ap_mat = (payload.get("second_last_name") or "").strip()
-        if not (names or ap_pat or ap_mat):
-            return request.make_json_response(
-                {"ok": False, "message": "No se encontraron datos para el DNI ingresado."}
-            )
-        last_name = " ".join(part for part in [ap_pat, ap_mat] if part).strip()
-        return request.make_json_response(
-            {
-                "ok": True,
-                "first_name": names.title() if names else "",
-                "last_name": last_name.title() if last_name else "",
-            }
-        )
+            first_name, last_name = request.env["church.member"].sudo()._fetch_dni_names(vat)
+        except UserError as exc:
+            return request.make_json_response({"ok": False, "message": str(exc)})
+        return request.make_json_response({"ok": True, "first_name": first_name, "last_name": last_name})
 
     @http.route(
         ["/church/registro/submit"],
@@ -450,16 +473,10 @@ class IemChurchWebsite(http.Controller):
                 error=_("Por favor espera un momento antes de volver a enviar el formulario."),
             )
 
-        access_password = (kwargs.get("access_password") or "").strip()
-        if settings["access_password"] and access_password != settings["access_password"]:
-            return self._render_public_form(
-                form=form_values,
-                error=_("La clave de acceso es incorrecta."),
-            )
-        verified_at = int(request.session.get(self._access_verified_at_key()) or 0)
-        access_valid = bool(request.session.get(self._access_verified_key()))
-        access_not_expired = verified_at and (int(time.time()) - verified_at) <= self._access_verify_ttl_seconds()
-        if not access_valid or not access_not_expired:
+        password_error = self._check_access_password(kwargs.get("access_password"))
+        if password_error:
+            return self._render_public_form(form=form_values, error=password_error)
+        if not self._member_form_access_is_valid():
             request.session[self._access_verified_key()] = False
             request.session[self._access_verified_at_key()] = 0
             return self._render_public_form(
@@ -503,6 +520,16 @@ class IemChurchWebsite(http.Controller):
                 form=form_values,
                 error=_("Faltan campos obligatorios: %s") % ", ".join(missing_labels),
             )
+        member_fields = request.env["church.member"]._fields
+        allowed_values = {
+            "gender": set(member_fields["gender"].get_values(request.env)),
+            "marital_status": set(member_fields["marital_status"].get_values(request.env)),
+            "current_position": {value for value, _label in self._public_position_options()},
+        }
+        for key, allowed in allowed_values.items():
+            value = (kwargs.get(key) or "").strip()
+            if value and value not in allowed:
+                return self._render_public_form(form=form_values, error=_("El valor elegido no es válido."))
         existing = self._find_existing_document(identification_type_id, vat)
         if existing:
             return self._render_public_form(
@@ -600,20 +627,9 @@ class IemChurchWebsite(http.Controller):
         csrf=True,
     )
     def church_member_list_form_validate_access(self, **kwargs):
-        settings = self._get_public_form_settings()
-        access_password = (kwargs.get("access_password") or "").strip()
-        if settings["access_password"] and access_password != settings["access_password"]:
-            request.session[self._list_access_verified_key()] = False
-            request.session[self._list_access_verified_at_key()] = 0
-            return request.make_json_response(
-                {
-                    "ok": False,
-                    "message": "La clave no es correcta. El formulario no sera guardado.",
-                }
-            )
-        request.session[self._list_access_verified_key()] = True
-        request.session[self._list_access_verified_at_key()] = int(time.time())
-        return request.make_json_response({"ok": True})
+        return self._validate_access(
+            kwargs.get("access_password"), self._list_access_verified_key(), self._list_access_verified_at_key()
+        )
 
     @http.route(
         ["/church/lista/registro/search_members"],
@@ -624,8 +640,7 @@ class IemChurchWebsite(http.Controller):
         csrf=True,
     )
     def church_member_list_search_members(self, **kwargs):
-        verified_at = int(request.session.get(self._list_access_verified_at_key()) or 0)
-        if not request.session.get(self._list_access_verified_key()) or not verified_at or int(time.time()) - verified_at > self._access_verify_ttl_seconds():
+        if not self._list_access_is_valid():
             return request.make_json_response({"ok": False, "message": "Valida nuevamente la clave de acceso."})
         member_list = self._get_online_member_list_by_id(kwargs.get("list_id"))
         if not member_list:
@@ -644,8 +659,7 @@ class IemChurchWebsite(http.Controller):
         type="http", auth="public", website=True, methods=["POST"], csrf=True,
     )
     def church_member_list_member_values(self, **kwargs):
-        verified_at = int(request.session.get(self._list_access_verified_at_key()) or 0)
-        if not request.session.get(self._list_access_verified_key()) or not verified_at or int(time.time()) - verified_at > self._access_verify_ttl_seconds():
+        if not self._list_access_is_valid():
             return request.make_json_response({"ok": False, "message": "Valida nuevamente la clave de acceso."})
         member_list = self._get_online_member_list_by_id(kwargs.get("list_id"))
         if not member_list or not member_list.predefined_list:
@@ -687,16 +701,10 @@ class IemChurchWebsite(http.Controller):
                 error=_("Por favor espera un momento antes de volver a enviar el formulario."),
             )
 
-        access_password = (kwargs.get("access_password") or "").strip()
-        if settings["access_password"] and access_password != settings["access_password"]:
-            return self._render_public_member_list_form(
-                form=form_values,
-                error=_("La clave de acceso es incorrecta."),
-            )
-        verified_at = int(request.session.get(self._list_access_verified_at_key()) or 0)
-        access_valid = bool(request.session.get(self._list_access_verified_key()))
-        access_not_expired = verified_at and (int(time.time()) - verified_at) <= self._access_verify_ttl_seconds()
-        if not access_valid or not access_not_expired:
+        password_error = self._check_access_password(kwargs.get("access_password"))
+        if password_error:
+            return self._render_public_member_list_form(form=form_values, error=password_error)
+        if not self._list_access_is_valid():
             request.session[self._list_access_verified_key()] = False
             request.session[self._list_access_verified_at_key()] = 0
             return self._render_public_member_list_form(
@@ -862,20 +870,11 @@ class IemChurchWebsite(http.Controller):
         csrf=True,
     )
     def church_weekly_attendance_validate_access(self, **kwargs):
-        settings = self._get_public_form_settings()
-        access_password = (kwargs.get("access_password") or "").strip()
-        if settings["access_password"] and access_password != settings["access_password"]:
-            request.session[self._weekly_attendance_access_verified_key()] = False
-            request.session[self._weekly_attendance_access_verified_at_key()] = 0
-            return request.make_json_response(
-                {
-                    "ok": False,
-                    "message": "La clave no es correcta. El formulario no sera guardado.",
-                }
-            )
-        request.session[self._weekly_attendance_access_verified_key()] = True
-        request.session[self._weekly_attendance_access_verified_at_key()] = int(time.time())
-        return request.make_json_response({"ok": True})
+        return self._validate_access(
+            kwargs.get("access_password"),
+            self._weekly_attendance_access_verified_key(),
+            self._weekly_attendance_access_verified_at_key(),
+        )
 
     @http.route(
         ["/church/asistencia/registro/load"],
@@ -997,9 +996,9 @@ class IemChurchWebsite(http.Controller):
                 error=_("Por favor espera un momento antes de volver a enviar el formulario."),
             )
 
-        access_password = (kwargs.get("access_password") or "").strip()
-        if settings["access_password"] and access_password != settings["access_password"]:
-            return self._render_weekly_attendance_form(form=form_values, error=_("La clave de acceso es incorrecta."))
+        password_error = self._check_access_password(kwargs.get("access_password"))
+        if password_error:
+            return self._render_weekly_attendance_form(form=form_values, error=password_error)
         if not self._weekly_attendance_access_is_valid():
             request.session[self._weekly_attendance_access_verified_key()] = False
             request.session[self._weekly_attendance_access_verified_at_key()] = 0

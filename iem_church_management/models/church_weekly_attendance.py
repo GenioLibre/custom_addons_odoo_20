@@ -298,7 +298,7 @@ class IemChurchWeeklyAttendance(models.Model):
             )
             for number, member in enumerate(ordered_members, 1):
                 worksheet.write(row, 0, number, center)
-                worksheet.write(row, 1, member.name, text)
+                worksheet.write_string(row, 1, member.name or "", text)
                 for week_index, week in enumerate(weeks):
                     start_col = 2 + week_index * 5
                     attendance = attendance_by_week.get(week)

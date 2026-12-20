@@ -7,8 +7,14 @@ from PIL import Image
 import xlsxwriter
 
 from odoo import api, fields, models, _
-from odoo.exceptions import ValidationError, UserError
+from odoo.exceptions import AccessError, ValidationError, UserError
 from odoo.fields import Domain
+
+# Access level each position grants, on the scale of _access_level_for_user.
+POSITION_LEVELS = {"pastor_gobierno": 3, "pastor": 2, "obrero": 2, "discipulador": 1}
+# Positions a visitor may not choose on the public registration form.
+PUBLIC_FORM_EXCLUDED_POSITIONS = {"pastor_gobierno"}
+DNI_API_URL = "https://api.decolecta.com/v1/reniec/dni"
 
 
 class ChurchMember(models.Model):
@@ -156,18 +162,60 @@ class ChurchMember(models.Model):
             self.env.ref("iem_church_management.group_iem_discipulador").id,
         ]
 
+    def _apply_access_groups(self, users):
+        """Give ``users`` the groups of this member's position, keeping their other groups."""
+        self.ensure_one()
+        dropped_group_ids = set(self._get_iem_security_group_ids()) | {
+            self.env.ref("base.group_portal").id,
+            self.env.ref("base.group_public").id,
+        }
+        target_group_ids = set(self._get_access_group_ids())
+        for user in users:
+            new_group_ids = (set(user.group_ids.ids) - dropped_group_ids) | target_group_ids
+            user.write({"group_ids": [(6, 0, list(new_group_ids))]})
+
     def _sync_linked_user_groups_from_position(self):
         Users = self.env["res.users"].sudo().with_context(active_test=False)
         for member in self:
-            users = Users.search([("partner_id", "=", member.partner_id.id)])
-            if not users:
-                continue
-            iem_group_ids = set(member._get_iem_security_group_ids())
-            target_group_ids = set(member._get_access_group_ids())
-            for user in users:
-                current_group_ids = set(user.group_ids.ids)
-                new_group_ids = (current_group_ids - iem_group_ids) | target_group_ids
-                user.write({"group_ids": [(6, 0, list(new_group_ids))]})
+            # Portal users only become internal through "Otorgar acceso".
+            users = Users.search([("partner_id", "=", member.partner_id.id), ("share", "=", False)])
+            if users:
+                member._apply_access_groups(users)
+
+    @api.model
+    def _user_access_level(self, user):
+        return self.env["iem.church.member.list"]._access_level_for_user(user)
+
+    def _check_position_change(self, position):
+        """Nobody below admin may hand out a position above their own, or change their own."""
+        if self.env.su:
+            return
+        level = self._user_access_level(self.env.user)
+        if level >= 4:
+            return
+        if POSITION_LEVELS.get(position, 0) > level:
+            raise AccessError(_("No puedes asignar un cargo superior al tuyo."))
+        for member in self:
+            if member.partner_id == self.env.user.partner_id:
+                raise AccessError(_("No puedes cambiar tu propio cargo."))
+            if POSITION_LEVELS.get(member.current_position, 0) > level:
+                raise AccessError(_("No puedes cambiar el cargo de alguien con un cargo superior al tuyo."))
+
+    def _check_can_manage_access(self, users=None):
+        """Only pastors and above manage access, and never above their own level."""
+        self.ensure_one()
+        level = self._user_access_level(self.env.user)
+        if level < 2:
+            raise AccessError(_("No tienes permiso para gestionar accesos."))
+        self.check_access("write")
+        if level >= 4:
+            return
+        if self.partner_id == self.env.user.partner_id:
+            raise AccessError(_("No puedes cambiar tu propio acceso."))
+        if POSITION_LEVELS.get(self.current_position, 0) > level:
+            raise AccessError(_("No puedes otorgar acceso a un cargo superior al tuyo."))
+        if any(self._user_access_level(user) > level for user in users or []):
+            raise AccessError(_("No puedes cambiar el acceso de un usuario con más permisos que tú."))
 
     @api.depends("name")
     def _compute_name_parts(self):
@@ -312,6 +360,7 @@ class ChurchMember(models.Model):
         partner_fields = Partner._fields
         for vals in vals_list:
             self._check_scope_for_user(vals)
+            self._check_position_change(vals.get("current_position"))
             identification_type_id = vals.get("iem_identification_type_id")
             identification_type = self.env["iem.identification.type"].browse(
                 identification_type_id
@@ -353,6 +402,8 @@ class ChurchMember(models.Model):
         return records
 
     def write(self, vals):
+        if "current_position" in vals:
+            self._check_position_change(vals["current_position"])
         if {"predio_id", "red_id", "discipulado_id"} & set(vals.keys()):
             for member in self:
                 merged = {
@@ -431,7 +482,7 @@ class ChurchMember(models.Model):
             return letters[:count]
 
         prefix = f"{_letters(first_name, 2)}{_letters(last_name, 2)}"
-        for _ in range(100):
+        for _attempt in range(100):
             number = random.randint(1000, 9999)
             code = f"{prefix}{number}"
             if not self.search_count([("member_code", "=", code)]):
@@ -462,6 +513,49 @@ class ChurchMember(models.Model):
         name = (identification_type.name or "").strip().upper()
         return code == "DNI" or l10n_pe_vat_code == "1" or "DNI" in name
 
+    @api.model
+    def _fetch_dni_names(self, dni):
+        """Look up a DNI in RENIEC and return ``(first_name, last_name)``.
+
+        Raises UserError with a message for the user when the lookup cannot be done.
+        """
+        token = self.env["ir.config_parameter"].sudo().get_str("iem.dni_api_token")
+        if not token:
+            raise UserError(_("Falta configurar el token de la API de DNI."))
+        try:
+            response = requests.get(
+                DNI_API_URL,
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                params={"numero": dni},
+                timeout=10,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (requests.RequestException, ValueError) as exc:
+            raise UserError(_("Error consultando la API de DNI: %s") % exc) from exc
+
+        names = (payload.get("first_name") or "").strip()
+        last_name = " ".join(
+            part for part in [
+                (payload.get("first_last_name") or "").strip(),
+                (payload.get("second_last_name") or "").strip(),
+            ] if part
+        )
+        if not (names or last_name):
+            raise UserError(_("No se encontraron datos para el DNI ingresado."))
+        return names.title(), last_name.title()
+
+    def _find_duplicate_document_partner(self):
+        self.ensure_one()
+        return self.env["res.partner"].search(
+            [
+                ("iem_identification_type_id", "=", self.iem_identification_type_id.id),
+                ("iem_document_number", "=", (self.iem_document_number or "").strip()),
+                ("id", "!=", self.partner_id.id),
+            ],
+            limit=1,
+        )
+
     @api.onchange("iem_document_number")
     def _onchange_vat_fetch_dni(self):
         for member in self:
@@ -469,90 +563,22 @@ class ChurchMember(models.Model):
             if not member.iem_identification_type_id or not dni:
                 continue
 
-            existing_partner = self.env["res.partner"].search(
-                [
-                    (
-                        "iem_identification_type_id",
-                        "=",
-                        member.iem_identification_type_id.id,
-                    ),
-                    ("iem_document_number", "=", dni),
-                    ("id", "!=", member.partner_id.id),
-                ],
-                limit=1,
-            )
+            existing_partner = member._find_duplicate_document_partner()
             if existing_partner:
-                return {
-                    "warning": {
-                        "title": _("Documento"),
-                        "message": _(
-                            "El documento ya está registrado en el contacto: %s."
-                        )
-                        % existing_partner.display_name,
-                    }
-                }
-
+                message = _("El documento ya está registrado en el contacto: %s.") % existing_partner.display_name
+                return {"warning": {"title": _("Documento"), "message": message}}
             if not self._is_dni_type(member.iem_identification_type_id):
-                return {
-                    "warning": {
-                        "title": _("DNI"),
-                        "message": _("Seleccione tipo de documento DNI."),
-                    }
-                }
-
+                return {"warning": {"title": _("DNI"), "message": _("Seleccione tipo de documento DNI.")}}
             if not dni.isdigit() or len(dni) != 8:
-                return {
-                    "warning": {
-                        "title": _("DNI"),
-                        "message": _("Ingrese un DNI valido de 8 digitos."),
-                    }
-                }
-
-            token = self.env["ir.config_parameter"].sudo().get_str("iem.dni_api_token")
-            if not token:
-                return {
-                    "warning": {
-                        "title": _("DNI"),
-                        "message": _("Falta configurar el token de la API de DNI."),
-                    }
-                }
-
+                return {"warning": {"title": _("DNI"), "message": _("Ingrese un DNI valido de 8 digitos.")}}
             try:
-                response = requests.get(
-                    "https://api.decolecta.com/v1/reniec/dni",
-                    headers={
-                        "Authorization": f"Bearer {token}",
-                        "Content-Type": "application/json",
-                    },
-                    params={"numero": dni},
-                    timeout=10,
-                )
-                response.raise_for_status()
-                payload = response.json()
-            except requests.RequestException as exc:
-                return {
-                    "warning": {
-                        "title": _("DNI"),
-                        "message": _("Error consultando la API de DNI: %s") % exc,
-                    }
-                }
-
-            nombres = (payload.get("first_name") or "").strip()
-            ap_pat = (payload.get("first_last_name") or "").strip()
-            ap_mat = (payload.get("second_last_name") or "").strip()
-            if not (nombres or ap_pat or ap_mat):
-                return {
-                    "warning": {
-                        "title": _("DNI"),
-                        "message": _("No se encontraron datos para el DNI ingresado."),
-                    }
-                }
-
-            last_name = " ".join(part for part in [ap_pat, ap_mat] if part).strip()
-            if nombres:
-                member.first_name = nombres.title()
+                first_name, last_name = self._fetch_dni_names(dni)
+            except UserError as exc:
+                return {"warning": {"title": _("DNI"), "message": str(exc)}}
+            if first_name:
+                member.first_name = first_name
             if last_name:
-                member.last_name = last_name.title()
+                member.last_name = last_name
 
     def action_fetch_dni(self):
         self.ensure_one()
@@ -562,142 +588,90 @@ class ChurchMember(models.Model):
         if not dni.isdigit() or len(dni) != 8:
             return self._notify(_("DNI"), _("Ingrese un DNI valido de 8 digitos."), "warning")
 
-        existing_partner = self.env["res.partner"].search(
-            [
-                (
-                    "iem_identification_type_id",
-                    "=",
-                    self.iem_identification_type_id.id,
-                ),
-                ("iem_document_number", "=", dni),
-                ("id", "!=", self.partner_id.id),
-            ],
-            limit=1,
-        )
+        existing_partner = self._find_duplicate_document_partner()
         if existing_partner:
             return self._notify(
                 _("DNI"),
                 _("El DNI ya está registrado en el contacto: %s.") % existing_partner.display_name,
                 "warning",
             )
-
-        token = self.env["ir.config_parameter"].sudo().get_str("iem.dni_api_token")
-        if not token:
-            return self._notify(_("DNI"), _("Falta configurar el token de la API de DNI."), "warning")
-
         try:
-            response = requests.get(
-                "https://api.decolecta.com/v1/reniec/dni",
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Content-Type": "application/json",
-                },
-                params={"numero": dni},
-                timeout=10,
-            )
-            response.raise_for_status()
-            payload = response.json()
-        except requests.RequestException as exc:
-            return self._notify(
-                _("DNI"),
-                _("Error consultando la API de DNI: %s") % exc,
-                "danger",
-            )
+            first_name, last_name = self._fetch_dni_names(dni)
+        except UserError as exc:
+            return self._notify(_("DNI"), str(exc), "danger")
 
-        nombres = (payload.get("first_name") or "").strip()
-        ap_pat = (payload.get("first_last_name") or "").strip()
-        ap_mat = (payload.get("second_last_name") or "").strip()
-        if not (nombres or ap_pat or ap_mat):
-            return self._notify(
-                _("DNI"),
-                _("No se encontraron datos para el DNI ingresado."),
-                "warning",
-            )
-
-        last_name = " ".join(part for part in [ap_pat, ap_mat] if part).strip()
         vals = {}
-        if nombres:
-            vals["first_name"] = nombres.title()
+        if first_name:
+            vals["first_name"] = first_name
         if last_name:
-            vals["last_name"] = last_name.title()
-        if vals:
-            self.write(vals)
-            return {
-                "type": "ir.actions.client",
-                "tag": "display_notification",
-                "params": {
-                    "title": _("DNI"),
-                    "message": _("Datos actualizados correctamente."),
-                    "sticky": False,
-                    "type": "success",
-                    "next": {"type": "ir.actions.client", "tag": "reload"},
-                },
-            }
-        return True
+            vals["last_name"] = last_name
+        self.write(vals)
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": _("DNI"),
+                "message": _("Datos actualizados correctamente."),
+                "sticky": False,
+                "type": "success",
+                "next": {"type": "ir.actions.client", "tag": "reload"},
+            },
+        }
+
+    def _linked_users(self):
+        self.ensure_one()
+        return self.env["res.users"].sudo().with_context(active_test=False).search(
+            [("partner_id", "=", self.partner_id.id)]
+        )
 
     def action_grant_access(self):
         self.ensure_one()
+        users = self._linked_users()
+        self._check_can_manage_access(users)
+        if users:
+            self._apply_access_groups(users[:1])
+            users[:1].write({"active": True})
+            users[:1].with_context(create_user=True).action_reset_password()
+            return users[:1]._action_show()
+
         email = (self.email or "").strip().lower()
         if not email:
             raise UserError(_("El contacto debe tener un correo para crear el usuario."))
-        group_ids = self._get_access_group_ids()
-
         Users = self.env["res.users"].sudo().with_context(active_test=False)
-
-        existing_user = Users.search([("partner_id", "=", self.partner_id.id)], limit=1)
-        if existing_user:
-            existing_user.write({"group_ids": [(6, 0, group_ids)], "active": True, "share": False})
-            existing_user.with_context(create_user=True).action_reset_password()
-            return existing_user._action_show()
-
-        existing_user = Users.search([("login", "=", email)], limit=1)
-        if existing_user:
-            existing_user.write(
-                {
-                    "name": self.name,
-                    "partner_id": self.partner_id.id,
-                    "group_ids": [(6, 0, group_ids)],
-                    "company_id": self.env.company.id,
-                    "company_ids": [(6, 0, [self.env.company.id])],
-                    "active": True,
-                    "share": False,
-                }
+        if Users.search_count([("login", "=", email)]):
+            # Never take over an account that belongs to another contact.
+            raise UserError(
+                _("Ya existe un usuario con el correo %s. Usa otro correo o vincúlalo desde Ajustes > Usuarios.")
+                % email
             )
-            existing_user.with_context(create_user=True).action_reset_password()
-            return existing_user._action_show()
-
         user = Users.create(
             {
                 "name": self.name,
                 "login": email,
                 "partner_id": self.partner_id.id,
-                "group_ids": [(6, 0, group_ids)],
+                "group_ids": [(6, 0, self._get_access_group_ids())],
                 "company_id": self.env.company.id,
                 "company_ids": [(6, 0, [self.env.company.id])],
-                "share": False,
             }
         )
         return user._action_show()
 
     def action_sync_access(self):
         self.ensure_one()
-        users = self.env["res.users"].sudo().with_context(active_test=False).search(
-            [("partner_id", "=", self.partner_id.id)]
-        )
+        users = self._linked_users()
         if not users:
             return self.action_grant_access()
-        group_ids = self._get_access_group_ids()
-        users.write({"group_ids": [(6, 0, group_ids)], "active": True, "share": False})
+        self._check_can_manage_access(users)
+        self._apply_access_groups(users)
+        users.write({"active": True})
         return users[0]._action_show()
 
     def action_revoke_access(self):
         self.ensure_one()
-        users = self.env["res.users"].sudo().with_context(active_test=False).search(
-            [("partner_id", "=", self.partner_id.id)]
-        )
-        if not users:
-            return True
-        users.write({"active": False})
+        users = self._linked_users()
+        self._check_can_manage_access(users)
+        if users:
+            users.write({"active": False})
         return True
 
     def unlink(self):
@@ -815,7 +789,7 @@ class ChurchMember(models.Model):
         extra_headers = extra_headers or []
         headers.extend(extra_headers)
         for col, title in enumerate(headers):
-            worksheet.write(0, col, title, header_fmt)
+            worksheet.write_string(0, col, title, header_fmt)
 
         row_idx = 1
         for member in members:
@@ -887,6 +861,9 @@ class ChurchMember(models.Model):
                         },
                     )
                     row_height = max(row_height or 0, 100)
+                elif isinstance(val, str):
+                    # write_string keeps text that starts with "=" from becoming a formula.
+                    worksheet.write_string(row_idx, col, val)
                 else:
                     worksheet.write(row_idx, col, val)
             if row_height:

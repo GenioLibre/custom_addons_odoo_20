@@ -209,7 +209,7 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
 
         headers = [_("Miembro")] + [label for _month, label in month_headers] + [_("Total")]
         for col, title in enumerate(headers):
-            worksheet.write(0, col, title, header_fmt)
+            worksheet.write_string(0, col, title, header_fmt)
 
         row_idx = 1
         for predio_row in payload["rows"]:
@@ -219,7 +219,7 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
                 worksheet.merge_range(row_idx, 0, row_idx, len(headers) - 1, f"{_('Red')}: {red_row['name']}", group_fmt)
                 row_idx += 1
                 for member_row in red_row["members"]:
-                    worksheet.write(row_idx, 0, member_row["name"], text_fmt)
+                    worksheet.write_string(row_idx, 0, member_row["name"] or "", text_fmt)
                     month_checks = 0
                     for col_offset, (month, _label) in enumerate(month_headers, start=1):
                         amount = member_row["months"].get(month, 0.0)
