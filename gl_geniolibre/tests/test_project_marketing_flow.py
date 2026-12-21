@@ -352,3 +352,31 @@ class TestProjectMarketingFlow(TransactionCase):
         self.uenv["project.marketing"].action_refresh_paid_dashboard()
         self.assertTrue(all(s >= str(today - dt.timedelta(days=5)) for _l, s, _u in self.meta.insight_calls))
         self.assertEqual(Mk.get_paid_dashboard_data(partner_id=self.partner.id)["kpis"]["spend"], 5.0)
+
+    def test_dashboard_shows_last_spend_and_meta_errors(self):
+        import datetime as dt
+        self._import()
+        today = fields.Date.context_today(self.env["project.marketing"])
+        old_day = today.replace(day=1) - dt.timedelta(days=40)
+        self.meta.daily = {old_day: 9.0}
+        self.uenv["project.marketing"].action_refresh_paid_dashboard()
+        data = self.uenv["project.marketing"].get_paid_dashboard_data(partner_id=self.partner.id)
+        self.assertEqual(data["kpis"]["spend"], 0.0)
+        self.assertEqual(data["last_spend_date"], str(old_day))
+        self.assertFalse([e for e in data["refresh_errors"] if e.startswith("Cuenta Cliente")])
+        self.assertTrue(data["last_sync"])
+        # Meta rechaza las métricas por día: el error se ve en el botón y en el dashboard
+        original = self.meta.handle
+
+        def failing(method, url, params=None, data=None, **kw):
+            if url.endswith("/insights"):
+                return FakeResponse({"error": {"message": "Unsupported request", "code": 100}}, 400)
+            return original(method, url, params=params, data=data, **kw)
+
+        self.meta.handle = failing
+        result = self.uenv["project.marketing"].action_refresh_paid_dashboard()
+        self.assertTrue(any("Unsupported request" in e for e in result["daily_errors"]))
+        data = self.uenv["project.marketing"].get_paid_dashboard_data(partner_id=self.partner.id)
+        self.assertTrue(any("Unsupported request" in e for e in data["refresh_errors"]))
+        # Lo ya guardado se mantiene
+        self.assertEqual(data["last_spend_date"], str(old_day))

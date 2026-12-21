@@ -1,7 +1,7 @@
 import { Component, onWillStart, proxy } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
-import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates";
+import { deserializeDate, deserializeDateTime, formatDate, formatDateTime } from "@web/core/l10n/dates";
 
 export class PaidMarketingDashboard extends Component {
     static template = "gl_geniolibre.PaidMarketingDashboard";
@@ -78,6 +78,13 @@ export class PaidMarketingDashboard extends Component {
         this.state.dateTo = this.iso(to);
         this.load();
     }
+    showFrom(dateStr) {
+        const [y, m] = dateStr.split("-").map(Number);
+        this.state.preset = "custom";
+        this.state.dateFrom = this.iso(new Date(y, m - 1, 1));
+        this.state.dateTo = this.iso(new Date(y, m, 0));
+        this.load();
+    }
     onDateChange(field, ev) {
         if (!ev.target.value) {
             return;
@@ -95,9 +102,12 @@ export class PaidMarketingDashboard extends Component {
         this.state.refreshing = true;
         try {
             const res = await this.orm.call("project.marketing", "action_refresh_paid_dashboard", []);
+            const problems = res.failed || (res.daily_errors || []).length;
             this.notification.add(
-                `Actualizadas: ${res.done}` + (res.failed ? ` · Con error: ${res.failed}` : ""),
-                { type: res.failed ? "warning" : "success" }
+                `Publicaciones actualizadas: ${res.done}` +
+                    (res.failed ? ` · Con error: ${res.failed}` : "") +
+                    ((res.daily_errors || []).length ? ` · Métricas por día con error: ${res.daily_errors.join(" | ")}` : ""),
+                { type: problems ? "warning" : "success", sticky: Boolean(problems) }
             );
         } finally {
             this.state.refreshing = false;
@@ -116,6 +126,9 @@ export class PaidMarketingDashboard extends Component {
     }
     pct(value) {
         return `${(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} %`;
+    }
+    dateOnly(value) {
+        return value ? formatDate(deserializeDate(value)) : "—";
     }
     date(value) {
         return value ? formatDateTime(deserializeDateTime(value)) : "—";

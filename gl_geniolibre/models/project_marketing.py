@@ -20,6 +20,8 @@ META_SYSTEM_USER_TOKEN_EXPIRES_AT_KEY = "gl_facebook.meta_system_user_token_expi
 
 
 META_MAX_PAGES = 50
+PAID_LAST_REFRESH_KEY = "gl_geniolibre.paid_last_refresh"
+PAID_LAST_REFRESH_ERRORS_KEY = "gl_geniolibre.paid_last_refresh_errors"
 
 
 def _meta_error_text(data):
@@ -858,7 +860,7 @@ class MarketingMetaDaily(models.Model):
                 "level": level,
                 "time_increment": 1,
                 "time_range": json.dumps({"since": str(start), "until": str(end)}),
-                "fields": "ad_id,spend,impressions,reach,clicks,actions",
+                "fields": ("ad_id," if level == "ad" else "") + "spend,impressions,reach,clicks,actions",
                 "limit": 500,
             }
             if level == "ad":
@@ -1652,7 +1654,10 @@ class ProjectMarketing(models.Model):
         if response_status != 200:
             raise ValidationError(f"No se pudieron actualizar las métricas del anuncio: {_meta_error_text(data)}")
 
-        self.meta_ad_id.sudo().write(_prepare_meta_insights_vals(data, objective=self.campaign_id.objective))
+        self.meta_ad_id.sudo().write(dict(
+            _prepare_meta_insights_vals(data, objective=self.campaign_id.objective),
+            last_sync_at=fields.Datetime.now(),
+        ))
         self.sync_date = fields.Datetime.now()
         return True
 
@@ -2096,6 +2101,7 @@ class ProjectMarketing(models.Model):
                     "learning_stage_info_json": json.dumps(adset_data.get("learning_stage_info"), ensure_ascii=False) if adset_data.get("learning_stage_info") else False,
                 })
             record.meta_ad_id.write({
+                "last_sync_at": fields.Datetime.now(),
                 "name": data.get("name") or record.meta_ad_id.name,
                 "configured_status": data.get("configured_status"),
                 "effective_status": data.get("effective_status"),
@@ -2187,10 +2193,12 @@ class ProjectMarketing(models.Model):
                 raise
             _logger.warning("Actualización de Publicaciones Paga omitida: %s", exc)
             return 0, 0
+        sync_errors = []
         try:
             with self.env.cr.savepoint():
                 self.env["facebook.ad.account"]._sync_from_meta()
         except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as exc:
+            sync_errors.append(f"Cuentas publicitarias: {sanitize_error_message(exc)}")
             _logger.warning("No se pudieron actualizar las cuentas publicitarias: %s", sanitize_error_message(exc))
         records = self.search(self._paid_refresh_domain())
         Cron = self.env["ir.cron"]
@@ -2218,10 +2226,12 @@ class ProjectMarketing(models.Model):
         daily_ads = self.search([
             ("active", "=", True), ("platform", "=", "meta"), ("meta_ad_id", "!=", False),
         ]).mapped("meta_ad_id")
-        if daily_ads:
-            self.env["marketing.meta.daily"]._sync_for_ads(daily_ads)
-            if commit:
-                Cron._commit_progress()
+        daily_errors = sync_errors + (self.env["marketing.meta.daily"]._sync_for_ads(daily_ads) if daily_ads else [])
+        icp = self.env["ir.config_parameter"].sudo()
+        icp.set_str(PAID_LAST_REFRESH_KEY, fields.Datetime.to_string(fields.Datetime.now()))
+        icp.set_str(PAID_LAST_REFRESH_ERRORS_KEY, "\n".join(daily_errors)[:2000])
+        if commit:
+            Cron._commit_progress()
         return done, failed
 
     # ------------------------------------------------------------------
@@ -2235,7 +2245,8 @@ class ProjectMarketing(models.Model):
         if not self.has_access("write"):
             raise ValidationError("No tienes permiso para actualizar las publicaciones pagas.")
         done, failed = self._refresh_paid_publications(commit=False)
-        return {"done": done, "failed": failed}
+        errors = (self.env["ir.config_parameter"].sudo().get_str(PAID_LAST_REFRESH_ERRORS_KEY) or "").splitlines()
+        return {"done": done, "failed": failed, "daily_errors": errors}
 
     @api.model
     def get_paid_dashboard_data(self, account_id=False, partner_id=False, date_from=False, date_to=False):
@@ -2368,6 +2379,12 @@ class ProjectMarketing(models.Model):
             "last_sync": fields.Datetime.to_string(a.last_sync_at) if a.last_sync_at else False,
         } for a in accounts], key=lambda r: r["spend"], reverse=True)
 
+        icp = self.env["ir.config_parameter"].sudo()
+        last_refresh = icp.get_str(PAID_LAST_REFRESH_KEY)
+        refresh_errors = [e for e in (icp.get_str(PAID_LAST_REFRESH_ERRORS_KEY) or "").splitlines() if e]
+        last_spend = Daily.search(
+            [("level", "=", "ad"), ("ad_id", "in", ads.ids), ("spend", ">", 0)], order="date desc", limit=1,
+        ).date
         synced = [d for d in records.meta_ad_id.mapped("last_sync_at") if d]
         cron = self.env.ref("gl_geniolibre.ir_cron_refresh_paid_publications", raise_if_not_found=False)
         partners = self.search([("active", "=", True), ("platform", "=", "meta")]).mapped("partner_id")
@@ -2382,7 +2399,9 @@ class ProjectMarketing(models.Model):
             "top_publications": top_publications,
             "alerts": alerts,
             "accounts": account_rows,
-            "last_sync": fields.Datetime.to_string(max(synced)) if synced else False,
+            "last_sync": last_refresh or (fields.Datetime.to_string(max(synced)) if synced else False),
+            "refresh_errors": refresh_errors,
+            "last_spend_date": fields.Date.to_string(last_spend) if last_spend else False,
             "next_refresh": fields.Datetime.to_string(cron.sudo().nextcall) if cron and cron.sudo().active else False,
             "can_refresh": self.has_access("write"),
             "filters": {
