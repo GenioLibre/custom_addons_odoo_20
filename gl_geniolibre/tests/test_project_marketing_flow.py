@@ -58,7 +58,7 @@ class FakeMeta:
         parts = urlsplit(url)
         params.update(parse_qsl(parts.query))
         url = parts._replace(query="").geturl()
-        self.calls.append((method, url, params.get("after")))
+        self.calls.append((method, url, params.get("after"), (params or {}).get("access_token") or (data or {}).get("access_token")))
         self.tokens.add((params or {}).get("access_token") or (data or {}).get("access_token"))
         if self.fail == "network":
             raise requests.exceptions.ConnectionError("red cortada (prueba)")
@@ -162,7 +162,7 @@ class TestProjectMarketingFlow(TransactionCase):
         marketing.action_sync_campaign_metrics()
         marketing.action_sync_ad_metrics()
         self.assertEqual(marketing.ad_spend, 12.5)
-        self.assertFalse(any(method == "POST" for method, _url, _after in self.meta.calls),
+        self.assertFalse(any(method == "POST" for method, _url, _after, _token in self.meta.calls),
                          "Publicaciones Paga no debe escribir en Meta")
 
     def test_campaigns_follow_pages(self):
@@ -258,3 +258,27 @@ class TestProjectMarketingFlow(TransactionCase):
         self.assertGreaterEqual(result["done"], 1)
         self.assertEqual(marketing.ad_spend, 12.5)
         self.assertFalse(marketing.error_message)
+
+    def test_only_system_user_accounts_remain(self):
+        Account = self.env["facebook.ad.account"]
+        loose = Account.create({"name": "Personal suelta", "account_id": "888"})
+        used = Account.create({"name": "Personal con datos", "account_id": "999"})
+        self.env["project.marketing"].create({"name": "Vieja", "partner_id": self.partner.id, "ad_account_id": used.id})
+        self.uenv["project.marketing"]._refresh_paid_publications()
+        self.assertFalse(loose.exists(), "Cuenta sin datos que el sistema no ve: se borra")
+        self.assertFalse(used.active, "Cuenta con datos que el sistema no ve: se archiva")
+        visible = self.uenv["facebook.ad.account"].search([]).mapped("account_id")
+        self.assertIn("111", visible)
+        self.assertNotIn("999", visible)
+
+    def test_partner_facebook_button_uses_system_token_for_accounts(self):
+        self.env["ir.config_parameter"].sudo().set_str("gl_facebook.api_key", "PERSONAL-TOKEN")
+        self.partner.sudo().facebook_page_id = "123"
+        try:
+            self.partner.facebook_obtener_datos()
+        except ValidationError:
+            pass  # la página falsa no existe; importa qué token se usó para las cuentas
+        account_calls = [c for c in self.meta.calls if c[1].endswith("/me/adaccounts")]
+        self.assertTrue(account_calls)
+        self.assertEqual({c[3] for c in account_calls}, {"SYS-TOKEN"})
+        self.assertTrue(self.env["facebook.ad.account"].search([("account_id", "=", "111")]))

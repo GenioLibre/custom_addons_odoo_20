@@ -384,6 +384,56 @@ class FacebookAdAccount(models.Model):
         compute="_compute_marketing_summary",
     )
     last_sync_at = fields.Datetime(string="Última sincronización")
+    active = fields.Boolean(default=True)
+
+    @api.model
+    def _sync_from_meta(self):
+        """Trae las cuentas publicitarias que ve el usuario del sistema de Meta.
+        Las que ya no ve se borran o, si tienen datos vinculados, se archivan.
+        Devuelve los IDs de cuenta de Meta vigentes."""
+        token = _get_meta_marketing_access_token(self.env)
+        api_version = self.env["ir.config_parameter"].sudo().get_str("gl_facebook.api_version")
+        if not api_version:
+            raise ValidationError("No se configuró la versión del API de Meta/Facebook.")
+        url = f"https://graph.facebook.com/{api_version}/me/adaccounts"
+        params = {"access_token": token, "fields": "name,account_id", "limit": 500}
+        response_status, data = _meta_request_all(url, params=params, timeout=30)
+        if response_status != 200:
+            raise ValidationError(f"No se pudieron sincronizar las cuentas publicitarias: {_meta_error_text(data)}")
+
+        AdAccount = self.sudo().with_context(active_test=False)
+        api_ids = []
+        for item in data.get("data", []):
+            account_id = item.get("account_id")
+            if not account_id:
+                continue
+            api_ids.append(account_id)
+            vals = {"name": item.get("name") or account_id, "account_id": account_id, "active": True}
+            existing = AdAccount.search([("account_id", "=", account_id)], limit=1)
+            if existing:
+                existing.write(vals)
+            else:
+                AdAccount.create(vals)
+
+        if not api_ids:
+            return api_ids
+        sudo_env = self.env(su=True)
+        for stale in AdAccount.search([("account_id", "not in", api_ids), ("active", "=", True)]):
+            is_referenced = any(
+                sudo_env[model].with_context(active_test=False).search_count([(field, "=", stale.id)], limit=1)
+                for model, field in (
+                    ("res.partner", "facebook_ad_account"),
+                    ("project.marketing", "ad_account_id"),
+                    ("marketing.meta.campaign", "account_id"),
+                    ("marketing.meta.adset", "account_id"),
+                    ("marketing.meta.ad", "account_id"),
+                )
+            )
+            if is_referenced:
+                stale.active = False
+            else:
+                stale.unlink()
+        return api_ids
 
     def _compute_marketing_summary(self):
         for record in self:
@@ -1367,46 +1417,7 @@ class ProjectMarketing(models.Model):
 
     def action_sync_accounts(self):
         self.ensure_one()
-        token = self._get_meta_access_token()
-        api_version = self._get_meta_api_version()
-        url = f"https://graph.facebook.com/{api_version}/me/adaccounts"
-        params = {
-            "access_token": token,
-            "fields": "name,account_id",
-            "limit": 500,
-        }
-        response_status, data = _meta_request_all(url, params=params, timeout=30)
-        if response_status != 200:
-            raise ValidationError(f"No se pudieron sincronizar las cuentas publicitarias: {_meta_error_text(data)}")
-
-        AdAccount = self.env["facebook.ad.account"].sudo()
-        api_ids = []
-        for item in data.get("data", []):
-            account_id = item.get("account_id")
-            if not account_id:
-                continue
-            api_ids.append(account_id)
-            vals = {
-                "name": item.get("name") or account_id,
-                "account_id": account_id,
-            }
-            existing = AdAccount.search([("account_id", "=", account_id)], limit=1)
-            if existing:
-                existing.write(vals)
-            else:
-                AdAccount.create(vals)
-
-        stale_accounts = AdAccount.search([("account_id", "not in", api_ids)]) if api_ids else AdAccount.browse()
-        for stale in stale_accounts:
-            is_referenced = bool(
-                self.env["res.partner"].sudo().search_count([("facebook_ad_account", "=", stale.id)], limit=1)
-                or self.env["project.marketing"].sudo().search_count([("ad_account_id", "=", stale.id)], limit=1)
-                or self.env["marketing.meta.campaign"].sudo().search_count([("account_id", "=", stale.id)], limit=1)
-                or self.env["marketing.meta.adset"].sudo().search_count([("account_id", "=", stale.id)], limit=1)
-                or self.env["marketing.meta.ad"].sudo().search_count([("account_id", "=", stale.id)], limit=1)
-            )
-            if not is_referenced:
-                stale.unlink()
+        api_ids = self.env["facebook.ad.account"]._sync_from_meta()
 
         if self.ad_account_id and self.ad_account_id.account_id not in api_ids:
             self.ad_account_id = False
@@ -2056,6 +2067,11 @@ class ProjectMarketing(models.Model):
                 raise
             _logger.warning("Actualización de Publicaciones Paga omitida: %s", exc)
             return 0, 0
+        try:
+            with self.env.cr.savepoint():
+                self.env["facebook.ad.account"]._sync_from_meta()
+        except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as exc:
+            _logger.warning("No se pudieron actualizar las cuentas publicitarias: %s", sanitize_error_message(exc))
         records = self.search(self._paid_refresh_domain())
         Cron = self.env["ir.cron"]
         if commit:
