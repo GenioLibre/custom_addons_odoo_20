@@ -165,7 +165,16 @@ export class PaidMarketingDashboard extends Component {
     openState(state) {
         this.openPublications(state.label, [["marketing_state", "=", state.key]]);
     }
-    openAlert(alert) {
+    openCampaignState(state) {
+        this.action.doAction({
+            type: "ir.actions.act_window",
+            name: `Campañas ${state.label}`,
+            res_model: "marketing.meta.campaign",
+            views: [[false, "list"], [false, "form"]],
+            domain: [["id", "in", state.ids]],
+        });
+    }
+        openAlert(alert) {
         if (alert.count) {
             this.openPublications(alert.label, [["id", "in", alert.ids]]);
         }
