@@ -24,8 +24,8 @@ _MONTHS = (
 
 # Emails cannot load church_monthly_report.scss: same look, as inline styles.
 _CELL = "padding:7px 8px;border-bottom:1px solid #e1e5ea;vertical-align:top;font-size:13px;"
-_HEAD = "padding:7px 8px;border-bottom:2px solid #c9d0d8;vertical-align:bottom;font-size:12px;color:#4a5663;"
-_TOTAL = "padding:7px 8px;border-top:2px solid #c9d0d8;vertical-align:top;font-size:13px;font-weight:bold;"
+_HEAD = "padding:9px 8px;vertical-align:middle;font-size:12px;color:#ffffff;background:#1f3a5f;"
+_TOTAL = "padding:7px 8px;border-top:2px solid #c9d0d8;vertical-align:top;font-size:13px;font-weight:bold;background:#e4e9f0;"
 _TAG = "display:inline-block;margin:0 4px 4px 0;padding:1px 8px;border-radius:10px;font-size:12px;white-space:nowrap;"
 _STATUS = "margin:14px 0;padding:10px 14px;border-radius:4px;font-size:14px;"
 _EMAIL_STYLES = {
@@ -42,12 +42,12 @@ _EMAIL_STYLES = {
     "section": "margin:24px 0 8px;font-size:17px;font-weight:bold;",
     "scroll": "overflow-x:auto;",
     "table": "width:100%;border-collapse:collapse;",
-    "th": _HEAD + "text-align:right;",
-    "th_left": _HEAD + "text-align:left;",
-    "td": _CELL + "text-align:right;",
+    "th": _HEAD + "text-align:center;",
+    "odd": "background:#f3f6fa;",
+    "td": _CELL + "text-align:center;",
     "td_left": _CELL + "text-align:left;",
-    "group": _CELL + "text-align:left;font-weight:bold;background:#f1f3f6;",
-    "total": _TOTAL + "text-align:right;",
+    "group": _CELL + "text-align:left;font-weight:bold;color:#1f3a5f;background:#dbe5f1;",
+    "total": _TOTAL + "text-align:center;",
     "total_left": _TOTAL + "text-align:left;",
     "muted": "font-size:12px;font-weight:normal;color:#66727f;",
     "bar": "width:110px;height:6px;margin-top:5px;background:#d9dee4;",
@@ -435,6 +435,8 @@ class ChurchMonthlyAttendance(models.Model):
             "text": workbook.add_format({**line, "text_wrap": True}),
             "number": workbook.add_format({**line, "align": "center"}),
             "warn": workbook.add_format({**line, "align": "center", "bold": True, "bg_color": "#F8E3BD"}),
+            "text_odd": workbook.add_format({**line, "text_wrap": True, "bg_color": "#F3F6FA"}),
+            "number_odd": workbook.add_format({**line, "align": "center", "bg_color": "#F3F6FA"}),
             "total_text": workbook.add_format({**line, "bold": True, "bg_color": "#E4E9F0"}),
             "total_number": workbook.add_format({**line, "bold": True, "bg_color": "#E4E9F0", "align": "center"}),
         }
@@ -460,6 +462,8 @@ class ChurchMonthlyAttendance(models.Model):
                         kind = "total_" + kind
                     elif col == pending_column and value:
                         kind = "warn"
+                    elif index % 2 == 0:
+                        kind += "_odd"
                     # write_string keeps names that start with "=" from becoming formulas.
                     write = worksheet.write_string if isinstance(value, str) else worksheet.write_number
                     write(5 + index, col, value, formats[kind])

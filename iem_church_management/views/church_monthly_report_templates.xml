@@ -24,8 +24,8 @@
                     <table class="iem_mr_table" t-att-style="s.get('table')">
                         <thead>
                             <tr>
-                                <th t-att-style="s.get('th_left')">Red</th>
-                                <th class="iem_mr_left" t-att-style="s.get('th_left')">Reportes al día</th>
+                                <th t-att-style="s.get('th')">Red</th>
+                                <th t-att-style="s.get('th')">Reportes al día</th>
                                 <th t-att-style="s.get('th')">Células</th>
                                 <th t-att-style="s.get('th')">Asistencia a célula</th>
                                 <th t-att-style="s.get('th')">Promedio</th>
@@ -37,7 +37,7 @@
                             </tr>
                         </thead>
                         <tbody>
-                            <tr t-foreach="redes" t-as="red">
+                            <tr t-foreach="redes" t-as="red" t-att-class="None if red_index % 2 else 'iem_mr_odd'" t-att-style="None if red_index % 2 else s.get('odd')">
                                 <td t-att-style="s.get('td_left')">
                                     <strong t-out="red['name']"/>
                                     <div class="iem_mr_muted" t-att-style="s.get('muted')"><t t-out="red['pastor']"/></div>
@@ -76,8 +76,7 @@
                         <thead>
                             <tr>
                                 <th t-foreach="columns" t-as="column" t-att-title="column[1]"
-                                    t-att-style="s.get('th_left' if column_first or column_last else 'th')"
-                                    t-att-class="'iem_mr_left' if column_last else None"><t t-out="column[0]"/></th>
+                                    t-att-style="s.get('th')"><t t-out="column[0]"/></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -86,12 +85,14 @@
                                     <td t-att-colspan="len(columns)" t-att-style="s.get('group')"><t t-out="group['name']"/></td>
                                 </tr>
                                 <t t-foreach="group['lines']" t-as="line">
+                                    <t t-set="odd" t-value="line_index % 2 == 0"/>
                                     <t t-call="iem_church_management.monthly_report_line"/>
                                 </t>
                             </t>
                         </tbody>
                         <tfoot>
                             <t t-set="line" t-value="red['total_line']"/>
+                            <t t-set="odd" t-value="False"/>
                             <t t-call="iem_church_management.monthly_report_line"/>
                         </tfoot>
                     </table>
@@ -105,7 +106,7 @@
     <template id="monthly_report_line" name="Reporte mensual de células: fila">
         <t t-set="num" t-value="s.get('total' if line['is_total'] else 'td')"/>
         <t t-set="left" t-value="s.get('total_left' if line['is_total'] else 'td_left')"/>
-        <tr t-att-class="'iem_mr_total' if line['is_total'] else None">
+        <tr t-att-class="'iem_mr_total' if line['is_total'] else 'iem_mr_odd' if odd else None" t-att-style="s.get('odd') if odd else None">
             <td t-att-style="left"><t t-out="line['name']"/></td>
             <td t-att-style="num">
                 <t t-out="line['held']"/>
