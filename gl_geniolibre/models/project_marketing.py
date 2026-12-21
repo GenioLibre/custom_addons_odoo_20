@@ -789,10 +789,14 @@ class MarketingMetaDaily(models.Model):
     _description = "Métricas diarias de Meta"
     _order = "date desc"
 
-    level = fields.Selection([("account", "Cuenta"), ("ad", "Anuncio")], required=True, index=True)
+    level = fields.Selection(
+        [("account", "Cuenta"), ("campaign", "Campaña"), ("ad", "Anuncio")], required=True, index=True,
+    )
     date = fields.Date(required=True, index=True)
     account_id = fields.Many2one("facebook.ad.account", required=True, ondelete="cascade", index=True)
     ad_id = fields.Many2one("marketing.meta.ad", ondelete="cascade", index=True)
+    campaign_external_id = fields.Char(index=True)
+    campaign_name = fields.Char()
     spend = fields.Float()
     impressions = fields.Integer()
     reach = fields.Integer()
@@ -800,7 +804,7 @@ class MarketingMetaDaily(models.Model):
     results = fields.Float()
 
     _marketing_meta_daily_unique = models.Constraint(
-        "unique(level, account_id, ad_id, date)",
+        "unique(level, account_id, ad_id, campaign_external_id, date)",
         "Ya existe la métrica diaria.",
     )
 
@@ -810,10 +814,10 @@ class MarketingMetaDaily(models.Model):
 
     @api.model
     def _sync_for_ads(self, ads):
-        """Guarda desde Meta las métricas por día de las cuentas de estos
-        anuncios y de los propios anuncios. La primera vez trae el último año;
-        después, desde unos días antes del último día guardado (Meta ajusta
-        los números de días recientes)."""
+        """Guarda desde Meta las métricas por día: de cada cuenta publicitaria
+        activa y sus campañas, y de los anuncios importados. La primera vez trae
+        el último año; después, desde unos días antes del último día guardado
+        (Meta ajusta los números de días recientes)."""
         token = _get_meta_marketing_access_token(self.env)
         api_version = self.env["ir.config_parameter"].sudo().get_str("gl_facebook.api_version")
         if not api_version:
@@ -821,11 +825,12 @@ class MarketingMetaDaily(models.Model):
         today = fields.Date.context_today(self)
         Daily = self.sudo()
         errors = []
-        for account in ads.mapped("account_id"):
+        accounts = self.env["facebook.ad.account"].sudo().search([]) | ads.mapped("account_id")
+        for account in accounts:
             account_ads = ads.filtered(lambda ad, account=account: ad.account_id == account and ad.external_id)
             try:
                 with self.env.cr.savepoint():
-                    for level, level_ads in (("account", ads.browse()), ("ad", account_ads)):
+                    for level, level_ads in (("account", ads.browse()), ("campaign", ads.browse()), ("ad", account_ads)):
                         if level == "ad" and not level_ads:
                             continue
                         since = Daily._daily_since(level, account, level_ads, today)
@@ -860,7 +865,10 @@ class MarketingMetaDaily(models.Model):
                 "level": level,
                 "time_increment": 1,
                 "time_range": json.dumps({"since": str(start), "until": str(end)}),
-                "fields": ("ad_id," if level == "ad" else "") + "spend,impressions,reach,clicks,actions",
+                "fields": {
+                    "ad": "ad_id,",
+                    "campaign": "campaign_id,campaign_name,",
+                }.get(level, "") + "spend,impressions,reach,clicks,actions",
                 "limit": 500,
             }
             if level == "ad":
@@ -885,11 +893,14 @@ class MarketingMetaDaily(models.Model):
         else:
             results = _pick_result_metrics(actions, []).get("results") or 0.0
         day = fields.Date.to_date(row.get("date_start"))
+        campaign_external_id = row.get("campaign_id") if level == "campaign" else False
         vals = {
             "level": level,
             "date": day,
             "account_id": account.id,
             "ad_id": ad.id or False,
+            "campaign_external_id": campaign_external_id or False,
+            "campaign_name": row.get("campaign_name") if level == "campaign" else False,
             "spend": float(row.get("spend") or 0.0),
             "impressions": int(float(row.get("impressions") or 0)),
             "reach": int(float(row.get("reach") or 0)),
@@ -898,7 +909,8 @@ class MarketingMetaDaily(models.Model):
         }
         existing = self.search([
             ("level", "=", level), ("account_id", "=", account.id),
-            ("ad_id", "=", ad.id or False), ("date", "=", day),
+            ("ad_id", "=", ad.id or False), ("campaign_external_id", "=", campaign_external_id or False),
+            ("date", "=", day),
         ], limit=1)
         if existing:
             existing.write(vals)
@@ -2226,7 +2238,7 @@ class ProjectMarketing(models.Model):
         daily_ads = self.search([
             ("active", "=", True), ("platform", "=", "meta"), ("meta_ad_id", "!=", False),
         ]).mapped("meta_ad_id")
-        daily_errors = sync_errors + (self.env["marketing.meta.daily"]._sync_for_ads(daily_ads) if daily_ads else [])
+        daily_errors = sync_errors + self.env["marketing.meta.daily"]._sync_for_ads(daily_ads)
         icp = self.env["ir.config_parameter"].sudo()
         icp.set_str(PAID_LAST_REFRESH_KEY, fields.Datetime.to_string(fields.Datetime.now()))
         icp.set_str(PAID_LAST_REFRESH_ERRORS_KEY, "\n".join(daily_errors)[:2000])
@@ -2312,21 +2324,6 @@ class ProjectMarketing(models.Model):
                 "spend": metrics(recs)["spend"],
             })
 
-        by_partner = {}
-        for record in records.filtered("meta_ad_id"):
-            m = rec_metrics(record)
-            if not m["spend"] and not m["results"]:
-                continue
-            row = by_partner.setdefault(record.partner_id.id, {
-                "id": record.partner_id.id,
-                "name": record.partner_id.display_name or "Sin cliente",
-                "count": 0, "spend": 0.0, "results": 0.0,
-            })
-            row["count"] += 1
-            row["spend"] += m["spend"]
-            row["results"] += m["results"]
-        clients = sorted(by_partner.values(), key=lambda r: r["spend"], reverse=True)[:8]
-
         with_spend = records.filtered(lambda r: r.meta_ad_id and rec_metrics(r)["spend"])
         top = sorted(with_spend, key=lambda r: rec_metrics(r)["spend"], reverse=True)[:6]
         top_publications = []
@@ -2360,30 +2357,103 @@ class ProjectMarketing(models.Model):
         ]
 
         Account = self.env["facebook.ad.account"]
-        accounts = Account.search([("id", "=", int(account_id))] if account_id else [])
-        by_account = {
-            account.id: (spend, results)
-            for account, spend, results in Daily._read_group(
-                period + [("level", "=", "account"), ("account_id", "in", accounts.ids)],
-                groupby=["account_id"],
-                aggregates=["spend:sum", "results:sum"],
+        if account_id:
+            accounts = Account.browse(int(account_id)).exists()
+        elif partner_id:
+            partner = self.env["res.partner"].browse(int(partner_id))
+            accounts = partner.facebook_ad_account | records.mapped("ad_account_id")
+        else:
+            accounts = Account.search([])
+
+        def account_totals(extra_domain, groupby):
+            return Daily._read_group(
+                period + [("account_id", "in", accounts.ids)] + extra_domain,
+                groupby=groupby,
+                aggregates=["spend:sum", "results:sum", "impressions:sum", "clicks:sum"],
             )
+
+        by_account = {
+            account.id: (spend, results, impressions, clicks)
+            for account, spend, results, impressions, clicks in account_totals([("level", "=", "account")], ["account_id"])
         }
+        a_spend = sum(v[0] for v in by_account.values())
+        a_results = sum(v[1] for v in by_account.values())
+        a_impressions = sum(v[2] for v in by_account.values())
+        a_clicks = sum(v[3] for v in by_account.values())
+        pub = metrics(records)
+        kpis = dict(
+            pub,
+            spend=a_spend,
+            results=a_results,
+            impressions=a_impressions,
+            clicks=a_clicks,
+            cost_per_result=a_spend / a_results if a_results else 0.0,
+            ctr=a_clicks * 100.0 / a_impressions if a_impressions else 0.0,
+            cpc=a_spend / a_clicks if a_clicks else 0.0,
+            cpm=a_spend * 1000.0 / a_impressions if a_impressions else 0.0,
+            publications_spend=pub["spend"],
+            total=len(records),
+            with_ad=len(records.filtered("meta_ad_id")),
+        )
+
         account_rows = sorted([{
             "id": a.id,
             "name": a.name,
             "campaigns": a.campaign_count,
             "active_campaigns": a.active_campaign_count,
-            "spend": by_account.get(a.id, (0.0, 0.0))[0],
+            "spend": by_account.get(a.id, (0.0,))[0],
             "results": by_account.get(a.id, (0.0, 0.0))[1],
             "last_sync": fields.Datetime.to_string(a.last_sync_at) if a.last_sync_at else False,
         } for a in accounts], key=lambda r: r["spend"], reverse=True)
+
+        # Gasto por cliente: cuenta publicitaria vinculada en la ficha del cliente
+        partners_by_account = {}
+        for partner in self.env["res.partner"].search([("facebook_ad_account", "in", accounts.ids)]):
+            partners_by_account.setdefault(partner.facebook_ad_account.id, partner)
+        clients = []
+        for row in account_rows:
+            if not row["spend"]:
+                continue
+            partner = partners_by_account.get(row["id"])
+            clients.append({
+                "id": row["id"],
+                "name": partner.display_name if partner else row["name"],
+                "account": row["name"],
+                "spend": row["spend"],
+                "results": row["results"],
+            })
+        clients = clients[:8]
+
+        campaigns = []
+        Campaign = self.env["marketing.meta.campaign"]
+        for external_id, name, account, spend, results, impressions, clicks in account_totals(
+            [("level", "=", "campaign")], ["campaign_external_id", "campaign_name", "account_id"],
+        ):
+            if not spend:
+                continue
+            campaigns.append({
+                "external_id": external_id,
+                "name": name or external_id,
+                "account": account.name,
+                "spend": spend,
+                "results": results,
+                "cost_per_result": spend / results if results else 0.0,
+                "ctr": clicks * 100.0 / impressions if impressions else 0.0,
+            })
+        campaigns = sorted(campaigns, key=lambda r: r["spend"], reverse=True)[:8]
+        campaign_ids = {
+            c.external_id: c.id
+            for c in Campaign.search([("external_id", "in", [c["external_id"] for c in campaigns])])
+        }
+        for row in campaigns:
+            row["id"] = campaign_ids.get(row["external_id"], False)
 
         icp = self.env["ir.config_parameter"].sudo()
         last_refresh = icp.get_str(PAID_LAST_REFRESH_KEY)
         refresh_errors = [e for e in (icp.get_str(PAID_LAST_REFRESH_ERRORS_KEY) or "").splitlines() if e]
         last_spend = Daily.search(
-            [("level", "=", "ad"), ("ad_id", "in", ads.ids), ("spend", ">", 0)], order="date desc", limit=1,
+            [("level", "=", "account"), ("account_id", "in", accounts.ids), ("spend", ">", 0)],
+            order="date desc", limit=1,
         ).date
         synced = [d for d in records.meta_ad_id.mapped("last_sync_at") if d]
         cron = self.env.ref("gl_geniolibre.ir_cron_refresh_paid_publications", raise_if_not_found=False)
@@ -2393,7 +2463,8 @@ class ProjectMarketing(models.Model):
             "date_to": fields.Date.to_string(date_to),
             "has_daily": bool(Daily.search_count([], limit=1)),
             "currency": {"symbol": currency.symbol or "", "position": currency.position or "before"},
-            "kpis": dict(metrics(records), total=len(records), with_ad=len(records.filtered("meta_ad_id"))),
+            "kpis": kpis,
+            "campaigns": campaigns,
             "states": states,
             "clients": clients,
             "top_publications": top_publications,

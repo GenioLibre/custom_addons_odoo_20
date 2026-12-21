@@ -97,6 +97,8 @@ class FakeMeta:
                            "actions": [{"action_type": "onsite_conversion.messaging_conversation_started_7d", "value": "2"}]}
                     if params.get("level") == "ad":
                         row["ad_id"] = "a1"
+                    if params.get("level") == "campaign":
+                        row.update(campaign_id="c1", campaign_name="Campaña Verano")
                     rows.append(row)
             self.insight_calls.append((params.get("level"), rng["since"], rng["until"]))
             return FakeResponse({"data": rows})
@@ -346,6 +348,10 @@ class TestProjectMarketingFlow(TransactionCase):
         self.assertEqual(wide["kpis"]["impressions"], 2000)
         account_row = next(a for a in wide["accounts"] if a["name"] == "Cuenta Cliente")
         self.assertEqual(account_row["spend"], 11.0)
+        self.assertEqual(wide["kpis"]["publications_spend"], 11.0)
+        campaign = next(c for c in wide["campaigns"] if c["external_id"] == "c1")
+        self.assertEqual((campaign["name"], campaign["spend"]), ("Campaña Verano", 11.0))
+        self.assertTrue(campaign["id"])
         # Segunda vez: solo los últimos días
         self.meta.insight_calls = []
         self.meta.daily = {today: 5.0, last_month_day: 7.0}
@@ -380,3 +386,17 @@ class TestProjectMarketingFlow(TransactionCase):
         self.assertTrue(any("Unsupported request" in e for e in data["refresh_errors"]))
         # Lo ya guardado se mantiene
         self.assertEqual(data["last_spend_date"], str(old_day))
+
+    def test_dashboard_counts_account_spend_without_publications(self):
+        """El gasto de las cuentas se ve aunque no haya publicaciones importadas."""
+        self.env["ir.config_parameter"].sudo().set_str("gl_facebook.api_key", "")
+        self.uenv["project.marketing.import.wizard"].create({"name": "x", "partner_id": self.partner.id}).action_sync_accounts()
+        account = self.env["facebook.ad.account"].search([("account_id", "=", "111")])
+        self.partner.sudo().facebook_ad_account = account
+        today = fields.Date.context_today(self.env["project.marketing"])
+        self.meta.daily = {today: 6.0}
+        self.uenv["project.marketing"].action_refresh_paid_dashboard()
+        data = self.uenv["project.marketing"].get_paid_dashboard_data(account_id=account.id)
+        self.assertEqual(data["kpis"]["spend"], 6.0)
+        self.assertEqual(data["kpis"]["publications_spend"], 0.0)
+        self.assertEqual(data["clients"][0]["name"], "Cliente Pago")
