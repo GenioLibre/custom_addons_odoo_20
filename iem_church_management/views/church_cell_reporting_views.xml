@@ -79,8 +79,11 @@
                 <sheet>
                     <group>
                         <field name="period"/>
-                        <field name="red_id" options="{'no_create': True, 'no_open': True}"/>
-                        <field name="discipulado_id" domain="[('red_id', '=?', red_id)]" options="{'no_create': True, 'no_open': True}"/>
+                        <field name="available_pastor_ids" invisible="1"/>
+                        <field name="available_red_ids" invisible="1"/>
+                        <field name="pastor_id" domain="[('id', 'in', available_pastor_ids)]" options="{'no_create': True, 'no_open': True}"/>
+                        <field name="red_id" domain="[('id', 'in', available_red_ids), ('pastor_id', '=?', pastor_id)]" options="{'no_create': True, 'no_open': True}"/>
+                        <field name="discipulado_id" domain="[('red_id', 'in', available_red_ids), ('red_id', '=?', red_id), ('red_id.pastor_id', '=?', pastor_id)]" options="{'no_create': True, 'no_open': True}"/>
                     </group>
                     <button name="action_open_followups" type="object" string="Ver personas en seguimiento" class="btn-secondary mb-3"/>
                     <button name="action_export_xlsx" type="object" string="Exportar a Excel" class="btn-secondary mb-3 ms-2"/>
