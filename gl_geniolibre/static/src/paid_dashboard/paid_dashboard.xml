@@ -49,6 +49,18 @@
                         Última actualización: <b t-esc="this.date(d.last_sync)"/>
                         <t t-if="d.next_refresh"> · Próxima automática: <b t-esc="this.date(d.next_refresh)"/></t>
                     </div>
+                    <div t-if="d.refresh_errors.length" class="alert alert-warning py-2">
+                        <b>La última actualización tuvo problemas con Meta:</b>
+                        <div t-foreach="d.refresh_errors" t-as="err" t-key="err" class="small" t-esc="err"/>
+                    </div>
+                    <div t-if="d.has_daily and !d.kpis.spend and d.kpis.with_ad" class="alert alert-light border py-2">
+                        No hubo gasto de estas publicaciones en este período.
+                        <t t-if="d.last_spend_date">
+                            El último día con gasto fue el <b t-esc="this.dateOnly(d.last_spend_date)"/>.
+                            <a href="#" class="ms-1" t-on-click.prevent="() => this.showFrom(d.last_spend_date)">Ver ese mes</a>
+                        </t>
+                        <t t-else=""> Meta no registra gasto en el último año.</t>
+                    </div>
                     <div t-if="!d.has_daily" class="alert alert-info py-2">
                         Todavía no hay métricas por día. Pulsa <b>Actualizar ahora</b> para traer el último año desde Meta
                         (o espera a la actualización automática de esta noche).
