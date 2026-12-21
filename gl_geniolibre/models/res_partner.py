@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-:
 import hashlib
+import logging
 import random
 import secrets
 import time
@@ -11,9 +12,11 @@ from google.ads.googleads.client import GoogleAdsClient
 from odoo import models, fields, api
 from odoo.exceptions import ValidationError
 from .res_config_settings import get_linkedin_api_version
+from ..services.social_http import sanitize_error_message
 
 API_VERSION = None
 HTTP_TIMEOUT = 30
+_logger = logging.getLogger(__name__)
 # Solo administradores pueden leer los tokens; el código los usa con sudo().
 TOKEN_GROUPS = "base.group_system"
 
@@ -111,48 +114,6 @@ class Partner(models.Model):
 
     def facebook_obtener_datos(self):
         API_VERSION = self.env['ir.config_parameter'].sudo().get_str('gl_facebook.api_version')
-        def fetch_facebook_accounts():
-            access_token = self.env['ir.config_parameter'].sudo().get_str('gl_facebook.api_key')
-
-            if not access_token:
-                return
-
-            url = f"https://graph.facebook.com/{API_VERSION}/me/adaccounts"
-            params = {
-                'access_token': access_token,
-                'fields': 'name,account_id'
-            }
-
-            response = requests.get(url, params=params, timeout=HTTP_TIMEOUT)
-            response.raise_for_status()
-            accounts = response.json().get('data', [])
-
-            AdAccount = self.env['facebook.ad.account'].sudo()
-            api_ids = [acc['account_id'] for acc in accounts]
-
-            # 1) Actualizar o crear
-            for acc in accounts:
-                existing = AdAccount.search([
-                    ('account_id', '=', acc['account_id'])
-                ], limit=1)
-                if existing:
-                    if existing.name != acc['name']:
-                        existing.write({
-                            'name': acc['name']
-                        })
-                else:
-                    AdAccount.create({
-                        'name': acc['name'],
-                        'account_id': acc['account_id'],
-                    })
-
-            # 2) Eliminar las cuentas que ya no existen en Facebook
-            stale = AdAccount.search([
-                ('account_id', 'not in', api_ids)
-            ])
-            if stale:
-                stale.unlink()
-
         if self.facebook_page_id:
             access_token = self.env['ir.config_parameter'].sudo()
             page_access_token = access_token.get_str('gl_facebook.api_key')
@@ -163,7 +124,12 @@ class Partner(models.Model):
                 'access_token': page_access_token,
             }
             url = f'https://graph.facebook.com/{API_VERSION}/{self.facebook_page_id}'
-            fetch_facebook_accounts()
+            # Las cuentas publicitarias vienen solo del usuario del sistema de Meta.
+            try:
+                with self.env.cr.savepoint():
+                    self.env['facebook.ad.account']._sync_from_meta()
+            except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as e:
+                _logger.warning("No se pudieron actualizar las cuentas publicitarias: %s", sanitize_error_message(e))
 
             try:
                 response = requests.get(url, params=params, timeout=HTTP_TIMEOUT)
