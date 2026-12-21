@@ -352,6 +352,9 @@ class TestProjectMarketingFlow(TransactionCase):
         campaign = next(c for c in wide["campaigns"] if c["external_id"] == "c1")
         self.assertEqual((campaign["name"], campaign["spend"]), ("Campaña Verano", 11.0))
         self.assertTrue(campaign["id"])
+        active = next(st for st in wide["campaign_states"] if st["key"] == "publicado")
+        self.assertIn(campaign["id"], active["ids"])
+        self.assertGreaterEqual(active["spend"], 11.0)
         # Segunda vez: solo los últimos días
         self.meta.insight_calls = []
         self.meta.daily = {today: 5.0, last_month_day: 7.0}

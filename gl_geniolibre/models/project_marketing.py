@@ -2212,6 +2212,13 @@ class ProjectMarketing(models.Model):
         except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as exc:
             sync_errors.append(f"Cuentas publicitarias: {sanitize_error_message(exc)}")
             _logger.warning("No se pudieron actualizar las cuentas publicitarias: %s", sanitize_error_message(exc))
+        for account in self.env["facebook.ad.account"].search([]):
+            try:
+                with self.env.cr.savepoint():
+                    account.action_sync_campaigns()
+            except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as exc:
+                sync_errors.append(f"Campañas de {account.name}: {sanitize_error_message(exc)}")
+                _logger.warning("No se pudieron actualizar las campañas de %s: %s", account.id, sanitize_error_message(exc))
         records = self.search(self._paid_refresh_domain())
         Cron = self.env["ir.cron"]
         if commit:
@@ -2425,10 +2432,12 @@ class ProjectMarketing(models.Model):
         clients = clients[:8]
 
         campaigns = []
+        campaign_spend = {}
         Campaign = self.env["marketing.meta.campaign"]
         for external_id, name, account, spend, results, impressions, clicks in account_totals(
             [("level", "=", "campaign")], ["campaign_external_id", "campaign_name", "account_id"],
         ):
+            campaign_spend[external_id] = campaign_spend.get(external_id, 0.0) + spend
             if not spend:
                 continue
             campaigns.append({
@@ -2448,6 +2457,23 @@ class ProjectMarketing(models.Model):
         for row in campaigns:
             row["id"] = campaign_ids.get(row["external_id"], False)
 
+        campaign_labels = {
+            "por_publicitar": "Por iniciar",
+            "publicado": "Activas",
+            "pausado": "Pausadas",
+            "terminado": "Terminadas",
+        }
+        campaign_states = {key: {"key": key, "label": label, "count": 0, "spend": 0.0, "ids": []}
+                           for key, label in campaign_labels.items()}
+        for campaign in Campaign.search([("account_id", "in", accounts.ids)]):
+            key = self._get_meta_entity_state(
+                campaign.configured_status, campaign.effective_status, campaign.start_time, campaign.stop_time,
+            )
+            row = campaign_states[key]
+            row["count"] += 1
+            row["spend"] += campaign_spend.get(campaign.external_id, 0.0)
+            row["ids"].append(campaign.id)
+
         icp = self.env["ir.config_parameter"].sudo()
         last_refresh = icp.get_str(PAID_LAST_REFRESH_KEY)
         refresh_errors = [e for e in (icp.get_str(PAID_LAST_REFRESH_ERRORS_KEY) or "").splitlines() if e]
@@ -2465,6 +2491,7 @@ class ProjectMarketing(models.Model):
             "currency": {"symbol": currency.symbol or "", "position": currency.position or "before"},
             "kpis": kpis,
             "campaigns": campaigns,
+            "campaign_states": list(campaign_states.values()),
             "states": states,
             "clients": clients,
             "top_publications": top_publications,
