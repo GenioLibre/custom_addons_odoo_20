@@ -1,7 +1,7 @@
 .o_gl_paid_dashboard {
     background-color: $o-gray-100;
 
-    .o_gl_pd_header {
+    .o_gl_pd_header, .o_gl_pd_period {
         background-color: $o-view-background-color;
     }
     .o_gl_pd_card {

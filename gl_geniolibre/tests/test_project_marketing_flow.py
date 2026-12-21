@@ -51,6 +51,8 @@ class FakeMeta:
         self.calls = []
         self.fail = None          # "network" | "http" | "html" | None
         self.tokens = set()
+        self.daily = {}
+        self.insight_calls = []
         self.many_campaigns = 0   # >0: paginar campañas
 
     def handle(self, method, url, params=None, data=None, **kw):
@@ -82,6 +84,22 @@ class FakeMeta:
                     body["paging"] = {"cursors": {"after": str(page + size)}, "next": f"https://graph.facebook.com/v20.0/act_111/campaigns?after={page + size}"}
                 return FakeResponse(body)
             return FakeResponse({"data": [CAMPAIGN]})
+        if path == "act_111/insights":
+            import datetime as _dt
+            rng = json.loads(params["time_range"])
+            since = _dt.date.fromisoformat(rng["since"])
+            until = _dt.date.fromisoformat(rng["until"])
+            rows = []
+            for day, spend in self.daily.items():
+                if since <= day <= until:
+                    row = {"date_start": str(day), "date_stop": str(day), "spend": str(spend),
+                           "impressions": "1000", "reach": "800", "clicks": "10",
+                           "actions": [{"action_type": "onsite_conversion.messaging_conversation_started_7d", "value": "2"}]}
+                    if params.get("level") == "ad":
+                        row["ad_id"] = "a1"
+                    rows.append(row)
+            self.insight_calls.append((params.get("level"), rng["since"], rng["until"]))
+            return FakeResponse({"data": rows})
         if path == "c1/adsets":
             return FakeResponse({"data": [ADSET]})
         if path == "s1/ads":
@@ -234,12 +252,12 @@ class TestProjectMarketingFlow(TransactionCase):
         marketing.sudo().write({"budget": 10.0, "error_message": "falló"})
         data = self.uenv["project.marketing"].get_paid_dashboard_data(partner_id=self.partner.id)
         self.assertEqual(data["kpis"]["total"], 1)
-        self.assertEqual(data["kpis"]["spend"], 12.5)
+        self.assertEqual(data["kpis"]["lifetime_spend"], 12.5)
+        self.assertEqual(data["kpis"]["spend"], 0.0)  # sin métricas diarias en el período
         self.assertTrue(data["can_refresh"])
         alerts = {a["key"]: a for a in data["alerts"]}
         self.assertIn(marketing.id, alerts["error"]["ids"])
         self.assertIn(marketing.id, alerts["over_budget"]["ids"])
-        self.assertIn(marketing.id, [r["id"] for r in data["top_publications"]])
         self.assertEqual([s["key"] for s in data["states"]], ["por_publicitar", "publicado", "pausado", "terminado"])
         # Filtro por cliente
         other = self.env["res.partner"].create({"name": "Otro cliente"})
@@ -304,3 +322,33 @@ class TestProjectMarketingFlow(TransactionCase):
         Accounts._sync_from_meta()
         self.assertTrue(account.active)
         self.assertIn("111", Accounts.search([]).mapped("account_id"))
+
+    def test_dashboard_date_range(self):
+        import datetime as dt
+        marketing = self._import()
+        today = fields.Date.context_today(marketing)
+        first = today.replace(day=1)
+        last_month_day = first - dt.timedelta(days=5)
+        self.meta.daily = {today: 4.0, last_month_day: 7.0}
+        self.uenv["project.marketing"].action_refresh_paid_dashboard()
+        # Primera vez: trae un año en tramos
+        self.assertTrue(any(lvl == "ad" for lvl, _s, _u in self.meta.insight_calls))
+        self.assertLessEqual(min(s for _l, s, _u in self.meta.insight_calls), str(today - dt.timedelta(days=365)))
+
+        Mk = self.uenv["project.marketing"]
+        month = Mk.get_paid_dashboard_data(partner_id=self.partner.id)
+        self.assertEqual(month["date_from"], str(first))
+        self.assertEqual(month["kpis"]["spend"], 4.0)
+        self.assertEqual(month["kpis"]["results"], 2.0)
+        self.assertTrue(month["has_daily"])
+        wide = Mk.get_paid_dashboard_data(partner_id=self.partner.id, date_from=str(last_month_day), date_to=str(today))
+        self.assertEqual(wide["kpis"]["spend"], 11.0)
+        self.assertEqual(wide["kpis"]["impressions"], 2000)
+        account_row = next(a for a in wide["accounts"] if a["name"] == "Cuenta Cliente")
+        self.assertEqual(account_row["spend"], 11.0)
+        # Segunda vez: solo los últimos días
+        self.meta.insight_calls = []
+        self.meta.daily = {today: 5.0, last_month_day: 7.0}
+        self.uenv["project.marketing"].action_refresh_paid_dashboard()
+        self.assertTrue(all(s >= str(today - dt.timedelta(days=5)) for _l, s, _u in self.meta.insight_calls))
+        self.assertEqual(Mk.get_paid_dashboard_data(partner_id=self.partner.id)["kpis"]["spend"], 5.0)
