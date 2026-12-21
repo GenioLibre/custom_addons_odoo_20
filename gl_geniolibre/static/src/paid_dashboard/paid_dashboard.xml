@@ -26,6 +26,21 @@
                 </t>
             </div>
 
+            <div t-if="this.state.data" class="o_gl_pd_period d-flex flex-wrap align-items-center gap-2 px-4 py-2 border-bottom">
+                <div class="btn-group btn-group-sm" role="group">
+                    <button t-foreach="this.presets" t-as="preset" t-key="preset[0]" type="button"
+                            t-attf-class="btn #{this.state.preset === preset[0] ? 'btn-primary' : 'btn-outline-secondary'}"
+                            t-on-click="() => this.applyPreset(preset[0])" t-esc="preset[1]"/>
+                </div>
+                <div class="d-flex align-items-center gap-1 ms-md-2">
+                    <span class="small text-muted">Desde</span>
+                    <input type="date" class="form-control form-control-sm w-auto" t-att-value="this.state.dateFrom"
+                           t-att-max="this.state.dateTo" t-on-change="(ev) => this.onDateChange('dateFrom', ev)"/>
+                    <span class="small text-muted">hasta</span>
+                    <input type="date" class="form-control form-control-sm w-auto" t-att-value="this.state.dateTo"
+                           t-att-min="this.state.dateFrom" t-on-change="(ev) => this.onDateChange('dateTo', ev)"/>
+                </div>
+            </div>
             <div t-if="!this.state.data" class="p-5 text-center text-muted">Cargando…</div>
             <t t-else="">
                 <t t-set="d" t-value="this.state.data"/>
@@ -33,19 +48,23 @@
                     <div class="small text-muted mb-3">
                         Última actualización: <b t-esc="this.date(d.last_sync)"/>
                         <t t-if="d.next_refresh"> · Próxima automática: <b t-esc="this.date(d.next_refresh)"/></t>
-                        · Métricas acumuladas de toda la vida del anuncio.
+                    </div>
+                    <div t-if="!d.has_daily" class="alert alert-info py-2">
+                        Todavía no hay métricas por día. Pulsa <b>Actualizar ahora</b> para traer el último año desde Meta
+                        (o espera a la actualización automática de esta noche).
                     </div>
 
                     <!-- KPIs -->
                     <div class="row g-3 mb-3">
                         <div class="col-6 col-lg-3">
                             <div class="o_gl_pd_card o_gl_pd_kpi_main">
-                                <div class="o_gl_pd_label">Gastado</div>
+                                <div class="o_gl_pd_label">Gastado · <t t-esc="this.periodLabel"/></div>
                                 <div class="o_gl_pd_value" t-esc="this.money(d.kpis.spend)"/>
                                 <div class="o_gl_pd_sub">
+                                    Total histórico: <t t-esc="this.money(d.kpis.lifetime_spend)"/>
                                     de <t t-esc="this.money(d.kpis.budget)"/> presupuestado
                                 </div>
-                                <div class="progress mt-2" style="height: 6px;">
+                                <div class="progress mt-2" style="height: 6px;" title="Gasto histórico frente al presupuesto">
                                     <div class="progress-bar" t-att-style="'width:' + this.budgetUsed + '%'"/>
                                 </div>
                             </div>
@@ -61,7 +80,7 @@
                             <div class="o_gl_pd_card">
                                 <div class="o_gl_pd_label">Impresiones</div>
                                 <div class="o_gl_pd_value" t-esc="this.int(d.kpis.impressions)"/>
-                                <div class="o_gl_pd_sub">Alcance: <b t-esc="this.int(d.kpis.reach)"/> · CPM: <b t-esc="this.money(d.kpis.cpm)"/></div>
+                                <div class="o_gl_pd_sub">CPM: <b t-esc="this.money(d.kpis.cpm)"/></div>
                             </div>
                         </div>
                         <div class="col-6 col-lg-3">
@@ -105,8 +124,8 @@
                         <!-- Gasto por cliente -->
                         <div class="col-lg-7">
                             <div class="o_gl_pd_card h-100">
-                                <h6 class="mb-3">Gasto por cliente</h6>
-                                <div t-if="!d.clients.length" class="text-muted">Sin datos todavía.</div>
+                                <h6 class="mb-3">Gasto por cliente <span class="text-muted fw-normal">· <t t-esc="this.periodLabel"/></span></h6>
+                                <div t-if="!d.clients.length" class="text-muted">Sin gasto en este período.</div>
                                 <div t-foreach="d.clients" t-as="c" t-key="c.id" class="mb-2 o_gl_pd_clickable" t-on-click="() => this.openClient(c)">
                                     <div class="d-flex justify-content-between small">
                                         <span><t t-esc="c.name"/> <span class="text-muted">(<t t-esc="c.count"/>)</span></span>
@@ -122,14 +141,14 @@
                         <!-- Top publicaciones -->
                         <div class="col-lg-7">
                             <div class="o_gl_pd_card h-100">
-                                <h6 class="mb-3">Publicaciones con más gasto</h6>
+                                <h6 class="mb-3">Publicaciones con más gasto <span class="text-muted fw-normal">· <t t-esc="this.periodLabel"/></span></h6>
                                 <table class="table table-sm table-hover mb-0">
                                     <thead><tr>
                                         <th>Publicación</th><th>Estado</th>
                                         <th class="text-end">Gastado</th><th class="text-end">Resultados</th><th class="text-end">Costo/res.</th>
                                     </tr></thead>
                                     <tbody>
-                                        <tr t-if="!d.top_publications.length"><td colspan="5" class="text-muted">Sin datos todavía.</td></tr>
+                                        <tr t-if="!d.top_publications.length"><td colspan="5" class="text-muted">Sin gasto en este período.</td></tr>
                                         <tr t-foreach="d.top_publications" t-as="r" t-key="r.id" class="o_gl_pd_clickable"
                                             t-on-click="() => this.openRecord('project.marketing', r.id)">
                                             <td><div t-esc="r.name"/><div class="small text-muted" t-esc="r.partner"/></td>
@@ -148,7 +167,7 @@
                                 <h6 class="mb-3">Cuentas publicitarias</h6>
                                 <table class="table table-sm table-hover mb-0">
                                     <thead><tr>
-                                        <th>Cuenta</th><th class="text-end">Campañas activas</th><th class="text-end">Gastado</th>
+                                        <th>Cuenta</th><th class="text-end">Campañas activas</th><th class="text-end">Gastado (cuenta)</th>
                                     </tr></thead>
                                     <tbody>
                                         <tr t-if="!d.accounts.length"><td colspan="3" class="text-muted">Sin cuentas.</td></tr>

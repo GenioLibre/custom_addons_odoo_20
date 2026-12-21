@@ -55,3 +55,5 @@ access_subscription_contracts_salesman,access.subscription.contracts.salesman,su
 access_subscription_contracts_manager,access.subscription.contracts.manager,subscription.contracts,sales_team.group_sale_manager,crud,
 access_subscription_contracts_line_user,access.subscription.contracts.user.line,subscription.contracts.line,base.group_user,r,
 access_subscription_contracts_line_salesman,access.subscription.contracts.line.salesman,subscription.contracts.line,sales_team.group_sale_salesman,crud,
+access_marketing_meta_daily,access.marketing.meta.daily,marketing.meta.daily,base.group_user,r,
+access_marketing_meta_daily_admin,access.marketing.meta.daily.admin,marketing.meta.daily,gl_geniolibre.group_project_task_admin,crud,
