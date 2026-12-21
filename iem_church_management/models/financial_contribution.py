@@ -10,6 +10,15 @@ class IemFinancialContributionType(models.Model):
     name = fields.Char(string="Nombre", required=True)
     sequence = fields.Integer(default=10)
     active = fields.Boolean(default=True)
+    is_tithe = fields.Boolean(
+        string="Es diezmo", compute="_compute_is_tithe", store=True, readonly=False,
+        help="Los miembros con una contribución de este tipo cuentan como diezmistas en el reporte mensual de células.",
+    )
+
+    @api.depends("name")
+    def _compute_is_tithe(self):
+        for rec in self:
+            rec.is_tithe = "diezmo" in (rec.name or "").lower()
 
     _iem_financial_contribution_type_name_uniq = models.Constraint(
         "unique(name)",

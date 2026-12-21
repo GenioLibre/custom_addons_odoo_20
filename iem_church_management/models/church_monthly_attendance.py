@@ -119,6 +119,7 @@ class ChurchMonthlyAttendance(models.Model):
                     if deadline <= today:
                         consolidation_counts[case.celula_id.id] += 1
 
+        tithers = self._monthly_tithers(cells, month)
         rows = []
         for cell in cells:
             cell_weeks = weeks_by_cell[cell.id]
@@ -140,7 +141,7 @@ class ChurchMonthlyAttendance(models.Model):
                 "attendance": sum(week.total_attended_celula for week in month_weeks),
                 "culto": sum(week.total_attended_culto for week in month_weeks),
                 "discipulado": sum(week.total_attended_discipulado for week in month_weeks),
-                "tithed": sum(week.total_tithed for week in month_weeks),
+                "tithed": len(tithers[cell.id]),
                 "counted": len(counted),
                 "members": {line.member_id.id for week in counted for line in week.line_ids if line.attended_celula},
                 "guests": sum(week.guest_count for week in with_guests),
@@ -185,6 +186,21 @@ class ChurchMonthlyAttendance(models.Model):
         return rows
 
     @api.model
+    def _monthly_tithers(self, cells, month):
+        """Members of each cell with at least one tithe for the month in the financial module."""
+        # sudo: not every reader of the report may open contributions; only the head count leaves here.
+        contributions = self.env["iem.financial.contribution"].sudo().search([
+            ("contribution_type_id.is_tithe", "=", True),
+            ("state", "!=", "cancelled"),
+            ("contribution_year", "=", month.year), ("contribution_month", "=", str(month.month)),
+            ("member_id.celula_id", "in", cells.ids),
+        ])
+        tithers = defaultdict(set)
+        for member in contributions.member_id:
+            tithers[member.celula_id.id].add(member.id)
+        return tithers
+
+    @api.model
     def _week_ends(self, start, stop):
         """Sundays from ``start`` up to, but not including, ``stop``."""
         week_end = start + timedelta(days=(6 - start.weekday()) % 7)
@@ -216,7 +232,7 @@ class ChurchMonthlyAttendance(models.Model):
             (_("Asistencia a célula"), _("Suma de asistencias registradas. Una persona puede contar más de una vez si asistió a varias reuniones.")),
             (_("Asistencia al culto"), _("Suma de asistencias al culto registradas en el mes.")),
             (_("Asistencia al discipulado"), _("Suma de asistencias al discipulado registradas en el mes.")),
-            (_("Diezmistas"), _("Suma de diezmos marcados por semana. Una persona puede contar más de una vez.")),
+            (_("Diezmistas"), _("Miembros con al menos un diezmo del mes en Finanzas, sin contar los anulados. Cada persona cuenta una sola vez, en su célula actual.")),
             (_("Promedio de miembros"), _("Asistencia a célula dividida entre las reuniones contabilizadas.")),
             (_("Miembros distintos"), _("Miembros que asistieron al menos una vez. Cada persona cuenta una sola vez.")),
             (_("Invitados"), _("Total de invitados en las reuniones que tienen conteo registrado.")),
