@@ -58,7 +58,6 @@
                             invisible="post_estado != 'Cancelado'"/>
 
                     <div class="d-flex w-100">
-                        <field name="priority" widget="priority_switch" class="me-3"/>
                         <field name="name" options="{'line_breaks': False}" widget="text"
                                class="o_task_name text-truncate w-md-75 w-100 pe-2" placeholder="Task Title..."/>
                     </div>
@@ -194,15 +193,6 @@
                     <field name="tiktok_post_url" widget="url" invisible="not has_tiktok"/>
                     <field name="linkedin_post_url" widget="url" invisible="not has_linkedin"/>
                     <field name="post_estado" invisible="tipo == 'otro'"/>
-                    <div class="d-flex justify-content-end o_state_container" invisible="not active">
-                        <field name="state" widget="project_task_state_selection" class="o_task_state_widget"
-                               string="Estado de la Tarea"/>
-                    </div>
-                    <div class="d-flex justify-content-start o_state_container w-100 w-md-50 w-lg-25"
-                         invisible="active">
-                        <field name="state" widget="project_task_state_selection" class="o_task_state_widget"
-                               string="Estado de la Tarea"/>
-                    </div>
                 </xpath>
                 <xpath expr="//page[last()]" position="after">
                     <page string="Debug" name="debug_page" groups="gl_geniolibre.group_project_task_admin">
