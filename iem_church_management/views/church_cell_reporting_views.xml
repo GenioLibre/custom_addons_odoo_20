@@ -84,13 +84,11 @@
                     <group>
                         <group>
                             <field name="period"/>
-                            <field name="available_pastor_ids" invisible="1"/>
                             <field name="available_red_ids" invisible="1"/>
-                            <field name="pastor_id" domain="[('id', 'in', available_pastor_ids)]" options="{'no_create': True, 'no_open': True}"/>
                         </group>
                         <group>
-                            <field name="red_id" domain="[('id', 'in', available_red_ids), ('pastor_id', '=?', pastor_id)]" options="{'no_create': True, 'no_open': True}"/>
-                            <field name="discipulado_id" domain="[('red_id', 'in', available_red_ids), ('red_id', '=?', red_id), ('red_id.pastor_id', '=?', pastor_id)]" options="{'no_create': True, 'no_open': True}"/>
+                            <field name="red_id" domain="[('id', 'in', available_red_ids)]" options="{'no_create': True, 'no_open': True}"/>
+                            <field name="discipulado_id" domain="[('red_id', 'in', available_red_ids), ('red_id', '=?', red_id)]" options="{'no_create': True, 'no_open': True}"/>
                         </group>
                     </group>
                     <field name="report_html" nolabel="1"/>

@@ -583,27 +583,15 @@ class ChurchMonthlyAttendanceReport(models.TransientModel):
         selection="_selection_period", string="Mes", required=True,
         default=lambda self: self.env["iem.church.weekly.attendance"]._report_today().strftime("%Y-%m"),
     )
-    pastor_id = fields.Many2one("res.partner", string="Pastor(a) / Obrero(a)")
     red_id = fields.Many2one("iem.church.red", string="Red")
     discipulado_id = fields.Many2one("iem.church.discipulado", string="Discipulado")
     available_red_ids = fields.Many2many("iem.church.red", compute="_compute_available_scope")
-    available_pastor_ids = fields.Many2many("res.partner", compute="_compute_available_scope")
     report_html = fields.Html(compute="_compute_report_html")
 
     @api.depends_context("uid")
     @api.depends("period")
     def _compute_available_scope(self):
-        redes = self._user_redes()
-        for wizard in self:
-            wizard.available_red_ids = redes
-            wizard.available_pastor_ids = redes.pastor_id
-
-    @api.onchange("pastor_id")
-    def _onchange_pastor_id(self):
-        if self.pastor_id and self.red_id.pastor_id != self.pastor_id:
-            self.red_id = False
-        if self.pastor_id and self.discipulado_id.red_id.pastor_id != self.pastor_id:
-            self.discipulado_id = False
+        self.available_red_ids = self._user_redes()
 
     @api.onchange("red_id")
     def _onchange_red_id(self):
@@ -635,8 +623,6 @@ class ChurchMonthlyAttendanceReport(models.TransientModel):
     def _cell_domain(self):
         self.ensure_one()
         domain = [("discipulado_id.red_id", "in", self._user_redes().ids)]
-        if self.pastor_id:
-            domain.append(("discipulado_id.red_id.pastor_id", "=", self.pastor_id.id))
         if self.red_id:
             domain.append(("discipulado_id.red_id", "=", self.red_id.id))
         if self.discipulado_id:
@@ -681,7 +667,7 @@ class ChurchMonthlyAttendanceReport(models.TransientModel):
         }
         return self.env["iem.church.weekly.attendance"]._monthly_report_xlsx(rows, month, title)
 
-    @api.depends("period", "pastor_id", "red_id", "discipulado_id")
+    @api.depends("period", "red_id", "discipulado_id")
     def _compute_report_html(self):
         report = self.env["iem.church.weekly.attendance"]
         for wizard in self:
