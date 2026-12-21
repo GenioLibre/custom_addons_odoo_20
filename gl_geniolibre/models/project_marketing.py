@@ -415,8 +415,6 @@ class FacebookAdAccount(models.Model):
             else:
                 AdAccount.create(vals)
 
-        if not api_ids:
-            return api_ids
         sudo_env = self.env(su=True)
         for stale in AdAccount.search([("account_id", "not in", api_ids), ("active", "=", True)]):
             is_referenced = any(

@@ -282,3 +282,25 @@ class TestProjectMarketingFlow(TransactionCase):
         self.assertTrue(account_calls)
         self.assertEqual({c[3] for c in account_calls}, {"SYS-TOKEN"})
         self.assertTrue(self.env["facebook.ad.account"].search([("account_id", "=", "111")]))
+
+    def test_account_removed_in_meta_disappears_and_returns(self):
+        self._import()
+        account = self.env["facebook.ad.account"].search([("account_id", "=", "111")])
+        Accounts = self.uenv["facebook.ad.account"]
+        # Meta deja de mostrar la cuenta al usuario del sistema
+        original = self.meta.handle
+
+        def no_accounts(method, url, params=None, data=None, **kw):
+            if url.endswith("/me/adaccounts"):
+                return FakeResponse({"data": []})
+            return original(method, url, params=params, data=data, **kw)
+
+        self.meta.handle = no_accounts
+        Accounts._sync_from_meta()
+        self.assertFalse(account.active)
+        self.assertNotIn("111", Accounts.search([]).mapped("account_id"))
+        # Se la vuelven a dar: aparece otra vez
+        self.meta.handle = original
+        Accounts._sync_from_meta()
+        self.assertTrue(account.active)
+        self.assertIn("111", Accounts.search([]).mapped("account_id"))
