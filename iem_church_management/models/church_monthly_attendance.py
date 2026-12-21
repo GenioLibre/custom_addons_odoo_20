@@ -22,6 +22,44 @@ _MONTHS = (
 )
 
 
+# Emails cannot load church_monthly_report.scss: same look, as inline styles.
+_CELL = "padding:7px 8px;border-bottom:1px solid #e1e5ea;vertical-align:top;font-size:13px;"
+_HEAD = "padding:7px 8px;border-bottom:2px solid #c9d0d8;vertical-align:bottom;font-size:12px;color:#4a5663;"
+_TOTAL = "padding:7px 8px;border-top:2px solid #c9d0d8;vertical-align:top;font-size:13px;font-weight:bold;"
+_TAG = "display:inline-block;margin:0 4px 4px 0;padding:1px 8px;border-radius:10px;font-size:12px;white-space:nowrap;"
+_STATUS = "margin:14px 0;padding:10px 14px;border-radius:4px;font-size:14px;"
+_EMAIL_STYLES = {
+    "root": "font-family:Arial,Helvetica,sans-serif;color:#24303c;",
+    "title": "font-size:22px;font-weight:bold;",
+    "head_sub": "font-size:13px;color:#66727f;",
+    "status_ok": _STATUS + "border-left:4px solid #2e7d5b;background:#e6f0eb;",
+    "status_warn": _STATUS + "border-left:4px solid #d98a00;background:#fbf1e0;",
+    "kpis": "max-width:760px;",
+    "kpi": "display:inline-block;width:150px;margin:0 8px 8px 0;padding:10px 12px;border:1px solid #d9dee4;"
+           "border-radius:8px;vertical-align:top;",
+    "kpi_label": "font-size:12px;color:#66727f;",
+    "kpi_value": "font-size:22px;font-weight:bold;",
+    "section": "margin:24px 0 8px;font-size:17px;font-weight:bold;",
+    "scroll": "overflow-x:auto;",
+    "table": "width:100%;border-collapse:collapse;",
+    "th": _HEAD + "text-align:right;",
+    "th_left": _HEAD + "text-align:left;",
+    "td": _CELL + "text-align:right;",
+    "td_left": _CELL + "text-align:left;",
+    "group": _CELL + "text-align:left;font-weight:bold;background:#f1f3f6;",
+    "total": _TOTAL + "text-align:right;",
+    "total_left": _TOTAL + "text-align:left;",
+    "muted": "font-size:12px;font-weight:normal;color:#66727f;",
+    "bar": "width:110px;height:6px;margin-top:5px;background:#d9dee4;",
+    "bar_ok": "height:6px;background:#2e7d5b;",
+    "bar_warn": "height:6px;background:#d98a00;",
+    "tag_warn": _TAG + "background:#f8e3bd;",
+    "tag_care": _TAG + "background:#f4dcdc;",
+    "tag_info": _TAG + "background:#eceff2;",
+    "note": "margin-top:18px;font-size:12px;color:#66727f;",
+}
+
+
 class ChurchMonthlyAttendance(models.Model):
     _inherit = "iem.church.weekly.attendance"
 
@@ -107,7 +145,7 @@ class ChurchMonthlyAttendance(models.Model):
                 "members": {line.member_id.id for week in counted for line in week.line_ids if line.attended_celula},
                 "guests": sum(week.guest_count for week in with_guests),
                 "guest_weeks": len(with_guests),
-                "tags": "—",
+                "tags": [],
             }
             rows.append(row)
             if not (cell.active and cell.discipulado_id.active and cell.discipulado_id.red_id.active):
@@ -136,14 +174,14 @@ class ChurchMonthlyAttendance(models.Model):
             )
             tags = []
             if row["pending"]:
-                tags.append(_("Reporte pendiente"))
+                tags.append(("warn", _("Reporte pendiente")))
             if no_guests:
-                tags.append(_("Sin invitados en 30 días"))
+                tags.append(("info", _("Sin invitados en 30 días")))
             if contact_counts[cell.id]:
-                tags.append(_("%s por contactar") % contact_counts[cell.id])
+                tags.append(("care", _("%s por contactar") % contact_counts[cell.id]))
             if consolidation_counts[cell.id]:
-                tags.append(_("Consolidación pendiente (%s)") % consolidation_counts[cell.id])
-            row["tags"] = ", ".join(tags) or "—"
+                tags.append(("care", _("Consolidación pendiente (%s)") % consolidation_counts[cell.id]))
+            row["tags"] = tags
         return rows
 
     @api.model
@@ -194,22 +232,24 @@ class ChurchMonthlyAttendance(models.Model):
         )
         total = {key: sum(row[key] for row in rows) for key in keys}
         total["members"] = set().union(*(row["members"] for row in rows))
-        total["tags"] = ""
+        total["member_count"] = len(total["members"])
+        total["reported"] = total["expected"] - total["pending"]
+        total["percent"] = round(100 * total["reported"] / total["expected"]) if total["expected"] else 0
+        total["average"] = round(total["attendance"] / total["counted"], 1) if total["counted"] else "—"
+        total["guest_label"] = total["guests"] if total["guest_weeks"] else "—"
         return total
 
     @api.model
     def _monthly_table(self, rows):
         """Cell values in the order of ``_monthly_columns``; the last line holds the totals."""
-        def values(row):
-            counted = row["counted"]
+        def values(line_rows, tags):
+            total = self._monthly_total(line_rows)
             return [
-                row["held"], row["historical"], row["cancelled"], row["pending"],
-                row["attendance"], row["culto"], row["discipulado"], row["tithed"],
-                round(row["attendance"] / counted, 1) if counted else "—",
-                len(row["members"]),
-                row["guests"] if row["guest_weeks"] else "—",
-                "%s/%s" % (row["guest_weeks"], counted) if counted else "—",
-                row["tags"],
+                total["held"], total["historical"], total["cancelled"], total["pending"],
+                total["attendance"], total["culto"], total["discipulado"], total["tithed"],
+                total["average"], total["member_count"], total["guest_label"],
+                _("%(known)s de %(all)s", known=total["guest_weeks"], all=total["counted"]) if total["counted"] else "—",
+                tags,
             ]
 
         if not rows:
@@ -217,10 +257,11 @@ class ChurchMonthlyAttendance(models.Model):
         return [
             [
                 row["cell"].discipulado_id.red_id.display_name or "",
-                row["cell"].discipulado_id.display_name or "", row["cell"].display_name or "", *values(row),
+                row["cell"].discipulado_id.display_name or "", row["cell"].display_name or "",
+                *values([row], ", ".join(label for _kind, label in row["tags"]) or "—"),
             ]
             for row in rows
-        ] + [[_("TOTAL"), "", "", *values(self._monthly_total(rows))]]
+        ] + [[_("TOTAL"), "", "", *values(rows, "")]]
 
     @api.model
     def _monthly_red_table(self, rows):
@@ -235,11 +276,9 @@ class ChurchMonthlyAttendance(models.Model):
             total = self._monthly_total(red_rows)
             return [
                 name, pastor, len(red_rows),
-                "%s/%s" % (total["expected"] - total["pending"], total["expected"]) if total["expected"] else "—",
+                _("%(done)s de %(all)s", done=total["reported"], all=total["expected"]) if total["expected"] else "—",
                 total["pending"], total["attendance"], total["culto"], total["discipulado"], total["tithed"],
-                round(total["attendance"] / total["counted"], 1) if total["counted"] else "—",
-                len(total["members"]),
-                total["guests"] if total["guest_weeks"] else "—",
+                total["average"], total["member_count"], total["guest_label"],
             ]
 
         return [[
@@ -271,88 +310,161 @@ class ChurchMonthlyAttendance(models.Model):
         return not total["pending"] and not total["historical"], " ".join(messages)
 
     @api.model
-    def _monthly_report_html(self, rows, month, *, show_column_help=False):
-        table = self._monthly_table(rows)
-        if not table:
-            return Markup("<p>%s</p>") % _("No hay células en esta selección.")
-        headings = Markup("").join(
-            Markup('<th scope="col" title="%s">%s <sup>ⓘ</sup></th>') % (help_text, label)
-            if show_column_help and help_text else Markup('<th scope="col">%s</th>') % label
-            for label, help_text in self._monthly_columns()
-        )
-        body = Markup("").join(
-            Markup("<tr>%s</tr>") % Markup("").join(Markup("<td>%s</td>") % value for value in line)
-            for line in table[:-1]
-        )
-        total = Markup("<tr>%s</tr>") % Markup("").join(Markup("<th>%s</th>") % value for value in table[-1])
+    def _monthly_line(self, name, rows, *, is_total=False):
+        """One cell, or the total of a red, as the report template shows it."""
+        total = self._monthly_total(rows)
+        others = []
+        if total["cancelled"]:
+            others.append(_("1 cancelada") if total["cancelled"] == 1 else _("%s canceladas", total["cancelled"]))
+        if total["historical"]:
+            others.append(_("%s sin confirmar", total["historical"]))
+        return {
+            **total,
+            "name": name,
+            "is_total": is_total,
+            "other_meetings": " · ".join(others),
+            "guest_partial": _("conteo en %(known)s de %(all)s", known=total["guest_weeks"], all=total["counted"])
+            if total["guest_weeks"] < total["counted"] else "",
+            "tags": [] if is_total else rows[0]["tags"],
+        }
+
+    @api.model
+    def _monthly_report_values(self, rows, month):
+        total = self._monthly_total(rows)
         complete, status = self._monthly_status(rows)
-        summary = self._monthly_red_table(rows)
-        summary_html = Markup("")
-        if summary:
-            summary_html = Markup(
-                '<h3>%s</h3><div class="table-responsive"><table class="table table-sm" border="1" cellpadding="5">'
-                '%s</table></div><h3>%s</h3>'
-            ) % (
-                _("Resumen por red"),
-                Markup("").join(
-                    Markup("<tr>%s</tr>") % Markup("").join(
-                        (Markup("<th>%s</th>") if index in (0, len(summary) - 1) else Markup("<td>%s</td>")) % value
-                        for value in line
-                    )
-                    for index, line in enumerate(summary)
-                ),
-                _("Detalle por célula"),
-            )
-        return Markup(
-            '<p><strong>%s</strong></p><div class="alert alert-%s">%s</div>%s<div class="table-responsive">'
-            '<table class="table table-sm" border="1" cellpadding="5"><thead><tr>%s</tr></thead>'
-            '<tbody>%s%s</tbody></table></div><p>%s</p>'
-        ) % (self._monthly_weeks_label(month), "success" if complete else "warning", status, summary_html, headings, body, total, _(
-            "Las semanas se cuentan completas en el mes en el que terminan, igual que en Asistencia semanal. "
-            "El promedio incluye las semanas sin confirmar que tienen asistencia marcada. "
-            "Los seguimientos reflejan los casos abiertos al consultar el reporte y solo se muestran en el mes actual y el anterior."
-        ))
+        help_by_label = dict(self._monthly_columns())
+        rows_by_red = defaultdict(lambda: defaultdict(list))
+        for row in rows:
+            group = row["cell"].discipulado_id
+            rows_by_red[group.red_id][group].append(row)
+
+        redes = []
+        for red, groups in rows_by_red.items():
+            red_rows = [row for group_rows in groups.values() for row in group_rows]
+            redes.append({
+                "name": red.display_name or "",
+                "pastor": red.pastor_id.name or _("Sin pastor asignado"),
+                "cells": len(red_rows),
+                "total": self._monthly_total(red_rows),
+                "total_line": self._monthly_line(_("Total de la red"), red_rows, is_total=True),
+                "groups": [{
+                    "name": group.display_name or "",
+                    "lines": [self._monthly_line(row["cell"].display_name or "", [row]) for row in group_rows],
+                } for group, group_rows in groups.items()],
+            })
+
+        def column(label, source):
+            return label, help_by_label.get(source)
+
+        reported = _("%(done)s de %(all)s", done=total["reported"], all=total["expected"]) if total["expected"] else "—"
+        return {
+            "month_label": "%s %s" % (_MONTHS[month.month - 1], month.year),
+            "weeks_label": self._monthly_weeks_label(month),
+            "complete": complete,
+            "status": status,
+            "redes": redes,
+            "kpis": [
+                {"label": label, "value": value, "help": help_by_label.get(source)} for label, value, source in (
+                    (_("Reportes al día"), reported, _("Pendientes")),
+                    (_("Asistencia a célula"), total["attendance"], _("Asistencia a célula")),
+                    (_("Promedio por reunión"), total["average"], _("Promedio de miembros")),
+                    (_("Miembros distintos"), total["member_count"], _("Miembros distintos")),
+                    (_("Asistencia al culto"), total["culto"], _("Asistencia al culto")),
+                    (_("Asistencia al discipulado"), total["discipulado"], _("Asistencia al discipulado")),
+                    (_("Diezmistas"), total["tithed"], _("Diezmistas")),
+                    (_("Invitados"), total["guest_label"], _("Invitados")),
+                )
+            ],
+            "columns": [
+                column(_("Célula"), _("Célula")),
+                column(_("Realizadas"), _("Realizadas")),
+                column(_("Pendientes"), _("Pendientes")),
+                column(_("Asistencia a célula"), _("Asistencia a célula")),
+                column(_("Promedio"), _("Promedio de miembros")),
+                column(_("Miembros distintos"), _("Miembros distintos")),
+                column(_("Culto"), _("Asistencia al culto")),
+                column(_("Discipulado"), _("Asistencia al discipulado")),
+                column(_("Diezmistas"), _("Diezmistas")),
+                column(_("Invitados"), _("Invitados")),
+                column(_("Alertas"), _("Alertas")),
+            ],
+            "note": _(
+                "Las semanas se cuentan completas en el mes en el que terminan, igual que en Asistencia semanal. "
+                "El promedio incluye las semanas sin confirmar que tienen asistencia marcada. "
+                "Los seguimientos reflejan los casos abiertos al consultar el reporte y solo se muestran en el mes actual y el anterior."
+            ),
+        }
+
+    @api.model
+    def _monthly_report_html(self, rows, month, *, email=False):
+        if not rows:
+            return Markup("<p>%s</p>") % _("No hay células en esta selección.")
+        return self.env["ir.qweb"]._render("iem_church_management.monthly_report", {
+            **self._monthly_report_values(rows, month),
+            "s": _EMAIL_STYLES if email else {},
+        })
 
     @api.model
     def _monthly_report_xlsx(self, rows, month, title):
         output = io.BytesIO()
         workbook = xlsxwriter.Workbook(output, {"in_memory": True})
-        worksheet = workbook.add_worksheet("Reporte mensual")
-        bold = workbook.add_format({"bold": True, "font_size": 14})
-        header = workbook.add_format({
-            "bold": True, "bg_color": "#D9E2F3", "border": 1, "align": "center", "valign": "vcenter", "text_wrap": True,
-        })
-        normal = workbook.add_format({"border": 1, "valign": "vcenter"})
-        total = workbook.add_format({"border": 1, "bold": True, "bg_color": "#D9EAD3"})
-        worksheet.write_string(0, 0, title, bold)
-        worksheet.write_string(1, 0, self._monthly_weeks_label(month))
-        worksheet.write_string(2, 0, self._monthly_status(rows)[1])
-        columns = self._monthly_columns()
-        for col, (label, _help) in enumerate(columns):
-            worksheet.write_string(3, col, label, header)
-        table = self._monthly_table(rows)
-        for index, line in enumerate(table):
-            cell_format = total if index == len(table) - 1 else normal
-            for col, value in enumerate(line):
-                # write_string keeps names that start with "=" from becoming formulas.
-                write = worksheet.write_string if isinstance(value, str) else worksheet.write_number
-                write(4 + index, col, value, cell_format)
-        worksheet.set_column(0, 2, 28)
-        worksheet.set_column(3, len(columns) - 2, 13)
-        worksheet.set_column(len(columns) - 1, len(columns) - 1, 45)
-        worksheet.freeze_panes(4, 3)
+        line = {"border": 1, "border_color": "#D5DAE0", "valign": "vcenter"}
+        formats = {
+            "title": workbook.add_format({"bold": True, "font_size": 16, "font_color": "#1F3A5F"}),
+            "muted": workbook.add_format({"font_color": "#66727F"}),
+            "status": workbook.add_format({"bold": True, "font_color": "#9A6200"}),
+            "header": workbook.add_format({
+                **line, "bold": True, "font_color": "#FFFFFF", "bg_color": "#1F3A5F", "align": "center", "text_wrap": True,
+            }),
+            "text": workbook.add_format({**line, "text_wrap": True}),
+            "number": workbook.add_format({**line, "align": "center"}),
+            "warn": workbook.add_format({**line, "align": "center", "bold": True, "bg_color": "#F8E3BD"}),
+            "total_text": workbook.add_format({**line, "bold": True, "bg_color": "#E4E9F0"}),
+            "total_number": workbook.add_format({**line, "bold": True, "bg_color": "#E4E9F0", "align": "center"}),
+        }
+
+        def write_sheet(name, labels, lines, text_columns, pending_column):
+            worksheet = workbook.add_worksheet(name)
+            worksheet.hide_gridlines(2)
+            worksheet.set_landscape()
+            worksheet.set_paper(9)
+            worksheet.fit_to_pages(1, 0)
+            worksheet.repeat_rows(4)
+            worksheet.write_string(0, 0, title, formats["title"])
+            worksheet.write_string(1, 0, self._monthly_weeks_label(month), formats["muted"])
+            worksheet.write_string(2, 0, self._monthly_status(rows)[1], formats["status"])
+            worksheet.set_row(4, 32)
+            for col, label in enumerate(labels):
+                worksheet.write_string(4, col, label, formats["header"])
+            for index, values in enumerate(lines):
+                is_total = index == len(lines) - 1
+                for col, value in enumerate(values):
+                    kind = "text" if col in text_columns else "number"
+                    if is_total:
+                        kind = "total_" + kind
+                    elif col == pending_column and value:
+                        kind = "warn"
+                    # write_string keeps names that start with "=" from becoming formulas.
+                    write = worksheet.write_string if isinstance(value, str) else worksheet.write_number
+                    write(5 + index, col, value, formats[kind])
+            worksheet.set_column(0, len(labels) - 1, 13)
+            return worksheet
 
         summary = self._monthly_red_table(rows)
         if summary:
-            worksheet = workbook.add_worksheet("Resumen por red")
-            for index, line in enumerate(summary):
-                cell_format = header if not index else total if index == len(summary) - 1 else normal
-                for col, value in enumerate(line):
-                    write = worksheet.write_string if isinstance(value, str) else worksheet.write_number
-                    write(index, col, value, cell_format)
+            worksheet = write_sheet("Resumen por red", summary[0], summary[1:], {0, 1}, 4)
             worksheet.set_column(0, 1, 28)
-            worksheet.set_column(2, len(summary[0]) - 1, 13)
-            worksheet.freeze_panes(1, 1)
+            worksheet.freeze_panes(5, 1)
+
+        labels = [label for label, _help in self._monthly_columns()]
+        table = self._monthly_table(rows)
+        last = len(labels) - 1
+        worksheet = write_sheet("Detalle por célula", labels, table, {0, 1, 2, last}, 6)
+        worksheet.set_column(0, 2, 26)
+        worksheet.set_column(last, last, 48)
+        worksheet.freeze_panes(5, 3)
+        if len(table) > 1:
+            worksheet.autofilter(4, 0, 3 + len(table), last)
         workbook.close()
         return output.getvalue()
 
@@ -412,7 +524,7 @@ class ChurchMonthlyAttendance(models.Model):
                     sent.mail_id = self.env["mail.mail"].create({
                         "subject": _("Asistencia mensual | %(scope)s | %(month)s", scope=names, month=month.strftime("%m/%Y")),
                         "body_html": Markup('<p>%s</p>%s<p><a href="%s">%s</a></p>') % (
-                            names, self._monthly_report_html(scope_rows, month), link, _("Abrir reportes en Odoo"),
+                            names, self._monthly_report_html(scope_rows, month, email=True), link, _("Abrir reportes en Odoo"),
                         ),
                         "recipient_ids": [fields.Command.link(recipient.id)],
                         "email_from": self.env.company.email_formatted or False,
@@ -557,4 +669,4 @@ class ChurchMonthlyAttendanceReport(models.TransientModel):
                 wizard.report_html = False
                 continue
             rows, month = wizard._get_report_data()
-            wizard.report_html = report._monthly_report_html(rows, month, show_column_help=True)
+            wizard.report_html = report._monthly_report_html(rows, month)

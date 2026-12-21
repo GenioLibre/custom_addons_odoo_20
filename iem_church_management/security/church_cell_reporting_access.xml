@@ -63,7 +63,7 @@
         <field name="operation">crud</field>
     </record>
 
-    <!-- Read access to every red the user is the pastor of, besides the one on their own contact. -->
+    <!-- Every red the user is the pastor of, besides the one on their own contact: attendance can be edited, the rest only read. -->
     <record id="access_church_member_pastor_gobierno_redes_a_cargo" model="ir.access">
         <field name="name">access_church_member_pastor_gobierno_redes_a_cargo</field>
         <field name="model_id" ref="model_church_member"/>
@@ -75,14 +75,14 @@
         <field name="name">access_iem_weekly_attendance_pastor_gobierno_redes_a_cargo</field>
         <field name="model_id" ref="model_iem_church_weekly_attendance"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
-        <field name="operation">r</field>
+        <field name="operation">cru</field>
         <field name="domain">[('red_id.pastor_id', '=', user.partner_id.id)]</field>
     </record>
     <record id="access_iem_weekly_attendance_line_pastor_gobierno_redes_a_cargo" model="ir.access">
         <field name="name">access_iem_weekly_attendance_line_pastor_gobierno_redes_a_cargo</field>
         <field name="model_id" ref="model_iem_church_weekly_attendance_line"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
-        <field name="operation">r</field>
+        <field name="operation">cru</field>
         <field name="domain">[('attendance_id.red_id.pastor_id', '=', user.partner_id.id)]</field>
     </record>
     <record id="access_iem_cell_followup_pastor_gobierno_redes_a_cargo" model="ir.access">
@@ -103,14 +103,14 @@
         <field name="name">access_iem_weekly_attendance_pastor_redes_a_cargo</field>
         <field name="model_id" ref="model_iem_church_weekly_attendance"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
-        <field name="operation">r</field>
+        <field name="operation">cru</field>
         <field name="domain">[('red_id.pastor_id', '=', user.partner_id.id)]</field>
     </record>
     <record id="access_iem_weekly_attendance_line_pastor_redes_a_cargo" model="ir.access">
         <field name="name">access_iem_weekly_attendance_line_pastor_redes_a_cargo</field>
         <field name="model_id" ref="model_iem_church_weekly_attendance_line"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
-        <field name="operation">r</field>
+        <field name="operation">cru</field>
         <field name="domain">[('attendance_id.red_id.pastor_id', '=', user.partner_id.id)]</field>
     </record>
     <record id="access_iem_cell_followup_pastor_redes_a_cargo" model="ir.access">
