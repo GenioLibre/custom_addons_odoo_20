@@ -225,6 +225,12 @@ class TestSocialMetrics(TransactionCase):
         self.assertEqual(saved.external_id, "123_1")
         self.assertEqual((saved.views, saved.likes, saved.comments, saved.interactions), (30, 3, 4, 7))
         self.assertEqual(saved.unavailable, "reach,saves,clicks")
+        self.assertIn("Alcance", saved.unavailable_label)
+
+    def test_facebook_post_without_reactions_has_no_interactions(self):
+        self.posts = [{"id": "123_3", "created_time": f"{self._day(1)}T15:00:00+0000"}]
+        self._sync(5)
+        self.assertFalse(self.Post.search([("external_id", "=", "123_3")])._has("interactions"))
 
     def test_deadline_stops_and_later_run_finishes(self):
         self._use_instagram()

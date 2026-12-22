@@ -602,7 +602,9 @@ class GlSocialPost(models.Model):
                 "post_type": attachments[0].get("type") or "post", "message": post.get("message"),
                 "url": post.get("permalink_url"), "views": insights.get("post_media_view"),
                 "reach": insights.get("post_total_media_view_unique"), "likes": likes, "comments": comments,
-                "shares": shares, "interactions": (likes or 0) + (comments or 0) + shares,
+                "shares": shares,
+                # Sin reacciones conocidas la suma quedaría corta: mejor sin dato.
+                "interactions": None if likes is None else likes + (comments or 0) + shares,
             }
 
     def _fetch_instagram_posts(self, partner, start, end, settled):

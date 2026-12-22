@@ -74,7 +74,7 @@
                 <field name="shares" optional="hide"/>
                 <field name="saves" optional="hide"/>
                 <field name="clicks" optional="hide"/>
-                <field name="unavailable_label" optional="hide"/>
+                <field name="unavailable_label" optional="show"/>
                 <field name="url" widget="url"/>
             </list>
         </field>
@@ -125,9 +125,9 @@
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
-                        <button name="action_open_days" type="object" string="Por día" icon="fa-line-chart"
+                        <button name="action_open_days" type="object" string="Por día" icon="show_chart"
                                 class="oe_stat_button"/>
-                        <button name="action_open_posts" type="object" string="Publicaciones" icon="fa-picture-o"
+                        <button name="action_open_posts" type="object" string="Publicaciones" icon="image"
                                 class="oe_stat_button"/>
                     </div>
                     <group>
