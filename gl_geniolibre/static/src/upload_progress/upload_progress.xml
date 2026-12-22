@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="gl_geniolibre.ProgressFileInput">
+        <span class="o_gl_progress_file_input">
+            <t t-call="web.FileInput"/>
+            <span t-if="this.state.progress !== null" class="o_gl_upload_progress d-flex align-items-center gap-2 mt-2">
+                <span class="progress flex-grow-1" style="height: 1.25rem; min-width: 12rem;"
+                      role="progressbar" t-att-aria-valuenow="this.state.progress" aria-valuemin="0" aria-valuemax="100">
+                    <span class="progress-bar progress-bar-striped progress-bar-animated"
+                          t-attf-style="width: {{ this.state.progress }}%">
+                        <t t-out="this.state.progress"/>%
+                    </span>
+                </span>
+                <small class="text-muted text-nowrap" t-out="this.progressText"/>
+            </span>
+        </span>
+    </t>
+
+</templates>
