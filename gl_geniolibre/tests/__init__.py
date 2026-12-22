@@ -12,3 +12,4 @@ from . import test_access_rights
 from . import test_project_marketing_flow
 from . import test_meta_token_renewal
 from . import test_meta_page_token
+from . import test_upload_and_post_fixes
