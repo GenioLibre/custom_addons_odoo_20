@@ -187,7 +187,9 @@
                         </div>
                     </div>
                 </xpath>
-                <xpath expr="//field[@name='tag_ids']" position="after">
+                <!-- Etiquetas, enlaces y estado van en la columna izquierda -->
+                <xpath expr="//group/group[1]/field[@name='user_ids']" position="after">
+                    <field name="tag_ids" position="move"/>
                     <field name="fb_post_url" widget="url" invisible="not has_facebook"/>
                     <field name="inst_post_url" widget="url" invisible="not has_instagram"/>
                     <field name="tiktok_post_url" widget="url" invisible="not has_tiktok"/>
