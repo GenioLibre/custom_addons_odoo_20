@@ -9,3 +9,4 @@ from . import gl_project_portal
 from . import gl_image_proxy
 
 from . import gl_contract_portal
+from . import gl_upload
