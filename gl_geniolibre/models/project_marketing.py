@@ -2160,7 +2160,7 @@ class ProjectMarketing(models.Model):
 
     @api.model
     def _paid_refresh_next_call(self, hour=23):
-        """Próximas 23:00 en la zona horaria del administrador, en UTC."""
+        """Próxima vez que sea esa hora en la zona horaria del administrador, en UTC."""
         tz_name = self.env.ref("base.user_admin", raise_if_not_found=False).tz or self.env.company.partner_id.tz or "UTC"
         try:
             tz = ZoneInfo(tz_name)

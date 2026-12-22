@@ -436,6 +436,16 @@ class GlSocialDaily(models.Model):
     # Tarea nocturna
     # ------------------------------------------------------------------
     @api.model
+    def _schedule_social_metrics_cron(self):
+        """Programa el histórico a las 22:00 en la zona horaria del administrador."""
+        cron = self.env.ref("gl_geniolibre.ir_cron_sync_social_metrics", raise_if_not_found=False)
+        if cron:
+            cron.sudo().write({
+                "name": "GL Histórico de métricas sociales (22:00)",
+                "nextcall": self.env["project.marketing"]._paid_refresh_next_call(hour=22),
+            })
+
+    @api.model
     def _cron_sync_social_metrics(self):
         """Cada noche completa los últimos 90 días de los clientes con proyecto de
         marketing activo. La primera vez trae el histórico; después, solo lo nuevo."""

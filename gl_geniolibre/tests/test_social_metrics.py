@@ -307,6 +307,13 @@ class TestSocialMetrics(TransactionCase):
         self.assertEqual(len(self._rows()), 90)
         self.assertFalse(self.Daily.search([("partner_id", "=", other.id)]))
 
+    def test_cron_scheduled_at_ten_pm_local(self):
+        self.env.ref("base.user_admin").tz = "America/Lima"
+        self.Daily._schedule_social_metrics_cron()
+        cron = self.env.ref("gl_geniolibre.ir_cron_sync_social_metrics")
+        self.assertEqual((cron.nextcall.hour, cron.nextcall.minute), (3, 0), "22:00 en Lima son las 03:00 UTC")
+        self.assertGreater(cron.nextcall, datetime.now(timezone.utc).replace(tzinfo=None))
+
     def test_linkedin_followers_are_not_added_between_blocks(self):
         merged = merge_final_linkedin_data([
             {"totals": {"page_followers": 100, "page_views_total": 5}},
