@@ -211,12 +211,15 @@
         border-radius: 3px;
         background: var(--cbt-primary);
     }
+    // Recent items have no tree guide line: keep the marker on the edge, off the icon.
+    .cbt-sidebar__section--recent .cbt-sidebar__leaf.active::after { inset-inline-start: -.5rem; }
     .cbt-sidebar__leaf-icon {
         inline-size: 1.5rem;
         text-align: center;
         color: var(--cbt-sb-muted);
         flex: 0 0 auto;
     }
+    .cbt-sidebar__leaf.active .cbt-sidebar__leaf-icon { color: inherit; }
     .cbt-sidebar__label {
         flex: 1 1 auto;
         min-inline-size: 0;
