@@ -1,5 +1,6 @@
 {
     "name": "Shekistore",
+    "author": "GenioLibre",
     "version": "20.0.1.0.0",
     "category": "Sales/Sales",
     "summary": "Edición de fechas en cotizaciones",
