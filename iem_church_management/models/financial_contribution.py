@@ -10,6 +10,15 @@ class IemFinancialContributionType(models.Model):
     name = fields.Char(string="Nombre", required=True)
     sequence = fields.Integer(default=10)
     active = fields.Boolean(default=True)
+    is_tithe = fields.Boolean(
+        string="Es diezmo", compute="_compute_is_tithe", store=True, readonly=False,
+        help="Los miembros con una contribución de este tipo cuentan como diezmistas en el reporte mensual de células.",
+    )
+
+    @api.depends("name")
+    def _compute_is_tithe(self):
+        for rec in self:
+            rec.is_tithe = "diezmo" in (rec.name or "").lower()
 
     _iem_financial_contribution_type_name_uniq = models.Constraint(
         "unique(name)",
@@ -223,6 +232,7 @@ class IemFinancialContribution(models.Model):
             vals.setdefault("contribution_month", str(reg_date.month))
             vals.setdefault("contribution_year", reg_date.year)
 
+        self._check_locked_write(vals)
         if {"predio_id", "red_id", "discipulado_id"} & set(vals.keys()):
             for rec in self:
                 merged = {
@@ -233,6 +243,27 @@ class IemFinancialContribution(models.Model):
                 rec._check_scope_for_user(merged)
 
         return super().write(vals)
+
+    def _is_finance_admin(self):
+        user = self.env.user
+        return self.env.su or user.has_group("iem_church_management.group_iem_admin") or user.has_group("base.group_system")
+
+    def _check_locked_write(self, vals):
+        """Confirmed and cancelled contributions are final; only an administrator reopens them."""
+        if self._is_finance_admin():
+            return
+        closed = self.filtered(lambda rec: rec.state in ("confirmed", "cancelled"))
+        if not closed:
+            return
+        if set(vals) - {"state"}:
+            raise UserError(_("Una contribución confirmada o anulada no se puede modificar."))
+        if vals.get("state") == "draft":
+            raise UserError(_("Solo un administrador puede regresar una contribución a borrador."))
+
+    def unlink(self):
+        if not self._is_finance_admin() and self.filtered(lambda rec: rec.state != "draft"):
+            raise UserError(_("Solo se pueden eliminar contribuciones en borrador."))
+        return super().unlink()
 
     def action_confirm(self):
         self.write({"state": "confirmed"})

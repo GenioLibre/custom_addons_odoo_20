@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-inherit="web.FormLabel" t-inherit-mode="extension">
+        <xpath expr="//t[@t-out='this.props.string']" position="attributes">
+            <attribute name="t-out">this.iemLabel</attribute>
+        </xpath>
+    </t>
+</templates>

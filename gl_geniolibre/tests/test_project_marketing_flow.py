@@ -51,6 +51,8 @@ class FakeMeta:
         self.calls = []
         self.fail = None          # "network" | "http" | "html" | None
         self.tokens = set()
+        self.daily = {}
+        self.insight_calls = []
         self.many_campaigns = 0   # >0: paginar campañas
 
     def handle(self, method, url, params=None, data=None, **kw):
@@ -58,7 +60,7 @@ class FakeMeta:
         parts = urlsplit(url)
         params.update(parse_qsl(parts.query))
         url = parts._replace(query="").geturl()
-        self.calls.append((method, url, params.get("after")))
+        self.calls.append((method, url, params.get("after"), (params or {}).get("access_token") or (data or {}).get("access_token")))
         self.tokens.add((params or {}).get("access_token") or (data or {}).get("access_token"))
         if self.fail == "network":
             raise requests.exceptions.ConnectionError("red cortada (prueba)")
@@ -82,6 +84,24 @@ class FakeMeta:
                     body["paging"] = {"cursors": {"after": str(page + size)}, "next": f"https://graph.facebook.com/v20.0/act_111/campaigns?after={page + size}"}
                 return FakeResponse(body)
             return FakeResponse({"data": [CAMPAIGN]})
+        if path == "act_111/insights":
+            import datetime as _dt
+            rng = json.loads(params["time_range"])
+            since = _dt.date.fromisoformat(rng["since"])
+            until = _dt.date.fromisoformat(rng["until"])
+            rows = []
+            for day, spend in self.daily.items():
+                if since <= day <= until:
+                    row = {"date_start": str(day), "date_stop": str(day), "spend": str(spend),
+                           "impressions": "1000", "reach": "800", "clicks": "10",
+                           "actions": [{"action_type": "onsite_conversion.messaging_conversation_started_7d", "value": "2"}]}
+                    if params.get("level") == "ad":
+                        row["ad_id"] = "a1"
+                    if params.get("level") == "campaign":
+                        row.update(campaign_id="c1", campaign_name="Campaña Verano")
+                    rows.append(row)
+            self.insight_calls.append((params.get("level"), rng["since"], rng["until"]))
+            return FakeResponse({"data": rows})
         if path == "c1/adsets":
             return FakeResponse({"data": [ADSET]})
         if path == "s1/ads":
@@ -162,7 +182,7 @@ class TestProjectMarketingFlow(TransactionCase):
         marketing.action_sync_campaign_metrics()
         marketing.action_sync_ad_metrics()
         self.assertEqual(marketing.ad_spend, 12.5)
-        self.assertFalse(any(method == "POST" for method, _url, _after in self.meta.calls),
+        self.assertFalse(any(method == "POST" for method, _url, _after, _token in self.meta.calls),
                          "Publicaciones Paga no debe escribir en Meta")
 
     def test_campaigns_follow_pages(self):
@@ -234,12 +254,12 @@ class TestProjectMarketingFlow(TransactionCase):
         marketing.sudo().write({"budget": 10.0, "error_message": "falló"})
         data = self.uenv["project.marketing"].get_paid_dashboard_data(partner_id=self.partner.id)
         self.assertEqual(data["kpis"]["total"], 1)
-        self.assertEqual(data["kpis"]["spend"], 12.5)
+        self.assertEqual(data["kpis"]["lifetime_spend"], 12.5)
+        self.assertEqual(data["kpis"]["spend"], 0.0)  # sin métricas diarias en el período
         self.assertTrue(data["can_refresh"])
         alerts = {a["key"]: a for a in data["alerts"]}
         self.assertIn(marketing.id, alerts["error"]["ids"])
         self.assertIn(marketing.id, alerts["over_budget"]["ids"])
-        self.assertIn(marketing.id, [r["id"] for r in data["top_publications"]])
         self.assertEqual([s["key"] for s in data["states"]], ["por_publicitar", "publicado", "pausado", "terminado"])
         # Filtro por cliente
         other = self.env["res.partner"].create({"name": "Otro cliente"})
@@ -258,3 +278,128 @@ class TestProjectMarketingFlow(TransactionCase):
         self.assertGreaterEqual(result["done"], 1)
         self.assertEqual(marketing.ad_spend, 12.5)
         self.assertFalse(marketing.error_message)
+
+    def test_only_system_user_accounts_remain(self):
+        Account = self.env["facebook.ad.account"]
+        loose = Account.create({"name": "Personal suelta", "account_id": "888"})
+        used = Account.create({"name": "Personal con datos", "account_id": "999"})
+        self.env["project.marketing"].create({"name": "Vieja", "partner_id": self.partner.id, "ad_account_id": used.id})
+        self.uenv["project.marketing"]._refresh_paid_publications()
+        self.assertFalse(loose.exists(), "Cuenta sin datos que el sistema no ve: se borra")
+        self.assertFalse(used.active, "Cuenta con datos que el sistema no ve: se archiva")
+        visible = self.uenv["facebook.ad.account"].search([]).mapped("account_id")
+        self.assertIn("111", visible)
+        self.assertNotIn("999", visible)
+
+    def test_partner_facebook_button_uses_system_token_for_accounts(self):
+        self.env["ir.config_parameter"].sudo().set_str("gl_facebook.api_key", "PERSONAL-TOKEN")
+        self.partner.sudo().facebook_page_id = "123"
+        try:
+            self.partner.facebook_obtener_datos()
+        except ValidationError:
+            pass  # la página falsa no existe; importa qué token se usó para las cuentas
+        account_calls = [c for c in self.meta.calls if c[1].endswith("/me/adaccounts")]
+        self.assertTrue(account_calls)
+        self.assertEqual({c[3] for c in account_calls}, {"SYS-TOKEN"})
+        self.assertTrue(self.env["facebook.ad.account"].search([("account_id", "=", "111")]))
+
+    def test_account_removed_in_meta_disappears_and_returns(self):
+        self._import()
+        account = self.env["facebook.ad.account"].search([("account_id", "=", "111")])
+        Accounts = self.uenv["facebook.ad.account"]
+        # Meta deja de mostrar la cuenta al usuario del sistema
+        original = self.meta.handle
+
+        def no_accounts(method, url, params=None, data=None, **kw):
+            if url.endswith("/me/adaccounts"):
+                return FakeResponse({"data": []})
+            return original(method, url, params=params, data=data, **kw)
+
+        self.meta.handle = no_accounts
+        Accounts._sync_from_meta()
+        self.assertFalse(account.active)
+        self.assertNotIn("111", Accounts.search([]).mapped("account_id"))
+        # Se la vuelven a dar: aparece otra vez
+        self.meta.handle = original
+        Accounts._sync_from_meta()
+        self.assertTrue(account.active)
+        self.assertIn("111", Accounts.search([]).mapped("account_id"))
+
+    def test_dashboard_date_range(self):
+        import datetime as dt
+        marketing = self._import()
+        today = fields.Date.context_today(marketing)
+        first = today.replace(day=1)
+        last_month_day = first - dt.timedelta(days=5)
+        self.meta.daily = {today: 4.0, last_month_day: 7.0}
+        self.uenv["project.marketing"].action_refresh_paid_dashboard()
+        # Primera vez: trae un año en tramos
+        self.assertTrue(any(lvl == "ad" for lvl, _s, _u in self.meta.insight_calls))
+        self.assertLessEqual(min(s for _l, s, _u in self.meta.insight_calls), str(today - dt.timedelta(days=365)))
+
+        Mk = self.uenv["project.marketing"]
+        month = Mk.get_paid_dashboard_data(partner_id=self.partner.id)
+        self.assertEqual(month["date_from"], str(first))
+        self.assertEqual(month["kpis"]["spend"], 4.0)
+        self.assertEqual(month["kpis"]["results"], 2.0)
+        self.assertTrue(month["has_daily"])
+        wide = Mk.get_paid_dashboard_data(partner_id=self.partner.id, date_from=str(last_month_day), date_to=str(today))
+        self.assertEqual(wide["kpis"]["spend"], 11.0)
+        self.assertEqual(wide["kpis"]["impressions"], 2000)
+        account_row = next(a for a in wide["accounts"] if a["name"] == "Cuenta Cliente")
+        self.assertEqual(account_row["spend"], 11.0)
+        self.assertEqual(wide["kpis"]["publications_spend"], 11.0)
+        campaign = next(c for c in wide["campaigns"] if c["external_id"] == "c1")
+        self.assertEqual((campaign["name"], campaign["spend"]), ("Campaña Verano", 11.0))
+        self.assertTrue(campaign["id"])
+        active = next(st for st in wide["campaign_states"] if st["key"] == "publicado")
+        self.assertIn(campaign["id"], active["ids"])
+        self.assertGreaterEqual(active["spend"], 11.0)
+        # Segunda vez: solo los últimos días
+        self.meta.insight_calls = []
+        self.meta.daily = {today: 5.0, last_month_day: 7.0}
+        self.uenv["project.marketing"].action_refresh_paid_dashboard()
+        self.assertTrue(all(s >= str(today - dt.timedelta(days=5)) for _l, s, _u in self.meta.insight_calls))
+        self.assertEqual(Mk.get_paid_dashboard_data(partner_id=self.partner.id)["kpis"]["spend"], 5.0)
+
+    def test_dashboard_shows_last_spend_and_meta_errors(self):
+        import datetime as dt
+        self._import()
+        today = fields.Date.context_today(self.env["project.marketing"])
+        old_day = today.replace(day=1) - dt.timedelta(days=40)
+        self.meta.daily = {old_day: 9.0}
+        self.uenv["project.marketing"].action_refresh_paid_dashboard()
+        data = self.uenv["project.marketing"].get_paid_dashboard_data(partner_id=self.partner.id)
+        self.assertEqual(data["kpis"]["spend"], 0.0)
+        self.assertEqual(data["last_spend_date"], str(old_day))
+        self.assertFalse([e for e in data["refresh_errors"] if e.startswith("Cuenta Cliente")])
+        self.assertTrue(data["last_sync"])
+        # Meta rechaza las métricas por día: el error se ve en el botón y en el dashboard
+        original = self.meta.handle
+
+        def failing(method, url, params=None, data=None, **kw):
+            if url.endswith("/insights"):
+                return FakeResponse({"error": {"message": "Unsupported request", "code": 100}}, 400)
+            return original(method, url, params=params, data=data, **kw)
+
+        self.meta.handle = failing
+        result = self.uenv["project.marketing"].action_refresh_paid_dashboard()
+        self.assertTrue(any("Unsupported request" in e for e in result["daily_errors"]))
+        data = self.uenv["project.marketing"].get_paid_dashboard_data(partner_id=self.partner.id)
+        self.assertTrue(any("Unsupported request" in e for e in data["refresh_errors"]))
+        # Lo ya guardado se mantiene
+        self.assertEqual(data["last_spend_date"], str(old_day))
+
+    def test_dashboard_counts_account_spend_without_publications(self):
+        """El gasto de las cuentas se ve aunque no haya publicaciones importadas."""
+        self.env["ir.config_parameter"].sudo().set_str("gl_facebook.api_key", "")
+        self.uenv["project.marketing.import.wizard"].create({"name": "x", "partner_id": self.partner.id}).action_sync_accounts()
+        account = self.env["facebook.ad.account"].search([("account_id", "=", "111")])
+        self.partner.sudo().facebook_ad_account = account
+        today = fields.Date.context_today(self.env["project.marketing"])
+        self.meta.daily = {today: 6.0}
+        self.uenv["project.marketing"].action_refresh_paid_dashboard()
+        data = self.uenv["project.marketing"].get_paid_dashboard_data(account_id=account.id)
+        self.assertEqual(data["kpis"]["spend"], 6.0)
+        self.assertEqual(data["kpis"]["publications_spend"], 0.0)
+        self.assertEqual(data["clients"][0]["name"], "Cliente Pago")

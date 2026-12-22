@@ -18,25 +18,13 @@
                         <div class="iem_academy_stat_card">
                             <span class="iem_academy_stat_label">Inscripciones del mes</span>
                             <span class="iem_academy_stat_value">
-                                <field name="demo_enrollment_count" nolabel="1" />
+                                <field name="month_enrollment_count" nolabel="1" />
                             </span>
                         </div>
                         <div class="iem_academy_stat_card">
-                            <span class="iem_academy_stat_label">Asistencia promedio</span>
+                            <span class="iem_academy_stat_label">Asistencia promedio del mes</span>
                             <span class="iem_academy_stat_value">
-                                <field name="demo_attendance_rate" nolabel="1" />%
-                            </span>
-                        </div>
-                        <div class="iem_academy_stat_card">
-                            <span class="iem_academy_stat_label">Mensualidades pendientes</span>
-                            <span class="iem_academy_stat_value">
-                                <field name="demo_pending_payments" nolabel="1" />
-                            </span>
-                        </div>
-                        <div class="iem_academy_stat_card">
-                            <span class="iem_academy_stat_label">Maestros activos</span>
-                            <span class="iem_academy_stat_value">
-                                <field name="demo_teachers_count" nolabel="1" />
+                                <field name="month_attendance_rate" nolabel="1" />%
                             </span>
                         </div>
                     </div>

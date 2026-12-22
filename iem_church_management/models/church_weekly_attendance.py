@@ -6,6 +6,7 @@ import xlsxwriter
 
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
+from odoo.tools import SQL
 
 
 class IemChurchWeeklyAttendance(models.Model):
@@ -143,6 +144,19 @@ class IemChurchWeeklyAttendance(models.Model):
             12: _("Dic"),
         }
         return "%02d %s" % (date_value.day, month_names[date_value.month])
+
+    def _read_group_select(self, table, aggregate_spec):
+        """Totals of several weeks count each tither once instead of adding up the weeks."""
+        if aggregate_spec != "total_tithed:sum":
+            return super()._read_group_select(table, aggregate_spec)
+        lines = self.env["iem.church.weekly.attendance.line"]
+        lines.flush_model(["attendance_id", "member_id", "tithed"])
+        # ARRAY_AGG belongs to the outer query: it holds the weeks of the group being totalled.
+        return SQL(
+            "(SELECT COUNT(DISTINCT tithe_line.member_id) FROM %s AS tithe_line"
+            " WHERE tithe_line.tithed AND tithe_line.attendance_id = ANY(ARRAY_AGG(%s)))",
+            SQL.identifier(lines._table), table.id,
+        )
 
     def _web_read_group_groupby_formatter(self, groupby_spec, values):
         """Label the weekly groups with their dates instead of Odoo's "W49 2026"."""
@@ -298,7 +312,7 @@ class IemChurchWeeklyAttendance(models.Model):
             )
             for number, member in enumerate(ordered_members, 1):
                 worksheet.write(row, 0, number, center)
-                worksheet.write(row, 1, member.name, text)
+                worksheet.write_string(row, 1, member.name or "", text)
                 for week_index, week in enumerate(weeks):
                     start_col = 2 + week_index * 5
                     attendance = attendance_by_week.get(week)

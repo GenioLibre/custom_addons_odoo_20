@@ -105,6 +105,7 @@
                                     <field name="member_status" />
                                 </group>
                                 <group>
+                                    <field name="is_member" />
                                     <field name="current_position" />
                                 </group>
                             </group>

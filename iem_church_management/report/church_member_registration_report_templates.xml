@@ -277,7 +277,7 @@
                             <td class="red-label">RED:</td>
                             <td>
                                 <div class="line">
-                                    <span class="red-name" t-esc="o.red_id.display_name or ''"/>
+                                    <span class="red-name" t-out="o.red_id.display_name or ''"/>
                                 </div>
                             </td>
                         </tr>
@@ -292,34 +292,34 @@
                                 <th class="center">Nombres Completos</th>
                             </tr>
                             <tr>
-                                <td><span class="field-line" t-esc="apellido_paterno"/></td>
-                                <td><span class="field-line" t-esc="apellido_materno"/></td>
-                                <td><span class="field-line" t-esc="nombres_completos"/></td>
+                                <td><span class="field-line" t-out="apellido_paterno"/></td>
+                                <td><span class="field-line" t-out="apellido_materno"/></td>
+                                <td><span class="field-line" t-out="nombres_completos"/></td>
                             </tr>
                             <tr>
-                                <td><span class="label">D.N.I:</span> <span t-esc="dni_number"/></td>
-                                <td><span class="label">Pasaporte:</span> <span t-esc="passport_number"/></td>
-                                <td><span class="label">Celular:</span> <span t-esc="o.iem_mobile or ''"/></td>
+                                <td><span class="label">D.N.I:</span> <span t-out="dni_number"/></td>
+                                <td><span class="label">Pasaporte:</span> <span t-out="passport_number"/></td>
+                                <td><span class="label">Celular:</span> <span t-out="o.iem_mobile or ''"/></td>
                             </tr>
                             <tr>
-                                <td><span class="label">Fijo:</span> <span t-esc="o.phone or ''"/></td>
-                                <td colspan="2"><span class="label">Dirección:</span> <span t-esc="o.street or ''"/></td>
+                                <td><span class="label">Fijo:</span> <span t-out="o.phone or ''"/></td>
+                                <td colspan="2"><span class="label">Dirección:</span> <span t-out="o.street or ''"/></td>
                             </tr>
                             <tr>
-                                <td><span class="label">Departamento:</span> <span t-esc="o.state_id.name or ''"/></td>
-                                <td><span class="label">Provincia:</span> <span t-esc="o.city or ''"/></td>
-                                <td><span class="label">Distrito:</span> <span t-esc="o.district or ''"/></td>
+                                <td><span class="label">Departamento:</span> <span t-out="o.state_id.name or ''"/></td>
+                                <td><span class="label">Provincia:</span> <span t-out="o.city or ''"/></td>
+                                <td><span class="label">Distrito:</span> <span t-out="o.district or ''"/></td>
                             </tr>
                             <tr>
-                                <td colspan="3"><span class="label">Referencia:</span> <span t-esc="o.ref or ''"/></td>
+                                <td colspan="3"><span class="label">Referencia:</span> <span t-out="o.ref or ''"/></td>
                             </tr>
                             <tr>
-                                <td colspan="3"><span class="label">Email:</span> <span t-esc="o.email or ''"/></td>
+                                <td colspan="3"><span class="label">Email:</span> <span t-out="o.email or ''"/></td>
                             </tr>
                             <tr>
-                                <td><span class="label">Fecha de Nacimiento:</span> <span t-esc="o.birth_date.strftime('%d/%m/%Y') if o.birth_date else ''"/></td>
-                                <td><span class="label">Estado Civil:</span> <span t-esc="marital_status_label"/></td>
-                                <td><span class="label">Sexo:</span> <span t-esc="gender_label"/></td>
+                                <td><span class="label">Fecha de Nacimiento:</span> <span t-out="o.birth_date.strftime('%d/%m/%Y') if o.birth_date else ''"/></td>
+                                <td><span class="label">Estado Civil:</span> <span t-out="marital_status_label"/></td>
+                                <td><span class="label">Sexo:</span> <span t-out="gender_label"/></td>
                             </tr>
                             <tr>
                                 <td colspan="3"><span class="label">Grado de Instrucción:</span></td>
@@ -336,12 +336,12 @@
                                 <td><span class="label">Distrito:</span></td>
                             </tr>
                             <tr>
-                                <td colspan="3"><span class="label">Nacionalidad:</span> <span t-esc="o.country_id.name or ''"/></td>
+                                <td colspan="3"><span class="label">Nacionalidad:</span> <span t-out="o.country_id.name or ''"/></td>
                             </tr>
                             <tr>
                                 <td colspan="3">
                                     <span class="label">Cargo actual:</span>
-                                    <span t-esc="current_position_label"/>
+                                    <span t-out="current_position_label"/>
                                 </td>
                             </tr>
                         </table>
@@ -351,11 +351,11 @@
                         <div class="section-title">Datos de la Iglesia</div>
                         <table class="data-table">
                             <tr>
-                                <td style="width:60%"><span class="label">Discipulador:</span> <span t-esc="o.discipulado_id.discipulador_id.name or ''"/></td>
-                                <td rowspan="2" style="width:40%"><span class="label">Fecha de Conversión:</span> <span t-esc="o.spiritual_encounter_date.strftime('%d/%m/%Y') if o.spiritual_encounter_date else ''"/></td>
+                                <td style="width:60%"><span class="label">Discipulador:</span> <span t-out="o.discipulado_id.discipulador_id.name or ''"/></td>
+                                <td rowspan="2" style="width:40%"><span class="label">Fecha de Conversión:</span> <span t-out="o.spiritual_encounter_date.strftime('%d/%m/%Y') if o.spiritual_encounter_date else ''"/></td>
                             </tr>
                             <tr>
-                                <td><span class="label">Líder de Célula:</span> <span t-esc="o.celula_id.lider_id.name or ''"/></td>
+                                <td><span class="label">Líder de Célula:</span> <span t-out="o.celula_id.lider_id.name or ''"/></td>
                             </tr>
                         </table>
                     </div>
@@ -371,11 +371,11 @@
                                 <th style="width:10%" class="center">Vive</th>
                             </tr>
                             <tr t-foreach="family_rows" t-as="family_row">
-                                <td class="label"><t t-esc="family_row['label']"/></td>
-                                <td><t t-esc="family_row['name']"/></td>
-                                <td><t t-esc="family_row['birth_date']"/></td>
-                                <td><t t-esc="family_row['baptism_date']"/></td>
-                                <td><t t-esc="family_row['alive']"/></td>
+                                <td class="label"><t t-out="family_row['label']"/></td>
+                                <td><t t-out="family_row['name']"/></td>
+                                <td><t t-out="family_row['birth_date']"/></td>
+                                <td><t t-out="family_row['baptism_date']"/></td>
+                                <td><t t-out="family_row['alive']"/></td>
                             </tr>
                         </table>
                     </div>

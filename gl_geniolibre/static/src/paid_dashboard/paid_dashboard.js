@@ -1,7 +1,7 @@
 import { Component, onWillStart, proxy } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
-import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates";
+import { deserializeDate, deserializeDateTime, formatDate, formatDateTime } from "@web/core/l10n/dates";
 
 export class PaidMarketingDashboard extends Component {
     static template = "gl_geniolibre.PaidMarketingDashboard";
@@ -14,6 +14,9 @@ export class PaidMarketingDashboard extends Component {
             data: null,
             accountId: false,
             partnerId: false,
+            dateFrom: false,
+            dateTo: false,
+            preset: "this_month",
             loading: false,
             refreshing: false,
         });
@@ -23,10 +26,15 @@ export class PaidMarketingDashboard extends Component {
     async load() {
         this.state.loading = true;
         try {
-            this.state.data = await this.orm.call("project.marketing", "get_paid_dashboard_data", [], {
+            const data = await this.orm.call("project.marketing", "get_paid_dashboard_data", [], {
                 account_id: this.state.accountId || false,
                 partner_id: this.state.partnerId || false,
+                date_from: this.state.dateFrom || false,
+                date_to: this.state.dateTo || false,
             });
+            this.state.dateFrom = data.date_from;
+            this.state.dateTo = data.date_to;
+            this.state.data = data;
         } finally {
             this.state.loading = false;
         }
@@ -37,13 +45,69 @@ export class PaidMarketingDashboard extends Component {
         this.load();
     }
 
+    // ---- fechas ----
+    iso(d) {
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+    get presets() {
+        return [
+            ["this_month", "Este mes"],
+            ["last_month", "Mes pasado"],
+            ["last_7", "Últimos 7 días"],
+            ["last_30", "Últimos 30 días"],
+            ["this_year", "Este año"],
+        ];
+    }
+    applyPreset(key) {
+        const today = new Date();
+        const y = today.getFullYear();
+        const m = today.getMonth();
+        let from = new Date(y, m, 1);
+        let to = today;
+        if (key === "last_month") {
+            from = new Date(y, m - 1, 1);
+            to = new Date(y, m, 0);
+        } else if (key === "last_7" || key === "last_30") {
+            from = new Date(y, m, today.getDate() - (key === "last_7" ? 6 : 29));
+        } else if (key === "this_year") {
+            from = new Date(y, 0, 1);
+        }
+        this.state.preset = key;
+        this.state.dateFrom = this.iso(from);
+        this.state.dateTo = this.iso(to);
+        this.load();
+    }
+    showFrom(dateStr) {
+        const [y, m] = dateStr.split("-").map(Number);
+        this.state.preset = "custom";
+        this.state.dateFrom = this.iso(new Date(y, m - 1, 1));
+        this.state.dateTo = this.iso(new Date(y, m, 0));
+        this.load();
+    }
+    onDateChange(field, ev) {
+        if (!ev.target.value) {
+            return;
+        }
+        this.state[field] = ev.target.value;
+        this.state.preset = "custom";
+        this.load();
+    }
+    get periodLabel() {
+        const found = this.presets.find(([key]) => key === this.state.preset);
+        return found ? found[1] : "Rango elegido";
+    }
+
     async refreshNow() {
         this.state.refreshing = true;
         try {
             const res = await this.orm.call("project.marketing", "action_refresh_paid_dashboard", []);
+            const problems = res.failed || (res.daily_errors || []).length;
             this.notification.add(
-                `Actualizadas: ${res.done}` + (res.failed ? ` · Con error: ${res.failed}` : ""),
-                { type: res.failed ? "warning" : "success" }
+                `Publicaciones actualizadas: ${res.done}` +
+                    (res.failed ? ` · Con error: ${res.failed}` : "") +
+                    ((res.daily_errors || []).length ? ` · Métricas por día con error: ${res.daily_errors.join(" | ")}` : ""),
+                { type: problems ? "warning" : "success", sticky: Boolean(problems) }
             );
         } finally {
             this.state.refreshing = false;
@@ -63,6 +127,9 @@ export class PaidMarketingDashboard extends Component {
     pct(value) {
         return `${(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} %`;
     }
+    dateOnly(value) {
+        return value ? formatDate(deserializeDate(value)) : "—";
+    }
     date(value) {
         return value ? formatDateTime(deserializeDateTime(value)) : "—";
     }
@@ -72,7 +139,7 @@ export class PaidMarketingDashboard extends Component {
     }
     get budgetUsed() {
         const k = this.state.data.kpis;
-        return k.budget ? Math.min(100, (k.spend / k.budget) * 100) : 0;
+        return k.budget ? Math.min(100, (k.lifetime_spend / k.budget) * 100) : 0;
     }
 
     // ---- navegación ----
@@ -98,7 +165,16 @@ export class PaidMarketingDashboard extends Component {
     openState(state) {
         this.openPublications(state.label, [["marketing_state", "=", state.key]]);
     }
-    openAlert(alert) {
+    openCampaignState(state) {
+        this.action.doAction({
+            type: "ir.actions.act_window",
+            name: `Campañas ${state.label}`,
+            res_model: "marketing.meta.campaign",
+            views: [[false, "list"], [false, "form"]],
+            domain: [["id", "in", state.ids]],
+        });
+    }
+        openAlert(alert) {
         if (alert.count) {
             this.openPublications(alert.label, [["id", "in", alert.ids]]);
         }

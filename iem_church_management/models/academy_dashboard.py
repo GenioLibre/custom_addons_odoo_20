@@ -1,3 +1,5 @@
+from dateutil.relativedelta import relativedelta
+
 from odoo import fields, models, _
 
 
@@ -6,10 +8,26 @@ class IemAcademyDashboard(models.Model):
     _description = "IEM Academy Dashboard"
 
     name = fields.Char(string="Nombre", required=True)
-    demo_enrollment_count = fields.Integer(string="Inscripciones del mes", default=128, readonly=True)
-    demo_attendance_rate = fields.Float(string="Asistencia promedio", default=87.5, readonly=True)
-    demo_pending_payments = fields.Integer(string="Mensualidades pendientes", default=34, readonly=True)
-    demo_teachers_count = fields.Integer(string="Maestros activos", default=16, readonly=True)
+    month_enrollment_count = fields.Integer(string="Inscripciones del mes", compute="_compute_month_stats")
+    month_attendance_rate = fields.Float(string="Asistencia promedio", compute="_compute_month_stats", digits=(16, 1))
+
+    def _compute_month_stats(self):
+        month_start = fields.Date.context_today(self).replace(day=1)
+        next_month = month_start + relativedelta(months=1)
+        enrollments = self.env["academia.inscripcion.member"].search_count([
+            ("create_date", ">=", month_start), ("create_date", "<", next_month),
+        ])
+        attendance = self.env["academia.asistencia.line"]._read_group(
+            [("asistencia_id.attendance_date", ">=", month_start), ("asistencia_id.attendance_date", "<", next_month)],
+            groupby=["present"],
+            aggregates=["__count"],
+        )
+        counts = dict(attendance)
+        total = sum(counts.values())
+        rate = round(100.0 * counts.get(True, 0) / total, 1) if total else 0.0
+        for dashboard in self:
+            dashboard.month_enrollment_count = enrollments
+            dashboard.month_attendance_rate = rate
 
     def _coming_soon_action(self, title):
         self.ensure_one()
