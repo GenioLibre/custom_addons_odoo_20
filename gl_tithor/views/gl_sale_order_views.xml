@@ -97,7 +97,7 @@
                                        readonly="done"/>
                                 <field name="printing_supplier_id" readonly="done"/>
                                 <field name="printing_pickup_date" readonly="done"/>
-                                <field name="printing_notes" readonly="done"/>
+                                <field name="printing_notes" string="Notas" readonly="done"/>
                             </group>
                             <div class="text-end mt-2">
                                 <button name="action_previous_stage" string="Volver a Diseño" type="object" class="btn-secondary me-2" invisible="done or state != 'printing'"/>
@@ -128,7 +128,7 @@
                             <group>
                                 <field name="delivery_date" readonly="done"/>
                                 <field name="delivery_type" readonly="done"/>
-                                <field name="delivery_notes" readonly="done"/>
+                                <field name="delivery_notes" string="Notas" readonly="done"/>
                                 <field name="delivery_voucher" widget="image" readonly="done"/>
                                 <field name="delivery_code" readonly="done"/>
                             </group>
