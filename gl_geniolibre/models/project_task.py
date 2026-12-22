@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-:
 import random, re, requests, base64, boto3, logging, html, time
+import os
 import subprocess
 import json
 import tempfile
@@ -644,10 +645,10 @@ class project_task(models.Model):
             return 0
 
         attachment = video_attachment[0]
-        if attachment.mimetype != "video/mp4" or not attachment.raw:
+        if attachment.mimetype != "video/mp4" or not attachment.file_size:
             return 0
 
-        return get_video_duration_ffprobe(attachment.raw)
+        return get_video_duration_ffprobe(attachment)
 
     @api.onchange('adjuntos_ids', 'tipo')
     def _onchange_tiktok_video_duration(self):
@@ -1303,6 +1304,7 @@ class project_task(models.Model):
     def write(self, vals):  
         vals = self._normalize_tiktok_privacy_vals(self._normalize_tiktok_commercial_vals(vals))
         preferred_attachment_orders = {}
+        video_durations = {}
         records_to_unschedule = self.env['project.task']
 
         # Al mover la tarea de etapa/estado se desprograma, salvo que el propio
@@ -1387,7 +1389,8 @@ class project_task(models.Model):
                             else:
 
                                 try:
-                                    duration_seconds = get_video_duration_ffprobe(attachment.raw)
+                                    duration_seconds = get_video_duration_ffprobe(attachment)
+                                    video_durations[attachment.id] = duration_seconds
                                     # Se calcula nuevamente por registro después
                                     # de super().write(); no modificar vals compartido
                                     # en una escritura múltiple.
@@ -1420,9 +1423,14 @@ class project_task(models.Model):
         if {'adjuntos_ids', 'tipo'} & set(vals.keys()):
             for rec in self:
                 if rec.tipo in ("video_stories", "video_reels") and rec.adjuntos_ids:
-                    rec.with_context(skip_tiktok_sync=True).write({
-                        "tiktok_video_duration": rec._calculate_video_duration_from_attachments()
-                    })
+                    first = rec._get_ordered_attachments()[:1]
+                    duration = video_durations.get(first.id)
+                    if duration is None:
+                        duration = rec._calculate_video_duration_from_attachments()
+                    if rec.tiktok_video_duration != duration:
+                        rec.with_context(skip_tiktok_sync=True).write({
+                            "tiktok_video_duration": duration
+                        })
                 elif rec.tipo not in ("video_stories", "video_reels"):
                     rec.with_context(skip_tiktok_sync=True).write({
                         "tiktok_video_duration": 0
@@ -3284,9 +3292,39 @@ def normalize_image_for_meta(file_bytes, file_name="image.jpg"):
         return file_bytes
 
 
+def _ffprobe_duration(path):
+    cmd = [
+        "ffprobe", "-v", "quiet", "-select_streams", "v:0",
+        "-show_entries", "format=duration", "-of", "json", path,
+    ]
+    # Lee solo la cabecera del archivo; el timeout evita que un archivo roto
+    # bloquee el worker.
+    output = subprocess.check_output(cmd, timeout=20)
+    info = json.loads(output.decode("utf-8"))
+    return int(float(info["format"]["duration"]))
+
+
 def get_video_duration_ffprobe(video):
+    """Duración en segundos de un video MP4.
+
+    ``video`` puede ser un ``ir.attachment`` (se lee directo del filestore,
+    sin cargar el archivo en memoria) o el contenido binario del video.
+    """
     try:
-        video_bytes = video.content
+        if isinstance(video, models.BaseModel):
+            video.ensure_one()
+            if (video.file_size or 0) > MAX_VIDEO_UPLOAD_BYTES:
+                raise ValidationError(
+                    f"El video supera el límite permitido de "
+                    f"{MAX_VIDEO_UPLOAD_BYTES // (1024 * 1024)} MB."
+                )
+            if video.store_fname:
+                path = video._full_path(video.store_fname)
+                if os.path.isfile(path):
+                    return _ffprobe_duration(path)
+            video = video.raw
+
+        video_bytes = getattr(video, "content", video)
         if len(video_bytes) > MAX_VIDEO_UPLOAD_BYTES:
             raise ValidationError(
                 f"El video supera el límite permitido de "
@@ -3295,26 +3333,7 @@ def get_video_duration_ffprobe(video):
         with tempfile.NamedTemporaryFile(delete=True, suffix=".mp4") as tmp:
             tmp.write(video_bytes)
             tmp.flush()
-
-            cmd = [
-                "ffprobe",
-                "-v",
-                "quiet",
-                "-select_streams",
-                "v:0",
-                "-show_entries",
-                "format=duration",
-                "-of",
-                "json",
-                tmp.name
-            ]
-
-            # 🔥 timeout de 3 segundos → evita loops infinitos
-            output = subprocess.check_output(cmd, timeout=3)
-            info = json.loads(output.decode("utf-8"))
-
-            duration = float(info["format"]["duration"])
-            return int(duration)
+            return _ffprobe_duration(tmp.name)
 
     except subprocess.TimeoutExpired:
         raise ValidationError("ffprobe demoró demasiado y fue detenido. El archivo puede estar corrupto.")
