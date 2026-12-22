@@ -339,6 +339,19 @@ class TestSocialMetrics(TransactionCase):
         with self.assertRaises(AccessError):
             report.with_user(internal).action_generate()
 
+    def test_who_can_delete_metrics(self):
+        system = new_test_user(self.env, login="gl_social_system", groups="base.group_user,base.group_system")
+        task_user = new_test_user(self.env, login="gl_social_nodelete",
+                                  groups="base.group_user,gl_geniolibre.group_project_task_user")
+        # Administrador de Odoo, aunque no esté en "Tareas: Administrador".
+        self.assertFalse(system.has_group("gl_geniolibre.group_project_task_admin"))
+        for model in ("gl.social.daily", "gl.social.post", "gl.social.reports"):
+            self.assertTrue(self.env[model].with_user(system).has_access("unlink"), model)
+            self.assertFalse(self.env[model].with_user(task_user).has_access("unlink"), model)
+        self._sync(2)
+        self._rows().with_user(system).unlink()
+        self.assertFalse(self._rows())
+
     def test_cron_only_active_marketing_clients(self):
         other = self.partner.copy({"facebook_page_id": "123"})
         other.sudo().facebook_page_access_token = "PAGE-TOKEN"
