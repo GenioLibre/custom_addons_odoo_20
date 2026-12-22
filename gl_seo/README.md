@@ -99,10 +99,57 @@ problemas con origen *IA*. No cambia la puntuación de la web, que sigue siendo 
 Una página no se vuelve a analizar hasta que cambie su contenido o pasen los *días sin tocar*.
 Botón **Analizar con IA** en la página (o en la lista, hasta 20) para hacerlo al momento.
 
+## Oportunidades de Search Console
+Sin IA y con los datos que ya se descargan (búsquedas × páginas de los últimos 28 días y los 28 anteriores),
+cada página de contenido recibe problemas de origen *Search Console*. No restan puntuación: son mejoras.
+
+| Código | Cuándo |
+|---|---|
+| `gsc_striking` | Búsquedas en posición 5-20 con 20 o más impresiones: a un empujón de los primeros puestos. |
+| `gsc_low_ctr` | En el top 10, con 50+ impresiones y un CTR 2 puntos por debajo de lo esperable para su posición. |
+| `gsc_zero_clicks` | 20+ impresiones y 0 clics estando en el top 10. |
+| `gsc_title_gap` / `gsc_lead_gap` | El título o el primer párrafo no usan las palabras de la búsqueda principal. |
+| `gsc_decay` | Los clics bajaron un 25 % o más frente a los 28 días anteriores (con 10+ clics antes). |
+| `gsc_cannibal` | Dos o más páginas se reparten las impresiones de la misma búsqueda. |
+
+`gsc_low_ctr`, `gsc_zero_clicks` y `gsc_title_gap` generan propuesta de título/meta; la IA recibe las
+búsquedas reales, las palabras que faltan y los títulos de las otras páginas para no repetirlos.
+Las búsquedas de cada página se ven en la pestaña **Búsquedas** de la página.
+
+## Otras reglas
+* **Entre páginas:** títulos, metas y H1 duplicados; canonical que apunta a una página con noindex.
+* **Por página:** soft 404 (responde 200 pero dice "no encontrada"), noindex también por cabecera
+  X-Robots-Tag, `nosnippet`, varias etiquetas title/description, sin viewport, canonical relativo o http://,
+  autor y fecha en artículos.
+* **Texto oculto con órdenes para IA** (`hidden_ai_instructions`): comentarios o elementos ocultos que dicen
+  "ignora las instrucciones…". Es spam para Google y suele indicar un hackeo. Además, el texto oculto no se
+  envía a la IA y los prompts le indican que ignore cualquier instrucción del contenido.
+* **Confianza (E-E-A-T):** enlaces a Quiénes somos, Contacto, Privacidad y Términos.
+* **Bots en robots.txt** (lectura según RFC 9309): bloquear Googlebot/Bingbot es crítico; bloquear bots de
+  búsqueda con IA (OAI-SearchBot, Claude-SearchBot, PerplexityBot…) saca la web de sus respuestas; bloquear
+  los de entrenamiento (GPTBot, ClaudeBot, Google-Extended…) es una decisión válida. Si robots.txt no aplica
+  la *Política bots IA* de la web, se propone corregirlo.
+
+## Mantenimiento de reglas
+Parte de las reglas se adaptó del proyecto [everyinfra/seo-skills](https://github.com/everyinfra/seo-skills)
+(licencia Apache-2.0). El módulo **no depende** de ese código: tiene su propia versión.
+
+En **Ajustes > SEO > Reglas SEO** se ve de qué versión salen y cuándo se revisaron. El botón **Buscar cambios
+en las reglas** (y un cron semanal) consulta la API pública de GitHub y lista qué archivos de origen cambiaron
+desde entonces, con la parte de `gl_seo` que hay que revisar. Para actualizar:
+
+1. Leer los cambios listados (enlace a cada archivo y a la comparación completa).
+2. Ajustar la constante o la regla indicada. Los umbrales están al principio de cada archivo:
+   `services/gsc_insights.py`, `services/robots_policy.py` (y `AI_BOTS` del plugin si cambian los bots),
+   `services/rules.py`, `services/ai_client.py` (`DEPRECATED_SIGNALS`, `SLOP_TERMS`).
+3. Cambiar `UPSTREAM_COMMIT`, `UPSTREAM_DATE` y `RULES_REVIEWED` en `services/rules_source.py`.
+
+Los umbrales son criterio de ese proyecto, no de Google: sirven para priorizar.
+
 ## Control de consumo de tokens
-* La IA nunca recibe HTML: solo JSON resumido (título, meta, H1, 500 caracteres de texto,
-  búsquedas reales de GSC, problemas).
-* Solo se procesan páginas con problemas de título/meta, ordenadas por impresiones,
+* La IA nunca recibe HTML: solo JSON resumido (título, meta, H1, primer párrafo, búsquedas reales de GSC,
+  problemas). Las búsquedas se descargan una vez por auditoría para todo el sitio, no página a página.
+* Solo se procesan páginas con problemas de título/meta (o de CTR en Search Console), ordenadas por impresiones,
   hasta *Máx. páginas por auditoría a la IA* (15 por defecto).
 * *Días sin tocar una página tras un cambio* (30) evita reescribir antes de medir.
 * El consumo real queda en cada auditoría (campo *Tokens IA* y nota con el desglose por modelo).
@@ -112,3 +159,8 @@ Botón **Analizar con IA** en la página (o en la lista, hasta 20) para hacerlo 
   proteger el acceso a la base de datos y los backups).
 * El plugin solo responde a usuarios con `manage_options`.
 * Cada cambio guarda el valor original que devuelve WordPress -> **Revertir** con un clic.
+
+## Créditos
+Reglas de Search Console, lectura de robots.txt, soft 404, duplicados, E-E-A-T y listas de los prompts
+adaptadas de [everyinfra/seo-skills](https://github.com/everyinfra/seo-skills), © EveryInfra, licencia
+Apache-2.0. Cada archivo adaptado lo indica en su cabecera.

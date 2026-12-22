@@ -10,8 +10,8 @@ import requests
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
-from ..services import rules
-from ..services.ai_client import AiClient, AiError
+from ..services import gsc_insights, rules, rules_source
+from ..services.ai_client import AiClient, AiError, slop_hits
 from ..services.crawler import Crawler
 from ..services.google_client import GoogleClient, GoogleError
 from ..services.wp_client import WpClient, WpError
@@ -19,7 +19,10 @@ from ..services.wp_client import WpClient, WpError
 _logger = logging.getLogger(__name__)
 MANAGER = 'gl_seo.group_gl_seo_manager'
 
-META_CODES = {'title_missing', 'title_short', 'title_long', 'desc_missing', 'desc_length'}
+META_CODES = {'title_missing', 'title_short', 'title_long', 'desc_missing', 'desc_length', 'dup_title', 'dup_desc',
+              'gsc_low_ctr', 'gsc_zero_clicks', 'gsc_title_gap'}
+ROBOTS_CODES = {'ai_policy_mismatch', 'ai_search_blocked', 'ai_user_blocked', 'robots_no_sitemap', 'robots_missing'}
+GSC_QUERY_ROWS = 10000
 GSC_DELAY_DAYS = 3  # Search Console tarda ~2-3 días en consolidar datos
 
 
@@ -210,6 +213,24 @@ class GlSeoWebsite(models.Model):
             if not Cron._commit_progress(1):
                 break
 
+    @api.model
+    def _check_rules_source(self, raise_errors=False):
+        """Pregunta a GitHub si cambiaron los archivos de los que salen las reglas adaptadas.
+
+        Guarda la fecha y el informe en parámetros del sistema. Devuelve cuántos archivos cambiaron.
+        """
+        icp = self.env['ir.config_parameter'].sudo()
+        try:
+            res = rules_source.check_updates()
+        except rules_source.RulesSourceError as e:
+            if raise_errors:
+                raise UserError(str(e))
+            _logger.info('GL SEO: comprobación de reglas fallida: %s', e)
+            return 0
+        icp.set_str('gl_seo.rules_check_date', fields.Datetime.to_string(fields.Datetime.now()))
+        icp.set_str('gl_seo.rules_check_result', rules_source.format_report(res))
+        return len(res['changed'])
+
     # ============================================================== ciclo
     def _run_cycle(self):
         """Métricas -> rastreo -> reglas -> propuestas IA -> resumen."""
@@ -220,18 +241,28 @@ class GlSeoWebsite(models.Model):
         try:
             site = self._crawl_and_store(audit)
             site.update(self._sync_metrics())
+            site['ai_policy'] = self.ai_policy
+            gsc_rows = site.pop('gsc_rows', None) or []
             site_issues = rules.site_rules(site)
             audit._add_issues(site_issues)
             page_issues = {}
+            content = {}
             for page in self.page_ids.filtered(lambda p: p.last_audit_id == audit):
                 raw = json.loads(page.raw_data or '{}')
+                raw['wp_type'] = page.wp_type
                 if page.is_technical:
                     # Las páginas técnicas no cuentan para la puntuación: solo se comprueba que no se indexen.
                     audit._add_issues(rules.technical_rules(raw, page.technical_reason, bool(page.wp_id)), page=page)
                     continue
                 iss = rules.page_rules(raw)
                 page_issues[page.url] = iss
-                audit._add_issues(iss, page=page)
+                if page.status_code == 200:
+                    content[page.url] = (page, raw)
+            for url, iss in rules.cross_page_rules({u: v[1] for u, v in content.items()}).items():
+                page_issues[url] += iss
+            for page in self.page_ids.filtered(lambda p: p.url in page_issues):
+                audit._add_issues(page_issues[page.url], page=page)
+            self._add_gsc_issues(audit, content, gsc_rows)
             try:
                 ai = self._get_ai_client()
             except AiError as e:
@@ -276,12 +307,20 @@ class GlSeoWebsite(models.Model):
         if self.gsc_site_url and g.session:
             try:
                 vals.update(g.gsc_totals(self.gsc_site_url, start, end))
-                by_page = g.gsc_by_page(self.gsc_site_url, start, end)
+                by_page = {gsc_insights.url_key(k): v for k, v in g.gsc_by_page(self.gsc_site_url, start, end).items()}
+                prev = {gsc_insights.url_key(k): v for k, v in g.gsc_by_page(
+                    self.gsc_site_url, start - timedelta(days=28), start - timedelta(days=1)).items()}
+                out['gsc_rows'] = g.gsc_query(self.gsc_site_url, start, end, dimensions=['query', 'page'],
+                                              row_limit=GSC_QUERY_ROWS)
+                queries = gsc_insights.group_by_page(out['gsc_rows'])
                 for page in self.page_ids:
-                    row = by_page.get(page.url) or by_page.get(page.url.rstrip('/') + '/') or {}
+                    key = gsc_insights.url_key(page.url)
+                    row = by_page.get(key) or {}
                     page.write({
                         'gsc_clicks': row.get('clicks', 0), 'gsc_impressions': row.get('impressions', 0),
                         'gsc_ctr': row.get('ctr', 0) * 100, 'gsc_position': row.get('position', 0),
+                        'gsc_clicks_prev': (prev.get(key) or {}).get('clicks', 0),
+                        'gsc_queries': json.dumps(queries.get(key, [])[:15], ensure_ascii=False),
                     })
             except GoogleError as e:
                 self.message_post(body='Search Console: %s' % e)
@@ -325,10 +364,13 @@ class GlSeoWebsite(models.Model):
                 page_num += 1
         urls = [u for u in urls if not rules.is_excluded(u, self.exclude_patterns)]
         Page = self.env['gl.seo.page']
+        trust = set()
         for url in urls:
             data = crawler.analyze_page(url)
             if url.rstrip('/') == self.url.rstrip('/'):
                 site['home_schema_types'] = data.get('schema_types', [])
+                site['home'] = {'lang': data.get('lang'), 'viewport': data.get('viewport')}
+            trust.update(data.get('trust_links') or [])
             page = Page.search([('website_id', '=', self.id), ('url', '=', url)], limit=1)
             wp = wp_map.get(url.rstrip('/'), {})
             vals = {
@@ -350,7 +392,8 @@ class GlSeoWebsite(models.Model):
                 'wp_type': wp.get('type') or False,
                 'focus_keyword': wp.get('focus_keyword') or False,
                 'technical_reason': rules.technical_reason(url, wp.get('special') or '') or False,
-                'robots_noindex': 'noindex' in (data.get('meta_robots') or '').lower(),
+                'robots_noindex': 'noindex' in ('%s %s' % (data.get('meta_robots') or '',
+                                                           data.get('x_robots_tag') or '')).lower(),
                 'yoast_noindex': bool(wp.get('noindex')),
             }
             vals['is_technical'] = bool(vals['technical_reason'])
@@ -362,6 +405,7 @@ class GlSeoWebsite(models.Model):
             else:
                 Page.create(vals)
         audit.pages_crawled = len(urls)
+        site['trust_links'] = sorted(trust)
         return site
 
     # ---------------------------------------------------------- propuestas
@@ -377,13 +421,6 @@ class GlSeoWebsite(models.Model):
         """Propuestas de la auditoría. Sin IA (ai=None) solo crea las deterministas (robots.txt)."""
         Proposal = self.env['gl.seo.proposal']
         biz = self._business_ctx()
-        g = None
-        try:
-            g = self._get_google_client()
-        except GoogleError:
-            pass
-        end = fields.Date.today() - timedelta(days=GSC_DELAY_DAYS)
-        start = end - timedelta(days=27)
 
         # 0) No indexar páginas técnicas (determinista, sin IA)
         open_noindex = set(Proposal.search([
@@ -406,16 +443,17 @@ class GlSeoWebsite(models.Model):
         used_titles = {(t or '').lower() for t in self.page_ids.mapped('title') if t}
         for page in (meta_pages[:self.ai_page_limit] if ai else []):
             raw = json.loads(page.raw_data or '{}')
-            queries = []
-            if g and g.session and self.gsc_site_url:
-                try:
-                    queries = g.gsc_top_queries(self.gsc_site_url, start, end, page_url=page.url, limit=8)
-                except GoogleError:
-                    queries = []
+            page_issues = audit.issue_ids.filtered(lambda i: i.page_id == page)
             ctx = dict(biz, url=page.url, title=page.title, meta_description=page.meta_description,
-                       h1=raw.get('h1'), excerpt=raw.get('excerpt', '')[:500], focus_keyword=page.focus_keyword,
-                       queries=queries,
-                       problemas=[i.message for i in audit.issue_ids if i.page_id == page])
+                       h1=raw.get('h1'), primer_parrafo=raw.get('lead') or raw.get('excerpt', '')[:400],
+                       focus_keyword=page.focus_keyword,
+                       queries=page._get_queries()[:8],
+                       search_console={'clics': page.gsc_clicks, 'impresiones': page.gsc_impressions,
+                                       'ctr': page.gsc_ctr, 'posicion': page.gsc_position},
+                       titulos_de_otras_paginas=[t for t in self.page_ids.filtered(
+                           lambda p: p != page and not p.is_technical).sorted(
+                           'gsc_impressions', reverse=True).mapped('title') if t][:15],
+                       problemas=page_issues.mapped('message'))
             try:
                 res = ai.page_meta(ctx)
             except AiError as e:
@@ -438,7 +476,7 @@ class GlSeoWebsite(models.Model):
                 'old_meta_description': page.meta_description,
                 'new_meta_description': new_desc or page.meta_description,
                 'old_focus_keyword': page.focus_keyword, 'new_focus_keyword': res.get('focus_keyword'),
-                'reason': res.get('reason'),
+                'reason': self._meta_reason(res.get('reason'), new_title, new_desc),
                 'clicks_before': page.gsc_clicks, 'impressions_before': page.gsc_impressions,
                 'position_before': page.gsc_position,
             })
@@ -473,13 +511,14 @@ class GlSeoWebsite(models.Model):
 
         # 3) robots.txt: política IA + sitemap (determinista, sin IA)
         codes = set(audit.issue_ids.mapped('code'))
+        fix_codes = set(audit.issue_ids.filtered('fixable').mapped('code'))
         limit = fields.Datetime.now() - timedelta(days=self.cooldown_days or 30)
 
         def open_site(ptype):
             return Proposal.search_count([
                 ('website_id', '=', self.id), ('proposal_type', '=', ptype), '|',
                 ('state', 'in', ('proposed', 'approved')), ('create_date', '>=', limit)])
-        if self.connection_state == 'ok' and codes & {'ai_policy_missing', 'robots_no_sitemap', 'robots_missing'} \
+        if self.connection_state == 'ok' and fix_codes & ROBOTS_CODES \
                 and self.ai_policy != 'unmanaged' and not open_site('robots'):
             current = self._wp().get_robots()
             extra = current.get('extra_rules') or ''
@@ -512,6 +551,13 @@ class GlSeoWebsite(models.Model):
                     'new_content': res['content'],
                 })
 
+    def _meta_reason(self, reason, title, desc):
+        hits = slop_hits('%s %s' % (title or '', desc or ''))
+        if hits:
+            reason = '%s\n%s' % (reason or '', self.env._('Revisar: contiene expresiones genéricas (%s).',
+                                                         ', '.join(hits)))
+        return reason
+
     # ------------------------------------------------------ análisis IA
     def _ai_audit_candidates(self, audit):
         """Páginas principales de contenido que toca analizar con IA en esta auditoría."""
@@ -534,13 +580,6 @@ class GlSeoWebsite(models.Model):
                 ai = self._get_ai_client()
             except AiError as e:
                 raise UserError(str(e))
-        g = None
-        try:
-            g = self._get_google_client()
-        except GoogleError:
-            pass
-        end = fields.Date.today() - timedelta(days=GSC_DELAY_DAYS)
-        start = end - timedelta(days=27)
         biz = self._business_ctx()
         Issue = self.env['gl.seo.issue']
         done = 0
@@ -548,12 +587,7 @@ class GlSeoWebsite(models.Model):
             if page.is_technical:
                 continue
             raw = json.loads(page.raw_data or '{}')
-            queries = []
-            if g and g.session and self.gsc_site_url:
-                try:
-                    queries = g.gsc_top_queries(self.gsc_site_url, start, end, page_url=page.url, limit=15)
-                except GoogleError:
-                    queries = []
+            queries = page._get_queries()
             ctx = dict(biz, url=page.url, titulo=page.title, meta_description=page.meta_description,
                        h1=raw.get('h1'), h2=raw.get('h2') or [], palabras=page.word_count,
                        enlaces_internos=raw.get('internal_links'), imagenes_sin_alt=page.img_missing_alt_count,
@@ -561,8 +595,9 @@ class GlSeoWebsite(models.Model):
                        texto=(raw.get('text_sample') or raw.get('excerpt') or '')[:4000],
                        search_console={'clics': page.gsc_clicks, 'impresiones': page.gsc_impressions,
                                        'ctr': page.gsc_ctr, 'posicion': page.gsc_position, 'busquedas': queries},
+                       primer_parrafo=raw.get('lead') or '',
                        problemas_detectados_por_reglas=[i.message for i in audit.issue_ids
-                                                        if i.page_id == page and i.source == 'rules'])
+                                                        if i.page_id == page and i.source in ('rules', 'gsc')])
             try:
                 res = ai.page_audit(ctx)
             except AiError as e:
@@ -590,6 +625,30 @@ class GlSeoWebsite(models.Model):
         if done:
             audit.message_post(body=self.env._('Análisis IA de %s página(s).', done))
         return done
+
+    def _add_gsc_issues(self, audit, content, gsc_rows):
+        """Oportunidades de Search Console por página (no restan puntuación: son mejoras, no errores)."""
+        if not self.gsc_site_url:
+            return
+        # Las búsquedas de marca (el nombre del dominio) no cuentan como canibalización.
+        host = re.sub(r'^https?://(www\.)?', '', self.url or '').split('/')[0].split('.')[0]
+        brand = [gsc_insights._fold(host.replace('-', ' '))] if len(host) >= 3 else []
+        cannibal = gsc_insights.cannibalization(gsc_rows, brand_terms=brand) if gsc_rows else {}
+        for url, (page, raw) in content.items():
+            if page.robots_noindex:
+                continue
+            found = gsc_insights.page_insights(
+                {'title': page.title, 'lead': raw.get('lead') or raw.get('excerpt', '')[:400],
+                 'meta_description': page.meta_description, 'clicks': page.gsc_clicks,
+                 'impressions': page.gsc_impressions, 'ctr': (page.gsc_ctr or 0) / 100.0,
+                 'position': page.gsc_position},
+                page._get_queries(), prev_clicks=page.gsc_clicks_prev,
+                cannibal=cannibal.get(gsc_insights.url_key(url)))
+            if found:
+                # Solo se automatizan los cambios de título/meta en páginas editables de WordPress.
+                for i in found:
+                    i['fixable'] = i['fixable'] and bool(page.wp_id)
+                audit._add_issues(found, page=page, source='gsc')
 
     def _auto_apply(self, audit):
         props = audit.proposal_ids.filtered(lambda p: p.state == 'proposed' and (

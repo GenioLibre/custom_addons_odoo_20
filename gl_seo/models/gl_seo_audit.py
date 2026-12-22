@@ -68,7 +68,7 @@ class GlSeoIssue(models.Model):
     message = fields.Char(required=True)
     recommendation = fields.Char()
     fixable = fields.Boolean(string='Automatizable')
-    source = fields.Selection([('rules', 'Reglas'), ('ai', 'IA')], string='Origen', default='rules',
+    source = fields.Selection([('rules', 'Reglas'), ('gsc', 'Search Console'), ('ai', 'IA')], string='Origen', default='rules',
                               required=True, index=True)
 
     @api.depends('severity')

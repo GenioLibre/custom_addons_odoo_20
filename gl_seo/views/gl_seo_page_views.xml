@@ -113,11 +113,18 @@
                             </group>
                             <field name="ai_summary" nolabel="1" readonly="1"/>
                         </page>
+                        <page string="Búsquedas" name="gsc" invisible="is_technical">
+                            <group>
+                                <field name="gsc_clicks_prev"/>
+                            </group>
+                            <field name="gsc_queries_display" nolabel="1" readonly="1"
+                                   placeholder="Sin datos de Search Console para esta página."/>
+                        </page>
                         <page string="Problemas">
                             <field name="issue_ids" readonly="1">
                                 <list>
                                     <field name="audit_id"/>
-                                    <field name="source" widget="badge" decoration-info="source == 'ai'"/>
+                                    <field name="source" widget="badge" decoration-info="source == 'ai'" decoration-success="source == 'gsc'"/>
                                     <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
                                            decoration-warning="severity == 'medium'"/>
                                     <field name="message"/>

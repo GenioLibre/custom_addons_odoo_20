@@ -15,6 +15,21 @@
                                     class="btn-primary" icon="download"/>
                         </setting>
                     </block>
+                    <block title="Reglas SEO" name="gl_seo_rules">
+                        <setting string="Origen de las reglas"
+                                 help="Parte de las reglas se adaptó de everyinfra/seo-skills (Apache-2.0). El botón consulta GitHub y avisa qué archivos de origen cambiaron desde esta versión y qué parte del módulo revisar. Se comprueba también cada semana.">
+                            <div class="content-group">
+                                <div class="row"><label for="gl_seo_rules_version" class="col-lg-4 o_light_label"/>
+                                    <field name="gl_seo_rules_version"/></div>
+                                <div class="row"><label for="gl_seo_rules_check_date" class="col-lg-4 o_light_label"/>
+                                    <field name="gl_seo_rules_check_date"/></div>
+                                <div class="row mt8" invisible="not gl_seo_rules_check_result">
+                                    <field name="gl_seo_rules_check_result" nolabel="1" class="text-break"/></div>
+                            </div>
+                            <button name="action_gl_seo_check_rules" type="object" string="Buscar cambios en las reglas"
+                                    class="btn-link" icon="sync"/>
+                        </setting>
+                    </block>
                     <block title="Inteligencia artificial (OpenAI-compatible)" name="gl_seo_ai">
                         <setting string="Endpoint" help="ChatGPT: https://api.openai.com · Ollama: http://IP:11434">
                             <field name="gl_seo_ai_base_url" placeholder="Vacío = sin IA (solo reglas)"/>

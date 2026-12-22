@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import json
+
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
@@ -34,6 +36,9 @@ class GlSeoPage(models.Model):
     gsc_impressions = fields.Integer(string='Impresiones (28d)')
     gsc_ctr = fields.Float(string='CTR %', digits=(5, 2))
     gsc_position = fields.Float(string='Posición', digits=(5, 1))
+    gsc_clicks_prev = fields.Integer(string='Clics (28d anteriores)')
+    gsc_queries = fields.Text(string='Búsquedas (JSON)', help='Búsquedas de Search Console de los últimos 28 días.')
+    gsc_queries_display = fields.Text(string='Búsquedas', compute='_compute_gsc_queries_display')
     is_technical = fields.Boolean(string='Página técnica', index=True,
                                   help='Carrito, checkout, mi cuenta, etiquetas, autor... No debería indexarse '
                                        'y no se audita como página de contenido.')
@@ -55,6 +60,19 @@ class GlSeoPage(models.Model):
         for rec in self:
             rec.title_length = len(rec.title or '')
             rec.meta_length = len(rec.meta_description or '')
+
+    def _get_queries(self):
+        self.ensure_one()
+        try:
+            return json.loads(self.gsc_queries or '[]')
+        except ValueError:
+            return []
+
+    def _compute_gsc_queries_display(self):
+        for rec in self:
+            rec.gsc_queries_display = '\n'.join(
+                '%s — %s impr., %s clics, pos. %s' % (q['query'], int(q['impressions']), int(q['clicks']),
+                                                       q['position']) for q in rec._get_queries()) or False
 
     def _compute_issue_count(self):
         for rec in self:

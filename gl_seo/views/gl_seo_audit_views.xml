@@ -53,7 +53,7 @@
                         <page string="Problemas" name="issues">
                             <field name="issue_ids">
                                 <list>
-                                    <field name="source" widget="badge" decoration-info="source == 'ai'"/>
+                                    <field name="source" widget="badge" decoration-info="source == 'ai'" decoration-success="source == 'gsc'"/>
                                     <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
                                            decoration-warning="severity == 'medium'"/>
                                     <field name="url" widget="url"/>
@@ -84,7 +84,7 @@
                 <field name="website_id"/>
                 <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
                        decoration-warning="severity == 'medium'"/>
-                <field name="source" widget="badge" decoration-info="source == 'ai'"/>
+                <field name="source" widget="badge" decoration-info="source == 'ai'" decoration-success="source == 'gsc'"/>
                 <field name="code" optional="hide"/>
                 <field name="url" widget="url"/>
                 <field name="message"/>
@@ -104,6 +104,7 @@
                 <filter name="filter_important" string="Críticos y altos" domain="[('severity', 'in', ('critical', 'high'))]"/>
                 <separator/>
                 <filter name="filter_rules" string="Reglas" domain="[('source', '=', 'rules')]"/>
+                <filter name="filter_gsc" string="Search Console" domain="[('source', '=', 'gsc')]"/>
                 <filter name="filter_ai" string="IA" domain="[('source', '=', 'ai')]"/>
                 <group>
                     <filter name="group_website" string="Web" context="{'group_by': 'website_id'}"/>

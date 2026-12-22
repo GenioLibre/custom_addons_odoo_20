@@ -2,6 +2,7 @@
 from odoo import fields, models
 from odoo.exceptions import UserError
 
+from ..services import rules_source
 from ..services.ai_client import AiError
 
 MANAGER = 'gl_seo.group_gl_seo_manager'
@@ -30,6 +31,31 @@ class ResConfigSettings(models.TransientModel):
         help='Contenido completo del archivo JSON de la cuenta de servicio (solo lectura).')
     gl_seo_psi_api_key = fields.Char(string='API key PageSpeed Insights', config_parameter='gl_seo.psi_api_key',
                                      groups=MANAGER)
+
+    gl_seo_rules_version = fields.Char(string='Versión de las reglas', compute='_compute_gl_seo_rules',
+                                       groups=MANAGER)
+    gl_seo_rules_check_date = fields.Char(string='Última comprobación', compute='_compute_gl_seo_rules',
+                                          groups=MANAGER)
+    gl_seo_rules_check_result = fields.Text(string='Resultado', compute='_compute_gl_seo_rules', groups=MANAGER)
+
+    def _compute_gl_seo_rules(self):
+        icp = self.env['ir.config_parameter'].sudo()
+        for rec in self:
+            rec.gl_seo_rules_version = rules_source.version_label()
+            rec.gl_seo_rules_check_date = icp.get_str('gl_seo.rules_check_date') or self.env._('Nunca')
+            rec.gl_seo_rules_check_result = icp.get_str('gl_seo.rules_check_result') or False
+
+    def action_gl_seo_check_rules(self):
+        self.ensure_one()
+        changed = self.env['gl.seo.website']._check_rules_source(raise_errors=True)
+        return {
+            'type': 'ir.actions.client', 'tag': 'display_notification',
+            'params': {'type': 'warning' if changed else 'success', 'sticky': bool(changed),
+                       'message': self.env._('%s archivo(s) de origen cambiaron: revisa el detalle en Ajustes.',
+                                             changed) if changed else
+                       self.env._('Las reglas están al día con el proyecto original.'),
+                       'next': {'type': 'ir.actions.client', 'tag': 'reload'}},
+        }
 
     def action_gl_seo_download_plugin(self):
         return {'type': 'ir.actions.act_url', 'url': '/gl_seo/plugin/download', 'target': 'download'}
