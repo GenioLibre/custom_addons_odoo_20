@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': "GenioLibre - Custom Development",
-    'version': '20.0.1.0.6',
+    'version': '20.0.1.0.7',
     'author': 'GenioLibre, Cybrosys Techno Solutions',
 
     'summary': """

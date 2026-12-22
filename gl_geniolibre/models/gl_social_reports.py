@@ -7,7 +7,7 @@ from markupsafe import Markup
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 
-from .gl_social_metrics import NETWORKS
+from .gl_social_metrics import HISTORY_DAYS, NETWORKS
 
 # Margen para que la pantalla responda antes del límite del servidor.
 GENERATE_SECONDS = 60
@@ -97,13 +97,26 @@ class gl_social_reports(models.Model):
         for network in connected:
             if network in errors:
                 notes.append(f"{labels[network]}: {errors[network]}")
-            data = summary.get(network) or {}
             if network == 'tiktok':
                 notes.append("TikTok: no entrega métricas por día; solo publicaciones y seguidores desde que se activó.")
             else:
-                missing = (self.date_end - self.date_start).days + 1 - data.get('dias_con_datos', 0)
-                if missing:
-                    notes.append(f"{labels[network]}: faltan {missing} días del período.")
+                saved = {row.date for row in Daily.sudo().search([
+                    ('partner_id', '=', self.partner_id.id), ('network', '=', network),
+                    ('date', '>=', self.date_start), ('date', '<=', self.date_end)])}
+                total = (self.date_end - self.date_start).days + 1
+                missing = {self.date_start + timedelta(days=i) for i in range(total)} - saved
+                oldest, last = Daily._available_range(network, self.date_start, self.date_end)
+                too_old = sum(day < oldest for day in missing)
+                not_closed = sum(day > last for day in missing)
+                pending = len(missing) - too_old - not_closed
+                if pending:
+                    notes.append(f"{labels[network]}: faltan {pending} días del período.")
+                if too_old:
+                    notes.append(
+                        f"{labels[network]}: {too_old} días son muy antiguos y ya no se pueden pedir "
+                        f"(solo se consultan los últimos {HISTORY_DAYS[network]}).")
+                if not_closed:
+                    notes.append(f"{labels[network]}: {not_closed} días del período todavía no terminan.")
         self.write({
             'report_generated': bool(summary),
             'generated_at': fields.Datetime.now(),

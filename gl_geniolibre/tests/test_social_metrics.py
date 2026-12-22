@@ -188,7 +188,7 @@ class TestSocialMetrics(TransactionCase):
         self.posts = [self._ig_post()]
         note = self._sync(5)["instagram"]
         self.assertNotIn("PAGE-TOKEN", note)
-        self.assertEqual(self._rows("instagram").mapped("date"), [self._day(i) for i in range(3)])
+        self.assertEqual(self._rows("instagram").mapped("date"), [self._day(i) for i in (0, 1, 2, 4, 5)])
         self.assertEqual(self._rows("instagram")[0].followers, 900)
         self.assertFalse(self._rows("instagram")[1]._has("followers"))
         self.assertTrue(self.Post.search([("external_id", "=", "p1")]), "Un día que falla no bloquea los posts")
@@ -232,6 +232,41 @@ class TestSocialMetrics(TransactionCase):
         self.assertFalse(self._rows("instagram"))
         self.assertFalse(self._sync(5))
         self.assertEqual(len(self._rows("instagram")), 6)
+
+    def _use_linkedin(self):
+        self.env["ir.config_parameter"].sudo().set_str("linkedin.access_token", "LI")
+        self.partner.sudo().linkedin_organization = self.env["linkedin.organization"].create(
+            {"name": "Org", "account_id": "55"})
+
+    def test_instagram_does_not_starve_other_networks(self):
+        """Instagram agota el tiempo: Facebook y LinkedIn ya deben estar guardados."""
+        self._use_linkedin()
+        self.partner.sudo().instagram_page_id = "ig1"
+        clock = MagicMock(side_effect=lambda: 1000 if any("ig1" in path for path, _p in self.calls) else 0)
+        with patch("odoo.addons.gl_geniolibre.models.gl_social_metrics.time.monotonic", clock):
+            notes = self._sync(29, deadline=60)
+        self.assertEqual(list(notes), ["instagram"])
+        self.assertEqual(len(self._rows("facebook")), 30)
+        self.assertEqual(len(self._rows("linkedin")), 3)
+        self.assertEqual(len(self._rows("instagram")), 10, "Lo hecho antes del corte se conserva")
+
+    def test_rejected_instagram_metric_is_asked_once(self):
+        self._use_instagram()
+        self.rejected = {"profile_views"}
+        self.assertFalse(self._sync(29))
+        # 1 junta rechazada + 9 sueltas del primer día + 29 días.
+        self.assertEqual(len(self._insight_calls()), 39)
+        self.assertEqual(len(self._rows("instagram")), 30)
+        self.assertFalse(any(row._has("profile_views") for row in self._rows("instagram")))
+
+    def test_report_explains_days_too_old(self):
+        self._use_instagram()
+        report = self.env["gl.social.reports"].create({
+            "partner_id": self.partner.id, "date_start": self._day(111), "date_end": self.last})
+        report.action_generate()
+        self.assertEqual(len(self._rows("instagram")), 90)
+        self.assertIn("22 días son muy antiguos", report.notes)
+        self.assertNotIn("faltan", report.notes)
 
     def test_tiktok_snapshot_and_videos(self):
         self.partner.sudo().write({"facebook_page_id": False, "tiktok_access_token": "TT"})
@@ -282,7 +317,8 @@ class TestSocialMetrics(TransactionCase):
         report = self.env["gl.social.reports"].create({
             "partner_id": self.partner.id, "date_start": self._day(1), "date_end": self.last + timedelta(days=2)})
         report.action_generate()
-        self.assertIn("faltan 2 días", report.notes)
+        self.assertIn("2 días del período todavía no terminan", report.notes)
+        self.assertNotIn("faltan", report.notes)
         with self.assertRaises(ValidationError):
             report.date_start = self.last + timedelta(days=9)
 

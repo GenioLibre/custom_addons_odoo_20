@@ -3,6 +3,7 @@
 por publicación. Al pedir un rango solo se consultan los días que faltan."""
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -23,8 +24,8 @@ NETWORKS = [("facebook", "Facebook"), ("instagram", "Instagram"), ("tiktok", "Ti
 META_TZ = ZoneInfo("America/Los_Angeles")
 # Días hacia atrás que se piden a cada red. TikTok no da métricas por día: solo la foto de hoy.
 HISTORY_DAYS = {"facebook": 365, "instagram": 90, "linkedin": 360, "tiktok": 1}
-# Días por consulta. Instagram solo da totales, así que se pide día por día.
-CHUNK_DAYS = {"facebook": 85, "instagram": 1, "linkedin": 85, "tiktok": 1}
+# Días por tramo. Instagram solo da totales: cada día es una consulta, varias a la vez.
+CHUNK_DAYS = {"facebook": 85, "instagram": 10, "linkedin": 85, "tiktok": 1}
 # Las redes ajustan los números recientes: un día se da por cerrado a los 3 días.
 SETTLE_DAYS = 3
 POST_SETTLE_DAYS = 30
@@ -32,6 +33,9 @@ POST_SETTLE_DAYS = 30
 POST_FRESH_HOURS = 6
 HTTP_TIMEOUT = 30
 MAX_PAGES = 50
+PARALLEL_REQUESTS = 5
+# Instagram va al final: hace muchas consultas y dejaría sin tiempo a las demás.
+SYNC_ORDER = ("facebook", "linkedin", "tiktok", "instagram")
 SYNC_ERRORS = (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError, AttributeError)
 
 SUM_METRICS = (
@@ -52,6 +56,14 @@ INSTAGRAM_POST_METRICS = {
     "views": "views", "reach": "reach", "total_interactions": "interactions", "likes": "likes",
     "comments": "comments", "shares": "shares", "saved": "saves",
 }
+
+
+class PartialDays(ValidationError):
+    """Parte de los días falló: `rows` trae los que sí llegaron."""
+
+    def __init__(self, message, rows):
+        super().__init__(message)
+        self.rows = rows
 
 
 def _utc(value):
@@ -76,9 +88,11 @@ def _meta_get(url, params=None):
     return payload
 
 
-def _meta_insights(url, metrics, params):
+def _meta_insights(url, metrics, params, rejected=None):
     """Pide varias métricas juntas. Si Meta rechaza alguna (código 100) las pide
-    una por una y descarta solo las rechazadas; cualquier otro error se propaga."""
+    una por una y descarta solo las rechazadas; cualquier otro error se propaga.
+    `rejected` recuerda las rechazadas para no repetir ese trabajo en cada consulta."""
+    metrics = [metric for metric in metrics if metric not in (rejected or ())]
     status, payload = _meta_request("GET", url, params={**params, "metric": ",".join(metrics)})
     if status == 200:
         return payload.get("data") or []
@@ -86,7 +100,28 @@ def _meta_insights(url, metrics, params):
         raise ValidationError(f"Meta: {sanitize_error_message(_meta_error_text(payload))}")
     if len(metrics) == 1:
         return []
-    return [item for metric in metrics for item in _meta_insights(url, [metric], params)]
+    found = {metric: _meta_insights(url, [metric], params) for metric in metrics}
+    # Si no llegó ninguna, el problema es de esta consulta y no de las métricas.
+    if rejected is not None and any(found.values()):
+        rejected.update(metric for metric, items in found.items() if not items)
+    return [item for items in found.values() for item in items]
+
+
+def _meta_insights_parallel(requests_list, metrics, rejected):
+    """Consulta varias URL a la vez. Devuelve, en orden, la lista de métricas o el
+    error de cada una. La primera va sola para saber qué métricas rechaza Meta."""
+    def fetch(request):
+        try:
+            return _meta_insights(request[0], metrics, request[1], rejected)
+        except SYNC_ERRORS as exc:
+            return exc
+
+    if not requests_list:
+        return []
+    first = fetch(requests_list[0])
+    # Los hilos solo hacen HTTP: nunca tocan la base de datos.
+    with ThreadPoolExecutor(PARALLEL_REQUESTS) as pool:
+        return [first, *pool.map(fetch, requests_list[1:])]
 
 
 def _insight_value(item):
@@ -207,9 +242,11 @@ class GlSocialDaily(models.Model):
         `deadline` (time.monotonic) corta el trabajo; lo pendiente queda para otra vez."""
         partner = partner.sudo()
         notes = {}
-        for network in self._connected_networks(partner):
-            if networks and network not in networks:
+        connected = self._connected_networks(partner)
+        for network in SYNC_ORDER:
+            if network not in connected or (networks and network not in networks):
                 continue
+            rejected = set()
             chunks = self._chunks(self._pending_days(partner, network, date_from, date_to), CHUNK_DAYS[network])
             errors = []
             finished = True
@@ -219,8 +256,14 @@ class GlSocialDaily(models.Model):
                         finished = False
                         break
                     with self.env.cr.savepoint():
-                        rows = getattr(self, f"_fetch_{network}_days")(partner, start, end)
+                        failure = None
+                        try:
+                            rows = getattr(self, f"_fetch_{network}_days")(partner, start, end, rejected)
+                        except PartialDays as exc:
+                            rows, failure = exc.rows, exc
                         self._store_days(partner, network, rows, start, end)
+                    if failure:
+                        raise failure
             except SYNC_ERRORS as exc:
                 errors.append(sanitize_error_message(exc))
             # Las publicaciones van aparte: un día que falla no las bloquea.
@@ -262,7 +305,7 @@ class GlSocialDaily(models.Model):
             raise ValidationError("No se configuró la versión del API de Meta/Facebook.")
         return f"https://graph.facebook.com/{version}/{path}"
 
-    def _fetch_facebook_days(self, partner, start, end):
+    def _fetch_facebook_days(self, partner, start, end, rejected):
         # Margen en los bordes: cada valor trae su end_time y lo que sobra se descarta.
         until = min(_meta_ts(end + timedelta(days=2)), int(time.time()))
         items = _meta_insights(self._graph_url(f"{partner.facebook_page_id}/insights"), list(FACEBOOK_METRICS), {
@@ -280,27 +323,40 @@ class GlSocialDaily(models.Model):
                     rows.setdefault((closed - timedelta(hours=1)).date(), {})[metric] = value["value"]
         return rows
 
-    def _fetch_instagram_days(self, partner, start, end):
+    def _fetch_instagram_days(self, partner, start, end, rejected):
         token = partner.facebook_page_access_token
-        items = _meta_insights(self._graph_url(f"{partner.instagram_page_id}/insights"), list(INSTAGRAM_METRICS), {
+        url = self._graph_url(f"{partner.instagram_page_id}/insights")
+        days = [end - timedelta(days=i) for i in range((end - start).days + 1)]
+        results = _meta_insights_parallel([(url, {
             "period": "day", "metric_type": "total_value", "access_token": token,
-            "since": _meta_ts(start), "until": _meta_ts(end + timedelta(days=1)) - 1,
-        })
-        values = {INSTAGRAM_METRICS[i["name"]]: _insight_value(i) for i in items if i.get("name") in INSTAGRAM_METRICS}
-        if not values:
-            raise ValidationError("Meta no devolvió métricas de Instagram.")
-        if end == self._last_closed_day():
+            "since": _meta_ts(day), "until": _meta_ts(day + timedelta(days=1)) - 1,
+        }) for day in days], list(INSTAGRAM_METRICS), rejected)
+        rows = {}
+        error = None
+        for day, items in zip(days, results):
+            if isinstance(items, Exception):
+                error = error or sanitize_error_message(items)
+                continue
+            values = {
+                INSTAGRAM_METRICS[i["name"]]: _insight_value(i) for i in items if i.get("name") in INSTAGRAM_METRICS}
+            if values:
+                rows[day] = values
+            else:
+                error = error or "Meta no devolvió métricas de Instagram."
+        if end == self._last_closed_day() and end in rows:
             account = _meta_get(self._graph_url(partner.instagram_page_id), {
                 "fields": "followers_count", "access_token": token,
             })
-            values["followers"] = account.get("followers_count")
-        return {end: values}
+            rows[end]["followers"] = account.get("followers_count")
+        if error:
+            raise PartialDays(error, rows)
+        return rows
 
-    def _fetch_tiktok_days(self, partner, start, end):
+    def _fetch_tiktok_days(self, partner, start, end, rejected):
         user = self._tiktok_request(partner, "GET", "user/info/", params={"fields": "follower_count"})["user"]
         return {end: {"followers": user.get("follower_count")}}
 
-    def _fetch_linkedin_days(self, partner, start, end):
+    def _fetch_linkedin_days(self, partner, start, end, rejected):
         interval = (
             f"&timeIntervals=(timeRange:(start:{_utc_ts(start) * 1000},"
             f"end:{_utc_ts(end + timedelta(days=1)) * 1000}),timeGranularityType:DAY)"
@@ -558,27 +614,40 @@ class GlSocialPost(models.Model):
             "until": int(end.replace(tzinfo=timezone.utc).timestamp()) - 1,
             "limit": 100, "access_token": token,
         })
+        rejected = {}
         for page in pages:
-            for post in page:
-                published = _utc(post["timestamp"])
-                if post["id"] in settled or not start <= published < end:
-                    continue
-                items = _meta_insights(
-                    Daily._graph_url(f"{post['id']}/insights"), list(INSTAGRAM_POST_METRICS), {"access_token": token})
-                values = {
-                    INSTAGRAM_POST_METRICS[i["name"]]: _insight_value(i)
-                    for i in items if i.get("name") in INSTAGRAM_POST_METRICS
-                }
-                is_reel = post.get("media_product_type") == "REELS"
-                yield {
-                    "likes": post.get("like_count"), "comments": post.get("comments_count"), **values,
-                    "external_id": post["id"], "published_at": published,
-                    "post_type": "reel" if is_reel else (post.get("media_type") or "").lower(),
-                    "message": post.get("caption"), "url": post.get("permalink"),
-                }
+            wanted = [
+                post for post in page
+                if post["id"] not in settled and start <= _utc(post["timestamp"]) < end
+            ]
+            # Agrupar por tipo: cada uno acepta métricas distintas.
+            wanted.sort(key=self._instagram_post_type)
+            for i in range(0, len(wanted), 2 * PARALLEL_REQUESTS):
+                batch = wanted[i:i + 2 * PARALLEL_REQUESTS]
+                for kind in dict.fromkeys(map(self._instagram_post_type, batch)):
+                    posts = [post for post in batch if self._instagram_post_type(post) == kind]
+                    results = _meta_insights_parallel(
+                        [(Daily._graph_url(f"{post['id']}/insights"), {"access_token": token}) for post in posts],
+                        list(INSTAGRAM_POST_METRICS), rejected.setdefault(kind, set()))
+                    for post, items in zip(posts, results):
+                        if isinstance(items, Exception):
+                            raise items
+                        values = {
+                            INSTAGRAM_POST_METRICS[i["name"]]: _insight_value(i)
+                            for i in items if i.get("name") in INSTAGRAM_POST_METRICS
+                        }
+                        yield {
+                            "likes": post.get("like_count"), "comments": post.get("comments_count"), **values,
+                            "external_id": post["id"], "published_at": _utc(post["timestamp"]), "post_type": kind,
+                            "message": post.get("caption"), "url": post.get("permalink"),
+                        }
             # La lista viene de la más nueva a la más antigua.
             if page and _utc(page[-1]["timestamp"]) < start:
                 return
+
+    @api.model
+    def _instagram_post_type(self, post):
+        return "reel" if post.get("media_product_type") == "REELS" else (post.get("media_type") or "").lower()
 
     def _fetch_tiktok_posts(self, partner, start, end, settled):
         cursor = int(end.replace(tzinfo=timezone.utc).timestamp()) * 1000
