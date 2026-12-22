@@ -70,6 +70,19 @@ for record in model.search([('tiktok_refresh_token', '!=', False)]):
             <field name="priority">10</field>
             <field name="user_id" ref="base.user_admin"/>
         </record>
+        <record id="ir_cron_sync_social_metrics" model="ir.cron">
+            <field name="name">GL Histórico de métricas sociales</field>
+            <field name="model_id" ref="model_gl_social_daily"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_sync_social_metrics()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <!-- 10:07 UTC: el día anterior ya cerró también en la hora del Pacífico que usa Meta. -->
+            <field name="nextcall" eval="(DateTime.utcnow() + timedelta(days=1)).strftime('%Y-%m-%d 10:07:00')"/>
+            <field name="active">True</field>
+            <field name="priority">12</field>
+            <field name="user_id" ref="base.user_root"/>
+        </record>
         <function model="project.marketing" name="_schedule_paid_refresh_cron"/>
     </data>
 </odoo>

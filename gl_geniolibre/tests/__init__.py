@@ -13,3 +13,4 @@ from . import test_project_marketing_flow
 from . import test_meta_token_renewal
 from . import test_meta_page_token
 from . import test_upload_and_post_fixes
+from . import test_social_metrics

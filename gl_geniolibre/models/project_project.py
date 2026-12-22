@@ -525,7 +525,7 @@ class project_project(models.Model):
 
                     return total
                 except requests.exceptions.RequestException as e:
-                    _logger.warning("Instagram insight fallo para %s con params %s: %s", metric_name, params, e)
+                    _logger.warning("Instagram insight fallo para %s: %s", metric_name, sanitize_error_message(e))
 
             return 0
 
@@ -565,7 +565,8 @@ class project_project(models.Model):
                     response.raise_for_status()
                     result = response.json()
                 except requests.exceptions.RequestException as e:
-                    _logger.warning("Instagram media insight fallo para %s (%s) metric %s: %s", media_id, media_type, metric_name, e)
+                    _logger.warning("Instagram media insight fallo para %s (%s) metric %s: %s", media_id, media_type, metric_name,
+                                    sanitize_error_message(e))
                     continue
 
                 for item in result.get('data', []):
@@ -2548,7 +2549,8 @@ def merge_final_linkedin_data(chunk_results):
         # totals
         totals = chunk.get("totals") or {}
         for k, v in totals.items():
-            if isinstance(v, (int, float)):
+            # Los seguidores son un total a la fecha, no se suman entre bloques.
+            if isinstance(v, (int, float)) and k != "page_followers":
                 final["totals"][k] = final["totals"].get(k, 0) + v
             else:
                 final["totals"][k] = v

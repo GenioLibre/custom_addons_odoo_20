@@ -76,6 +76,9 @@ def _numeric_metrics(payload):
         elif isinstance(value, list):
             for item in value[:30]:
                 walk(item, depth + 1)
+    # Un resumen propio separa totales y publicaciones: mezclar ambos pisaría los totales.
+    if isinstance(payload, dict) and isinstance(payload.get("totals"), dict):
+        payload = payload["totals"]
     walk(payload)
     return dict(list(values.items())[:30])
 
