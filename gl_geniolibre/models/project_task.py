@@ -1569,8 +1569,9 @@ class project_task(models.Model):
                 except (requests.exceptions.RequestException, ValidationError, ValueError, TypeError, KeyError) as e:
                     failures.append(f"{network}: {sanitize_error_message(e)}")
 
-            # Estado global: reflejar errores y procesos parciales sin dejar la tarea
-            # indefinidamente en Procesando cuando una red ya falló.
+            # Estado global: mientras una red siga en proceso, el cron debe seguir
+            # revisando aunque otra haya fallado (p. ej. un reel de Facebook que
+            # aún sube). El error se muestra cuando ya no queda nada pendiente.
             estados = []
             if "Facebook" in active:
                 estados.append((rec.fb_estado or "").strip().lower())
@@ -1581,15 +1582,22 @@ class project_task(models.Model):
             if "LinkedIn" in active:
                 estados.append((rec.li_estado or "").strip().lower())
 
-            if estados and any(e == "error" for e in estados):
+            pending = any(e in {"procesando", "revisando"} for e in estados)
+            if pending:
+                rec.post_estado = "Procesando"
+            elif "error" in estados:
                 rec.post_estado = "Error"
+                if from_cron:
+                    rec.state = "01_in_progress"
             elif estados and all(e == "publicado" for e in estados):
                 rec.post_estado = "Publicado"
-            elif estados and any(e in {"procesando", "revisando"} for e in estados):
-                rec.post_estado = "Procesando"
 
             if failures:
-                rec._cron_mark_error("Error al revisar el post", "\n".join(failures))
+                detail = "\n".join(failures)
+                if pending:
+                    rec.message_post(body=f"Error al revisar el post: {detail}", message_type='comment')
+                else:
+                    rec._cron_mark_error("Error al revisar el post", detail)
 
         return True
 

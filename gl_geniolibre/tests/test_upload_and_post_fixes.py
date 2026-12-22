@@ -107,6 +107,38 @@ class TestPostFixes(TransactionCase):
             task.revisar_post()
             self.assertEqual(post.call_count, 1, "Facebook no debe publicarse dos veces")
 
+    def test_facebook_reel_finishes_after_instagram_failure(self):
+        self.startPatcher(patch.object(project_task, "get_video_duration_ffprobe", return_value=7))
+        video = self.env["ir.attachment"].create({"name": "v.mp4", "raw": b"video", "mimetype": "video/mp4"})
+        task = self._task(
+            ["Facebook", "Instagram"], tipo="video_reels", fb_video_id="V1", fb_estado="Procesando",
+            inst_post_id="222", ig_estado="Procesando", state="03_approved",
+            adjuntos_ids=[Command.set(video.ids)],
+        )
+        phase = {"status": "in_progress"}
+
+        def fake_get(method, url, **kw):
+            if url.endswith("/222"):
+                return _response({"status_code": "ERROR"})
+            if url.endswith("/V1"):
+                return _response({"status": {"uploading_phase": phase}, "permalink_url": "/reel/V1/"})
+            return _response({"permalink_url": "/reel/V1/"})
+
+        Task = self.env["project.task"]
+        with patch.object(project_task, "_request_with_retries", side_effect=fake_get), \
+                patch.object(project_task.requests, "get", side_effect=lambda url, **kw: fake_get("GET", url, **kw)), \
+                patch.object(project_task.requests, "post", return_value=_response({"post_id": "P1"})) as post, \
+                mute_logger(TASK_LOGGER):
+            Task._cron_check_processing_posts()
+            self.assertEqual((task.ig_estado, task.fb_estado, task.post_estado), ("Error", "Revisando", "Procesando"))
+            self.assertIn("Instagram", task.message_ids[:1].body)
+            phase["status"] = "complete"
+            for _i in range(3):
+                Task._cron_check_processing_posts()
+        self.assertEqual((task.fb_post_id, task.fb_estado), ("P1", "Publicado"))
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual((task.post_estado, task.state), ("Error", "01_in_progress"))
+
     def _publish_story(self, task, finish, status=200):
         answers = [_response({"video_id": "V1", "upload_url": "https://up"}), _response({"success": True}),
                    _response(finish, status)]
