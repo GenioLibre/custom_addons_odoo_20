@@ -47,6 +47,17 @@ for record in model.search([('tiktok_refresh_token', '!=', False)]):
         <field name="priority">10</field>
         <field name="user_id" ref="base.user_root"/>
     </record>
+    <record id="ir_cron_meta_page_token_refresh" model="ir.cron">
+        <field name="name">GL Renovar tokens de página de Meta</field>
+        <field name="model_id" ref="base.model_res_partner"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_refresh_meta_page_tokens()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="active">True</field>
+        <field name="priority">11</field>
+        <field name="user_id" ref="base.user_root"/>
+    </record>
     <data noupdate="1">
         <record id="ir_cron_refresh_paid_publications" model="ir.cron">
             <field name="name">GL Actualizar Publicaciones Paga (23:00)</field>
