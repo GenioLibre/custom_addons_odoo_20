@@ -431,6 +431,10 @@
                                 </tr>
                             </table>
                         </div>
+                        <p t-if="'views_paid' in data['facebook_data']['totals']" class="text-center">
+                            Vistas orgánicas: <strong t-out="data['facebook_data']['totals']['views_organic']"/>
+                            · Vistas de anuncios: <strong t-out="data['facebook_data']['totals']['views_paid']"/>
+                        </p>
                         <div>
                             <h3>Resumen por Tipo de Publicación</h3>
                             <table>
@@ -670,6 +674,10 @@
                                 </tr>
                             </table>
                         </div>
+                        <p t-if="'views_paid' in data['instagram_data']['totals']" class="text-center">
+                            Vistas orgánicas: <strong t-out="data['instagram_data']['totals']['views_organic']"/>
+                            · Vistas de anuncios: <strong t-out="data['instagram_data']['totals']['views_paid']"/>
+                        </p>
                         <!-- Resumen por Tipo de Media -->
                         <div>
                             <h3>Resumen por Tipo de Media</h3>
@@ -1588,7 +1596,7 @@
                                                 <div class="interactions-container">
                                                     <div class="interaction-metric">
                                                         <div class="likes-count">
-                                                            <t t-out="camp['ctr'] * 100"/>%
+                                                            <t t-out="round(camp['ctr'] * 100, 2)"/>%
                                                         </div>
                                                         <div class="metric-label">CTR</div>
                                                     </div>
@@ -1622,7 +1630,7 @@
                                                     </div>
                                                     <div class="interaction-metric">
                                                         <div class="comments-count">
-                                                            <t t-out="camp['interaction_rate'] * 100"/>%
+                                                            <t t-out="round(camp['interaction_rate'] * 100, 2)"/>%
                                                         </div>
                                                         <div class="metric-label">Tasa de Interacción</div>
                                                     </div>
@@ -1970,6 +1978,21 @@
                     <p style="font-size:smaller;">Desarrollado por GenioLibre</p>
                 </div>
             </t>
+        </t>
+    </template>
+    <!-- El mismo PDF, desde los datos guardados en Métricas Sociales -->
+    <record id="gl_social_report_pdf" model="ir.actions.report">
+        <field name="name">Reporte de Marketing</field>
+        <field name="model">gl.social.reports</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">gl_geniolibre.gl_social_report_template</field>
+        <field name="print_report_name">'Reporte de Marketing - %s - %s' % (object.partner_id.name, object.date_end)</field>
+        <field name="paperformat_id" ref="paperformat_a4_no_vertical_margins"/>
+    </record>
+    <template id="gl_social_report_template">
+        <t t-foreach="docs" t-as="doc">
+            <t t-set="data" t-value="report_data[doc.id]"/>
+            <t t-call="gl_geniolibre.gl_print_marketing_report_template"/>
         </t>
     </template>
 </odoo>

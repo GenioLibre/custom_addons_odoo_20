@@ -69,6 +69,12 @@ class TestSocialMetrics(TransactionCase):
         metrics = params.get("metric", "").split(",")
         if set(metrics) & self.rejected:
             return meta_error("(#100) invalid metric", 100)
+        if params.get("breakdown") == "is_from_ads":
+            return FakeResponse({"data": [{"name": metrics[0], "values": [
+                {**value, "value": 4, "is_from_ads": "1"} for value in self._facebook_values(params)]}]})
+        if params.get("breakdown") == "media_product_type":
+            return FakeResponse({"data": [{"name": "views", "total_value": {"value": 5, "breakdowns": [
+                {"results": [{"dimension_values": ["AD"], "value": 2}]}]}}]})
         if path == "123/insights":
             return FakeResponse({"data": [
                 {"name": m, "values": self._facebook_values(params)} for m in metrics]})
@@ -130,7 +136,8 @@ class TestSocialMetrics(TransactionCase):
         return self.Daily._sync_range(self.partner, self._day(ago_from), self._day(ago_to), **kw)
 
     def _insight_calls(self):
-        return [params for path, params in self.calls if path.endswith("/insights")]
+        return [
+            params for path, params in self.calls if path.endswith("/insights") and "breakdown" not in params]
 
     def _use_instagram(self):
         self.partner.sudo().write({"facebook_page_id": False, "instagram_page_id": "ig1"})
@@ -141,6 +148,7 @@ class TestSocialMetrics(TransactionCase):
         rows = self._rows()
         self.assertEqual(sorted(rows.mapped("date")), [self._day(i) for i in range(9, -1, -1)])
         self.assertEqual(set(rows.mapped("views")), {10})
+        self.assertEqual((set(rows.mapped("views_paid")), set(rows.mapped("views_organic"))), ({4}, {6}))
         self.assertEqual(rows[0].unavailable, "followers_gained,likes,comments,shares,saves,clicks")
         self.assertEqual(len(self._insight_calls()), 1)
         # Rango cerrado y ya guardado: no se consulta ningún día.

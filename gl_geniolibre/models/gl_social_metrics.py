@@ -1,17 +1,22 @@
 # -*- coding: utf-8 -*-
 """Histórico propio de métricas sociales: una fila por cliente, red y día, y otra
 por publicación. Al pedir un rango solo se consultan los días que faltan."""
+import io
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from itertools import islice
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import requests
+from PIL import Image
+from PIL import WebPImagePlugin  # noqa: F401  Odoo no carga este formato, y TikTok lo usa
 
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
+from odoo.tools.binary import BinaryBytes
 
 from ..services.social_http import request_with_retries, response_error_message, sanitize_error_message
 from .project_marketing import _meta_error_text, _meta_request
@@ -34,12 +39,14 @@ POST_FRESH_HOURS = 6
 HTTP_TIMEOUT = 30
 MAX_PAGES = 50
 PARALLEL_REQUESTS = 5
+PICTURE_MAX_BYTES = 15 * 1024 * 1024
+PICTURE_SIZE = (480, 480)
 # Instagram va al final: hace muchas consultas y dejaría sin tiempo a las demás.
 SYNC_ORDER = ("facebook", "linkedin", "tiktok", "instagram")
 SYNC_ERRORS = (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError, AttributeError)
 
 SUM_METRICS = (
-    "followers_gained", "views", "profile_views", "interactions", "likes", "comments", "shares", "saves", "clicks",
+    "followers_gained", "views", "views_paid", "profile_views", "interactions", "likes", "comments", "shares", "saves", "clicks",
 )
 DAY_METRICS = ("followers", "reach", *SUM_METRICS)
 POST_METRICS = ("views", "reach", "interactions", "likes", "comments", "shares", "saves", "clicks")
@@ -56,6 +63,11 @@ INSTAGRAM_POST_METRICS = {
     "views": "views", "reach": "reach", "total_interactions": "interactions", "likes": "likes",
     "comments": "comments", "shares": "shares", "saved": "saves",
 }
+
+
+# Personas únicas: solo valen pedidas para todo el período (máximo 30 días por consulta).
+INSTAGRAM_RANGE_METRICS = ("reach", "accounts_engaged", "follows_and_unfollows")
+INSTAGRAM_RANGE_DAYS = 30
 
 
 class PartialDays(ValidationError):
@@ -132,6 +144,98 @@ def _insight_value(item):
     return values[0].get("value") if values else None
 
 
+def _facebook_paid_values(items):
+    """{end_time: vistas que vienen de anuncios} del corte is_from_ads. Meta omite los
+    valores en cero. Sin la marca del corte devuelve None: es "sin dato", no cero."""
+    paid = {}
+    marked = False
+    for item in items:
+        for value in item.get("values") or []:
+            entries = value["value"] if isinstance(value.get("value"), list) else [value]
+            for entry in entries:
+                flag = entry.get("is_from_ads", value.get("is_from_ads", item.get("is_from_ads")))
+                if flag is None or not isinstance(entry.get("value"), (int, float)):
+                    continue
+                marked = True
+                if str(flag).lower() in ("1", "true"):
+                    paid[value["end_time"]] = paid.get(value["end_time"], 0) + entry["value"]
+    if items and not marked:
+        _logger.warning("Corte is_from_ads con un formato desconocido: %s", str(items)[:300])
+    return paid if marked else None
+
+
+def _instagram_paid_views(items):
+    """Visualizaciones de anuncios del corte media_product_type, o None si no llegó."""
+    for item in items:
+        total = item.get("total_value") or {}
+        if total.get("value") == 0:
+            return 0
+        for breakdown in total.get("breakdowns") or []:
+            if "results" in breakdown:
+                return sum(
+                    int(result.get("value") or 0) for result in breakdown["results"]
+                    if "AD" in (result.get("dimension_values") or []))
+    return None
+
+
+def download_picture(url):
+    """Copia de una imagen en JPEG pequeño (el PDF no lee WEBP), o None si no se pudo.
+    Los enlaces de las redes vencen: por eso se guarda la copia."""
+    if not (url or "").startswith("https://"):
+        return None
+    try:
+        with requests.request("GET", url, timeout=10, stream=True) as response:
+            if response.status_code != 200:
+                return None
+            content = b""
+            for block in response.iter_content(65536):
+                content += block
+                if len(content) > PICTURE_MAX_BYTES:
+                    return None
+        with Image.open(io.BytesIO(content)) as picture:
+            picture.thumbnail(PICTURE_SIZE)
+            picture = picture.convert("RGBA")
+            canvas = Image.new("RGB", picture.size, "white")
+            canvas.paste(picture, mask=picture.getchannel("A"))
+        output = io.BytesIO()
+        canvas.save(output, "JPEG", quality=82)
+        return output.getvalue()
+    except (requests.exceptions.RequestException, OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        _logger.info("No se pudo copiar una imagen: %s", sanitize_error_message(exc))
+        return None
+
+
+def _linkedin_post_type(post):
+    content = post.get("content") or {}
+    images = (content.get("multiImage") or {}).get("images") or []
+    if images:
+        return "Carrusel" if len(images) > 1 else "Imagen"
+    if content.get("carousel"):
+        return "Carrusel"
+    if content.get("article"):
+        return "Enlace"
+    media_id = ((content.get("media") or {}).get("id") or "").lower()
+    for kind, label in (("video", "Video"), ("image", "Imagen"), ("document", "Documento")):
+        if f":{kind}:" in media_id:
+            return label
+    return "Post"
+
+
+def _linkedin_image_urn(post):
+    content = post.get("content") or {}
+    candidates = [
+        *(image.get("id") for image in (content.get("multiImage") or {}).get("images") or []),
+        (content.get("article") or {}).get("thumbnail"),
+        (content.get("media") or {}).get("id"),
+        *((card.get("media") or {}).get("id") for card in (content.get("carousel") or {}).get("cards") or []),
+    ]
+    for urn in candidates:
+        urn = urn.get("id") if isinstance(urn, dict) else urn
+        if urn and ":image:" in urn.lower():
+            return urn
+    return None
+
+
 class GlSocialMetricMixin(models.AbstractModel):
     _name = "gl.social.metric.mixin"
     _description = "Métricas sociales comunes"
@@ -180,6 +284,14 @@ class GlSocialDaily(models.Model):
     followers = fields.Integer("Seguidores", aggregator="max")
     followers_gained = fields.Integer("Seguidores nuevos")
     profile_views = fields.Integer("Visitas al perfil")
+    views_paid = fields.Integer("Visualizaciones pagadas", help="Las que vienen de anuncios.")
+    views_organic = fields.Integer("Visualizaciones orgánicas", compute="_compute_views_organic", store=True)
+
+    @api.depends("views", "views_paid", "unavailable")
+    def _compute_views_organic(self):
+        for day in self:
+            known = day._has("views") and day._has("views_paid")
+            day.views_organic = day.views - day.views_paid if known else 0
 
     _day_unique = models.Constraint(
         "unique(partner_id, network, date)", "Ya existe ese día para el cliente y la red.",
@@ -244,7 +356,7 @@ class GlSocialDaily(models.Model):
         notes = {}
         connected = self._connected_networks(partner)
         for network in SYNC_ORDER:
-            if network not in connected or (networks and network not in networks):
+            if network not in connected or (networks is not None and network not in networks):
                 continue
             rejected = set()
             chunks = self._chunks(self._pending_days(partner, network, date_from, date_to), CHUNK_DAYS[network])
@@ -308,10 +420,17 @@ class GlSocialDaily(models.Model):
     def _fetch_facebook_days(self, partner, start, end, rejected):
         # Margen en los bordes: cada valor trae su end_time y lo que sobra se descarta.
         until = min(_meta_ts(end + timedelta(days=2)), int(time.time()))
-        items = _meta_insights(self._graph_url(f"{partner.facebook_page_id}/insights"), list(FACEBOOK_METRICS), {
+        url = self._graph_url(f"{partner.facebook_page_id}/insights")
+        params = {
             "period": "day", "since": _meta_ts(start - timedelta(days=1)), "until": until,
             "access_token": partner.facebook_page_access_token,
-        })
+        }
+
+        def meta_day(end_time):
+            closed = _utc(end_time).replace(tzinfo=timezone.utc).astimezone(META_TZ)
+            return (closed - timedelta(hours=1)).date()
+
+        items = _meta_insights(url, list(FACEBOOK_METRICS), params)
         if not items:
             raise ValidationError("Meta no devolvió métricas de la página.")
         rows = {}
@@ -319,18 +438,34 @@ class GlSocialDaily(models.Model):
             metric = FACEBOOK_METRICS.get(item.get("name"))
             for value in item.get("values") or []:
                 if metric and isinstance(value.get("value"), (int, float)):
-                    closed = _utc(value["end_time"]).replace(tzinfo=timezone.utc).astimezone(META_TZ)
-                    rows.setdefault((closed - timedelta(hours=1)).date(), {})[metric] = value["value"]
+                    rows.setdefault(meta_day(value["end_time"]), {})[metric] = value["value"]
+        paid = _facebook_paid_values(_meta_insights(url, ["page_media_view"], {**params, "breakdown": "is_from_ads"}))
+        if paid is not None:
+            paid = {meta_day(end_time): value for end_time, value in paid.items()}
+            for day, values in rows.items():
+                if values.get("views") is not None:
+                    value = paid.get(day, 0)
+                    values["views_paid"] = value if value <= values["views"] else None
         return rows
 
     def _fetch_instagram_days(self, partner, start, end, rejected):
         token = partner.facebook_page_access_token
         url = self._graph_url(f"{partner.instagram_page_id}/insights")
         days = [end - timedelta(days=i) for i in range((end - start).days + 1)]
-        results = _meta_insights_parallel([(url, {
+        queries = [(url, {
             "period": "day", "metric_type": "total_value", "access_token": token,
             "since": _meta_ts(day), "until": _meta_ts(day + timedelta(days=1)) - 1,
-        }) for day in days], list(INSTAGRAM_METRICS), rejected)
+        }) for day in days]
+        results = _meta_insights_parallel(queries, list(INSTAGRAM_METRICS), rejected)
+        paid = {}
+        if not {"views", "views_paid"} & rejected:
+            answers = _meta_insights_parallel(
+                [(url, {**params, "breakdown": "media_product_type"}) for url, params in queries], ["views"], set())
+            paid = {
+                day: _instagram_paid_views(items) for day, items in zip(days, answers)
+                if not isinstance(items, Exception)}
+            if all(value is None for value in paid.values()):
+                rejected.add("views_paid")
         rows = {}
         error = None
         for day, items in zip(days, results):
@@ -340,7 +475,7 @@ class GlSocialDaily(models.Model):
             values = {
                 INSTAGRAM_METRICS[i["name"]]: _insight_value(i) for i in items if i.get("name") in INSTAGRAM_METRICS}
             if values:
-                rows[day] = values
+                rows[day] = {**values, "views_paid": paid.get(day)}
             else:
                 error = error or "Meta no devolvió métricas de Instagram."
         if end == self._last_closed_day() and end in rows:
@@ -382,14 +517,54 @@ class GlSocialDaily(models.Model):
             day_values(element)["followers_gained"] = sum(
                 int(gains.get(key) or 0) for key in ("organicFollowerGain", "paidFollowerGain"))
         if end == self._last_closed_day() and end in rows:
-            countries = [
-                country for element in self._linkedin_get(followers_url, optional=True).get("elements") or []
-                for country in element.get("followerCountsByGeoCountry") or []
-            ]
-            if countries:
-                rows[end]["followers"] = sum(
-                    int((c.get("followerCounts") or {}).get("organicFollowerCount") or 0) for c in countries)
+            rows[end]["followers"] = self._linkedin_followers(partner)
         return rows
+
+    @api.model
+    def _linkedin_followers(self, partner):
+        org = quote(f"urn:li:organization:{partner.id_linkedin_organization}", safe="")
+        countries = [
+            country for element in self._linkedin_get(
+                f"organizationalEntityFollowerStatistics?q=organizationalEntity&organizationalEntity={org}",
+                optional=True).get("elements") or []
+            for country in element.get("followerCountsByGeoCountry") or []
+        ]
+        return sum(
+            int((c.get("followerCounts") or {}).get("organicFollowerCount") or 0) for c in countries
+        ) if countries else None
+
+    # ------------------------------------------------------------------
+    # Datos que no salen de sumar días
+    # ------------------------------------------------------------------
+    @api.model
+    def _fetch_range_extras(self, partner, network, date_from, date_to):
+        """Personas únicas del período y datos de la cuenta a hoy, para el reporte."""
+        partner = partner.sudo()
+        if network == "tiktok":
+            return self._tiktok_request(partner, "GET", "user/info/", params={
+                "fields": "video_count,username,display_name,follower_count,following_count,likes_count"})["user"]
+        if network == "linkedin":
+            return {"followers_count": self._linkedin_followers(partner)}
+        if network != "instagram":
+            return {}
+        token = partner.facebook_page_access_token
+        account = _meta_get(self._graph_url(partner.instagram_page_id), {
+            "fields": "followers_count,media_count", "access_token": token})
+        result = {key: account.get(key) for key in ("followers_count", "media_count")}
+        start, last, rejected = date_from, min(date_to, self._last_closed_day()), set()
+        while start <= last:
+            end = min(last, start + timedelta(days=INSTAGRAM_RANGE_DAYS - 1))
+            items = _meta_insights(
+                self._graph_url(f"{partner.instagram_page_id}/insights"), list(INSTAGRAM_RANGE_METRICS), {
+                    "period": "day", "metric_type": "total_value", "access_token": token,
+                    "since": _meta_ts(start), "until": _meta_ts(end + timedelta(days=1)) - 1,
+                }, rejected)
+            for item in items:
+                value = _insight_value(item)
+                if isinstance(value, (int, float)):
+                    result[item["name"]] = result.get(item["name"], 0) + value
+            start = end + timedelta(days=1)
+        return result
 
     # ------------------------------------------------------------------
     # TikTok y LinkedIn
@@ -434,19 +609,26 @@ class GlSocialDaily(models.Model):
     # Resumen de un rango
     # ------------------------------------------------------------------
     @api.model
-    def _range_summary(self, partner, date_from, date_to):
+    def _range_records(self, partner, network, date_from, date_to):
+        """(días, publicaciones) guardados de una red en el rango."""
+        domain = [("partner_id", "=", partner.id), ("network", "=", network)]
+        return (
+            self.sudo().search(domain + [("date", ">=", date_from), ("date", "<=", date_to)], order="date"),
+            self.env["gl.social.post"].sudo().search(domain + [
+                ("published_at", ">=", datetime.combine(date_from, datetime.min.time())),
+                ("published_at", "<", datetime.combine(date_to + timedelta(days=1), datetime.min.time())),
+            ]),
+        )
+
+    @api.model
+    def _range_summary(self, partner, date_from, date_to, networks=None):
         """Resumen por red con lo guardado. El alcance va como promedio y máximo
         diario: sumar personas únicas de varios días daría un número falso."""
         result = {}
-        Post = self.env["gl.social.post"].sudo()
         for network, _label in NETWORKS:
-            domain = [("partner_id", "=", partner.id), ("network", "=", network)]
-            rows = self.sudo().search(
-                domain + [("date", ">=", date_from), ("date", "<=", date_to)], order="date")
-            posts = Post.search(domain + [
-                ("published_at", ">=", datetime.combine(date_from, datetime.min.time())),
-                ("published_at", "<", datetime.combine(date_to + timedelta(days=1), datetime.min.time())),
-            ])
+            if networks is not None and network not in networks:
+                continue
+            rows, posts = self._range_records(partner, network, date_from, date_to)
             if not rows and not posts:
                 continue
             totals = {}
@@ -457,6 +639,9 @@ class GlSocialDaily(models.Model):
                     totals[metric] = sum(known.mapped(metric))
                     if len(known) < len(rows):
                         partial.append(metric)
+            split = rows.filtered(lambda r: r._has("views") and r._has("views_paid"))
+            if split:
+                totals["views_organic"] = sum(split.mapped("views_organic"))
             reach = [r.reach for r in rows if r._has("reach")]
             if reach:
                 totals["reach_daily_average"] = round(sum(reach) / len(reach))
@@ -505,16 +690,19 @@ class GlSocialDaily(models.Model):
     def _cron_sync_social_metrics(self):
         """Cada noche completa los últimos 90 días de los clientes con proyecto de
         marketing activo. La primera vez trae el histórico; después, solo lo nuevo."""
+        Ads = self.env["gl.ads.daily"]
         partners = self.env["project.project"].sudo().search([
             ("project_type", "=", "marketing"), ("partner_id", "!=", False),
-        ]).partner_id.filtered(self._connected_networks)
+        ]).partner_id.filtered(lambda p: self._connected_networks(p) or Ads._connected_platforms(p))
         Cron = self.env["ir.cron"]
         remaining = Cron._commit_progress(remaining=len(partners))
         last = self._last_closed_day()
         for partner in partners:
             if not remaining:
                 break
-            self._sync_range(partner, last - timedelta(days=89), last, deadline=time.monotonic() + remaining)
+            deadline = time.monotonic() + remaining
+            Ads._sync_ads(partner, last - timedelta(days=89), last, deadline=deadline)
+            self._sync_range(partner, last - timedelta(days=89), last, deadline=deadline)
             remaining = Cron._commit_progress(1)
 
 
@@ -530,6 +718,7 @@ class GlSocialPost(models.Model):
     post_type = fields.Char("Tipo")
     message = fields.Char("Texto")
     url = fields.Char("Enlace")
+    image = fields.Image("Imagen", max_width=PICTURE_SIZE[0], max_height=PICTURE_SIZE[1])
 
     _post_unique = models.Constraint(
         "unique(partner_id, network, external_id)", "Ya existe esa publicación.",
@@ -550,18 +739,32 @@ class GlSocialPost(models.Model):
             key for key, p in existing.items()
             if p.fetched_at > min(fresh, p.published_at + timedelta(days=POST_SETTLE_DAYS))
         }
-        for post in getattr(self, f"_fetch_{network}_posts")(partner, start, end, settled):
-            row = existing.get(post["external_id"], self.sudo().browse())
-            vals = {
-                **row._metric_vals(POST_METRICS, post),
-                "published_at": post["published_at"], "post_type": post.get("post_type"),
-                "message": " ".join((post.get("message") or "").split())[:200] or "Sin texto", "url": post.get("url"),
+        posts = iter(getattr(self, f"_fetch_{network}_posts")(partner, start, end, settled))
+        while batch := list(islice(posts, 2 * PARALLEL_REQUESTS)):
+            wanted = {
+                post["external_id"]: post.get("picture_url") for post in batch
+                if post.get("picture_url") and not (
+                    post["external_id"] in existing
+                    and existing[post["external_id"]].with_context(bin_size=True).image)
             }
-            if row:
-                row.write(vals)
-            else:
-                existing[post["external_id"]] = self.sudo().create({
-                    "partner_id": partner.id, "network": network, "external_id": post["external_id"], **vals})
+            # Los hilos solo hacen HTTP: nunca tocan la base de datos.
+            with ThreadPoolExecutor(PARALLEL_REQUESTS) as pool:
+                pictures = dict(zip(wanted, pool.map(download_picture, wanted.values())))
+            for post in batch:
+                row = existing.get(post["external_id"], self.sudo().browse())
+                vals = {
+                    **row._metric_vals(POST_METRICS, post),
+                    "published_at": post["published_at"], "post_type": post.get("post_type"),
+                    "message": " ".join((post.get("message") or "").split())[:200] or "Sin texto",
+                    "url": post.get("url"),
+                }
+                if pictures.get(post["external_id"]):
+                    vals["image"] = BinaryBytes(pictures[post["external_id"]])
+                if row:
+                    row.write(vals)
+                else:
+                    existing[post["external_id"]] = self.sudo().create({
+                        "partner_id": partner.id, "network": network, "external_id": post["external_id"], **vals})
             if deadline and time.monotonic() > deadline:
                 return False
         return True
@@ -578,7 +781,7 @@ class GlSocialPost(models.Model):
     def _fetch_facebook_posts(self, partner, start, end, settled):
         page_id = partner.facebook_page_id
         pages = self._meta_pages(self.env["gl.social.daily"]._graph_url(f"{page_id}/feed"), {
-            "fields": "id,from,message,created_time,permalink_url,shares,attachments{type},"
+            "fields": "id,from,message,created_time,permalink_url,full_picture,shares,attachments{type},"
                       "comments.limit(0).summary(true),insights.metric(post_media_view,"
                       "post_total_media_view_unique,post_reactions_by_type_total)",
             "since": int(start.replace(tzinfo=timezone.utc).timestamp()),
@@ -600,7 +803,7 @@ class GlSocialPost(models.Model):
             yield {
                 "external_id": post["id"], "published_at": published,
                 "post_type": attachments[0].get("type") or "post", "message": post.get("message"),
-                "url": post.get("permalink_url"), "views": insights.get("post_media_view"),
+                "url": post.get("permalink_url"), "picture_url": post.get("full_picture"), "views": insights.get("post_media_view"),
                 "reach": insights.get("post_total_media_view_unique"), "likes": likes, "comments": comments,
                 "shares": shares,
                 # Sin reacciones conocidas la suma quedaría corta: mejor sin dato.
@@ -611,7 +814,8 @@ class GlSocialPost(models.Model):
         Daily = self.env["gl.social.daily"]
         token = partner.facebook_page_access_token
         pages = self._meta_pages(Daily._graph_url(f"{partner.instagram_page_id}/media"), {
-            "fields": "id,media_type,media_product_type,permalink,caption,timestamp,like_count,comments_count",
+            "fields": "id,media_type,media_product_type,permalink,caption,timestamp,like_count,"
+                      "comments_count,media_url,thumbnail_url",
             "since": int(start.replace(tzinfo=timezone.utc).timestamp()),
             "until": int(end.replace(tzinfo=timezone.utc).timestamp()) - 1,
             "limit": 100, "access_token": token,
@@ -642,6 +846,9 @@ class GlSocialPost(models.Model):
                             "likes": post.get("like_count"), "comments": post.get("comments_count"), **values,
                             "external_id": post["id"], "published_at": _utc(post["timestamp"]), "post_type": kind,
                             "message": post.get("caption"), "url": post.get("permalink"),
+                            # En los videos media_url es el MP4.
+                            "picture_url": post.get("thumbnail_url") or (
+                                None if post.get("media_type") == "VIDEO" else post.get("media_url")),
                         }
             # La lista viene de la más nueva a la más antigua.
             if page and _utc(page[-1]["timestamp"]) < start:
@@ -656,7 +863,7 @@ class GlSocialPost(models.Model):
         for _page in range(MAX_PAGES):
             data = self.env["gl.social.daily"]._tiktok_request(
                 partner, "POST", "video/list/", json={"max_count": 20, "cursor": cursor},
-                params={"fields": "id,title,create_time,share_url,video_description,"
+                params={"fields": "id,title,create_time,share_url,video_description,cover_image_url,"
                                   "like_count,comment_count,share_count,view_count"},
             )
             videos = data.get("videos") or []
@@ -668,6 +875,7 @@ class GlSocialPost(models.Model):
                 yield {
                     "external_id": video["id"], "published_at": published, "post_type": "video",
                     "message": video.get("video_description") or video.get("title"), "url": video.get("share_url"),
+                    "picture_url": video.get("cover_image_url"),
                     "views": video.get("view_count"), "likes": likes, "comments": comments, "shares": shares,
                     "interactions": likes + comments + shares,
                 }
@@ -689,12 +897,21 @@ class GlSocialPost(models.Model):
                 if (published and start <= published < end and post["id"] not in settled
                         and post.get("lifecycleState") == "PUBLISHED"):
                     posts[post["id"]] = {
-                        "external_id": post["id"], "published_at": published, "post_type": "post",
-                        "message": post.get("commentary"),
+                        "external_id": post["id"], "published_at": published,
+                        "post_type": _linkedin_post_type(post), "image_urn": _linkedin_image_urn(post),
+                        "message": post.get("commentary")
+                        or ((post.get("content") or {}).get("article") or {}).get("title"),
                         "url": f"https://www.linkedin.com/feed/update/{post['id']}",
                     }
             if len(elements) < 100:
                 break
+        images = list(dict.fromkeys(post["image_urn"] for post in posts.values() if post["image_urn"]))
+        for i in range(0, len(images), 20):
+            found = Daily._linkedin_get(
+                f"images?ids=List({','.join(quote(urn, safe='') for urn in images[i:i + 20])})", optional=True)
+            for post in posts.values():
+                image = (found.get("results") or {}).get(post["image_urn"]) or {}
+                post["picture_url"] = image.get("downloadUrl") or post.get("picture_url")
         for kind, param in (("share", "shares"), ("ugcPost", "ugcPosts")):
             urns = [urn for urn in posts if f":{kind}:" in urn]
             for i in range(0, len(urns), 20):

@@ -12,6 +12,8 @@
                 <field name="followers"/>
                 <field name="followers_gained" optional="show"/>
                 <field name="views" sum="Total"/>
+                <field name="views_organic" sum="Total" optional="show"/>
+                <field name="views_paid" sum="Total" optional="show"/>
                 <field name="reach"/>
                 <field name="interactions" sum="Total"/>
                 <field name="profile_views" optional="show"/>
@@ -100,6 +102,54 @@
         <field name="view_mode">list,pivot</field>
     </record>
 
+    <!-- Anuncios -->
+    <record id="view_gl_ads_daily_list" model="ir.ui.view">
+        <field name="name">gl.ads.daily.list</field>
+        <field name="model">gl.ads.daily</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0">
+                <field name="date"/>
+                <field name="partner_id"/>
+                <field name="platform" widget="badge"/>
+                <field name="level"/>
+                <field name="campaign_name"/>
+                <field name="name"/>
+                <field name="spend" sum="Total"/>
+                <field name="currency"/>
+                <field name="impressions" sum="Total"/>
+                <field name="clicks" sum="Total"/>
+                <field name="all_conversions" optional="hide"/>
+                <field name="fetched_at" optional="hide"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_gl_ads_daily_search" model="ir.ui.view">
+        <field name="name">gl.ads.daily.search</field>
+        <field name="model">gl.ads.daily</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="partner_id"/>
+                <field name="campaign_name"/>
+                <field name="name"/>
+                <filter name="totals" string="Total del día" domain="[('level', '=', 'account')]"/>
+                <filter name="campaigns" string="Campañas y conjuntos" domain="[('level', 'in', ('campaign', 'adset'))]"/>
+                <filter name="keywords" string="Palabras clave" domain="[('level', '=', 'keyword')]"/>
+                <separator/>
+                <filter name="date" string="Día" date="date"/>
+                <filter name="group_partner" string="Cliente" context="{'group_by': 'partner_id'}"/>
+                <filter name="group_platform" string="Plataforma" context="{'group_by': 'platform'}"/>
+                <filter name="group_campaign" string="Campaña" context="{'group_by': 'campaign_name'}"/>
+            </search>
+        </field>
+    </record>
+    <record id="action_gl_ads_daily" model="ir.actions.act_window">
+        <field name="name">Anuncios por día</field>
+        <field name="res_model">gl.ads.daily</field>
+        <field name="view_mode">list,pivot</field>
+        <!-- Cada nivel repite el gasto del otro: siempre se mira uno a la vez. -->
+        <field name="context">{'search_default_campaigns': 1}</field>
+    </record>
+
     <!-- Resumen de un rango -->
     <record id="view_gl_social_reports_list" model="ir.ui.view">
         <field name="name">gl.social.reports.list</field>
@@ -122,6 +172,12 @@
                 <header>
                     <button name="action_generate" type="object" string="Generar" class="btn-primary"
                             groups="gl_geniolibre.group_project_task_user,gl_geniolibre.group_project_task_admin"/>
+                    <button name="action_print_report" type="object" string="PDF" class="btn-secondary"
+                            invisible="not report_json"/>
+                    <button name="action_report_json" type="object" string="JSON para IA" class="btn-secondary"
+                            invisible="not report_json"
+                            groups="gl_geniolibre.group_project_task_user,gl_geniolibre.group_project_task_admin"/>
+                    <field name="report_json" invisible="1"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
@@ -129,10 +185,14 @@
                                 class="oe_stat_button"/>
                         <button name="action_open_posts" type="object" string="Publicaciones" icon="image"
                                 class="oe_stat_button"/>
+                        <button name="action_open_ads" type="object" string="Anuncios" icon="campaign"
+                                class="oe_stat_button"/>
                     </div>
                     <group>
                         <group>
                             <field name="partner_id"/>
+                            <field name="red_ids" widget="many2many_tags" options="{'no_create': True}"
+                                   placeholder="Todas las conectadas"/>
                             <field name="generated_at"/>
                         </group>
                         <group>
@@ -143,7 +203,7 @@
                     <div class="alert alert-warning" role="status" invisible="not notes">
                         <field name="notes"/>
                     </div>
-                    <field name="summary_html" readonly="1" invisible="not data_json"/>
+                    <field name="summary_html" readonly="1" invisible="not data_json and not report_json"/>
                     <group string="Datos técnicos (JSON)" groups="base.group_no_one" invisible="not data_json">
                         <field name="data_json" readonly="1" nolabel="1" colspan="2"/>
                     </group>
@@ -165,4 +225,6 @@
               action="action_gl_social_daily"/>
     <menuitem id="menu_gl_social_post" name="Publicaciones" parent="menu_gl_social_root" sequence="3"
               action="action_gl_social_post"/>
+    <menuitem id="menu_gl_ads_daily" name="Anuncios por día" parent="menu_gl_social_root" sequence="4"
+              action="action_gl_ads_daily"/>
 </odoo>

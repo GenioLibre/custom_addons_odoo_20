@@ -1990,6 +1990,40 @@ def resumir_reporte(data: dict) -> dict:
             "URL": p.get("permalink"),
         } for p in ig.get("top_posts", [])[:5]]
 
+    tk = data.get("tiktok_data") or {}
+    if tk.get("resumen"):
+        resumen["TikTok"] = {
+            "Seguidores": (tk.get("user") or {}).get("follower_count"),
+            **{label: tk["resumen"].get(key) for label, key in (
+                ("Videos", "total_videos"), ("Views", "total_views"), ("Likes", "total_likes"),
+                ("Comentarios", "total_comments"), ("Shares", "total_shares"))},
+            "Top Posts": [{
+                "Views": p.get("views"), "Likes": p.get("likes"), "Comentarios": p.get("comments"),
+                "Shares": p.get("shares"), "Texto": (p.get("message") or "")[:80], "URL": p.get("post_url"),
+            } for p in (tk.get("top_posts") or [])[:5]],
+        }
+
+    li = data.get("linkedin_data") or {}
+    if li.get("totals"):
+        resumen["LinkedIn"] = {
+            **{label: li["totals"].get(key) for label, key in (
+                ("Vistas de contenido", "page_impressions"), ("Visitas a la página", "page_views_total"),
+                ("Seguidores", "page_followers"), ("Seguidores nuevos", "page_new_followers"),
+                ("Clics", "page_clicks_total_from_shares"), ("Engagement Rate (%)", "page_post_engagements"))},
+            "Top Posts": [{
+                "Tipo": p.get("type"), "Views": p.get("views"), "Reacciones": p.get("reactions"),
+                "Comentarios": p.get("comments"), "Shares": p.get("shares"),
+                "Texto": (p.get("message") or "")[:80], "URL": p.get("permalink"),
+            } for p in (li.get("top_posts") or [])[:5]],
+        }
+
+    # Solo lo trae Métricas Sociales: cuánto vino de anuncios.
+    for name, section in (("Facebook", data.get("facebook_data")), ("Instagram", data.get("instagram_data"))):
+        totals = (section or {}).get("totals") or {}
+        if name in resumen and "views_paid" in totals:
+            resumen[name].update({
+                "Views Orgánicas": totals["views_organic"], "Views Pagadas": totals["views_paid"]})
+
     # =========================
     # 📢 META ADS
     # =========================
