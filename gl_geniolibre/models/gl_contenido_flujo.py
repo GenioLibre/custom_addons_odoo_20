@@ -7,6 +7,9 @@ from odoo.exceptions import ValidationError
 from datetime import datetime
 from datetime import timedelta
 
+from .gl_social_ai import AI_DAYS, AI_ORIGIN
+from .gl_social_metrics import NETWORKS
+
 
 class GeneradorContenidoPropuesta(models.Model):
     _name = "gl.contenido.propuesta"
@@ -32,6 +35,8 @@ class GeneradorContenidoPropuesta(models.Model):
     cambios = fields.Text("Modificaciones")
     aprobado = fields.Boolean("Aprobado", default=False)
     es_historia = fields.Boolean("Es Historia", default=False)
+    tarea_id = fields.Many2one("project.task", string="Tarea", readonly=True, copy=False)
+    tarea_historia_id = fields.Many2one("project.task", string="Tarea de historia", readonly=True, copy=False)
 
 
 class GeneradorContenidoFlujo(models.Model):
@@ -143,14 +148,104 @@ class GeneradorContenidoFlujo(models.Model):
         for rec in self:
             if rec.etapa != "ideas" or rec.publicacion_ids:
                 raise ValidationError("Genera solo en un flujo de ideas sin propuestas existentes.")
+            rec._check_plan()
             rec.generate_prompt()
             rec.promtp_respuesta = rec._call_openai_chat_completion(
                 prompt=rec.promtp_ideas,
                 system_prompt="Eres estratega de marketing. Responde SOLO con el arreglo JSON pedido, sin markdown.",
                 timeout=120,
             )
-            rec.crear_ideas()
+            try:
+                with self.env.cr.savepoint():
+                    rec.crear_ideas()
+            except ValidationError as exc:
+                # La respuesta ya se pagó: queda guardada para corregirla a mano.
+                return {
+                    "type": "ir.actions.client", "tag": "display_notification",
+                    "params": {
+                        "title": "La respuesta de la IA necesita un arreglo",
+                        "message": f"{exc} Quedó guardada en 'Propuestas de IA': corrígela y toca "
+                                   "'Crear propuestas desde JSON'.",
+                        "type": "warning", "sticky": True,
+                        "next": {"type": "ir.actions.client", "tag": "reload"},
+                    },
+                }
         return {"type": "ir.actions.client", "tag": "reload"}
+
+    def _check_plan(self):
+        self.ensure_one()
+        if not self.project_id:
+            raise ValidationError("Selecciona el Proyecto: de ahí sale cuántos posts y reels pedir.")
+        if not self.plan_post and not self.plan_reel:
+            raise ValidationError("El plan del proyecto tiene 0 posts y 0 reels. Complétalo en el proyecto.")
+
+    # ------------------------------------------------------------------
+    # Métricas Sociales
+    # ------------------------------------------------------------------
+    def _metrics_period(self):
+        """Los 90 días anteriores al plan (o los últimos cerrados, si el plan es futuro)."""
+        self.ensure_one()
+        end = self.date_start - timedelta(days=1) if self.date_start else False
+        return self.env["gl.social.daily"]._ai_period(False, end)
+
+    def _metrics_networks(self):
+        known = {label.lower(): key for key, label in NETWORKS}
+        chosen = [known[name] for name in (red.name.strip().lower() for red in self.redes_ids) if name in known]
+        return chosen or None
+
+    def _fill_metrics(self):
+        """Pone en `metricas` lo guardado en Métricas Sociales. Devuelve si había datos."""
+        self.ensure_one()
+        data = self.env["gl.social.daily"]._ai_context(
+            self.partner_id, *self._metrics_period(), self._metrics_networks())
+        self.metricas = json.dumps(data, ensure_ascii=False, indent=2) if data else False
+        return bool(data)
+
+    def _metrics_for_prompt(self):
+        """Lo escrito a mano se respeta; lo automático se rehace, para no usar números
+        de otro cliente o de otras fechas."""
+        self.ensure_one()
+        text = (self.metricas or "").strip()
+        try:
+            data = json.loads(text) if text else {}
+        except ValueError:
+            return {"texto": text}
+        if not data or (isinstance(data, dict) and data.get("origen") == AI_ORIGIN):
+            data = json.loads(self.metricas) if self._fill_metrics() else {}
+        return data
+
+    def action_cargar_metricas(self):
+        self.ensure_one()
+        if not self.partner_id:
+            raise ValidationError("Selecciona primero el cliente.")
+        notes = self.env["gl.social.daily"]._ai_sync(
+            self.partner_id, *self._metrics_period(), self._metrics_networks())
+        found = self._fill_metrics()
+        start, end = self._metrics_period()
+        message = (f"Métricas del {start:%d/%m/%Y} al {end:%d/%m/%Y} cargadas." if found
+                   else "El cliente no tiene métricas guardadas ni redes conectadas con datos.")
+        return {
+            "type": "ir.actions.client", "tag": "display_notification",
+            "params": {
+                "title": "Métricas Sociales", "message": "\n".join([message, *notes]),
+                "type": "success" if found and not notes else "warning", "sticky": bool(notes),
+                "next": {"type": "ir.actions.client", "tag": "reload"},
+            },
+        }
+
+    @api.onchange("partner_id", "project_id")
+    def _onchange_marketing_research(self):
+        """Propone la última investigación aprobada del cliente y suelta la de otro."""
+        for record in self:
+            research = record.marketing_research_id
+            if research and (research.partner_id != record.partner_id
+                             or research.project_id and research.project_id != record.project_id):
+                record.marketing_research_id = research = False
+            if not research and record.partner_id:
+                record.marketing_research_id = self.env["gl.marketing.intelligence"].search([
+                    ("partner_id", "=", record.partner_id.id), ("state", "=", "approved"),
+                    ("project_id", "in", [False, *record.project_id.ids]),
+                ], order="analyzed_at desc, id desc", limit=1)
 
     def action_refinar_directo_ia(self):
         if not self._conexion_directa_habilitada():
@@ -178,6 +273,8 @@ class GeneradorContenidoFlujo(models.Model):
 
     def action_open_marketing_research(self):
         self.ensure_one()
+        # La investigación mira hacia atrás: no sirve el período futuro del plan.
+        start, end = self._metrics_period()
         return {
             "type": "ir.actions.act_window",
             "name": "Inteligencia de Marketing",
@@ -189,8 +286,8 @@ class GeneradorContenidoFlujo(models.Model):
                 "default_project_id": self.project_id.id or False,
                 "default_industry": self.industria or "",
                 "default_audience": self.publico_objetivo or "",
-                "default_date_start": self.date_start,
-                "default_date_end": self.date,
+                "default_date_start": start,
+                "default_date_end": end,
             },
         }
 
@@ -293,6 +390,9 @@ class GeneradorContenidoFlujo(models.Model):
         if not raw_value:
             raise ValidationError(f"El campo '{field_name}' está vacío. Debes pegar un JSON válido.")
 
+        raw_value = raw_value.strip()
+        if raw_value.startswith("```"):
+            raw_value = raw_value.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
         try:
             data = json.loads(raw_value)
         except json.JSONDecodeError as e:
@@ -478,6 +578,12 @@ class GeneradorContenidoFlujo(models.Model):
     def crear_ideas(self):
 
         for record in self:
+            record._check_plan()
+            aprobadas = record.publicacion_ids.filtered(lambda p: p.aprobado or p.tarea_id)
+            if aprobadas:
+                raise ValidationError(
+                    f"Hay {len(aprobadas)} propuestas aprobadas o con tarea: crear de nuevo las borraría. "
+                    "Quítales la aprobación o usa otro plan.")
             user_tz_name = self.env.user.tz or "UTC"
             try:
                 tz = pytz.timezone(user_tz_name)
@@ -499,6 +605,7 @@ class GeneradorContenidoFlujo(models.Model):
             contadores = {
                 "post": 0,
                 "reel": 0,
+                "story": 0,
             }
 
             for item in publicaciones_preparadas:
@@ -809,6 +916,14 @@ class GeneradorContenidoFlujo(models.Model):
             asignados_ids = record.user_ids.ids if getattr(record, "user_ids", False) else []
 
             Task = self.env["project.task"]
+
+            def _existing_task(vals):
+                # Planes anteriores no guardaban la tarea: se reconoce para no duplicarla.
+                return Task.search([
+                    ("project_id", "=", vals["project_id"]), ("name", "=", vals["name"]),
+                    ("tipo", "=", vals["tipo"]), ("fecha_publicacion", "=", vals["fecha_publicacion"]),
+                ], limit=1)
+
             primary_name_map = {}
             story_name_map = {}
             counters = {
@@ -862,15 +977,16 @@ class GeneradorContenidoFlujo(models.Model):
                     "objetivo": objetivo,
                 }
 
-                Task.create(vals)
+                if not prop.tarea_id:
+                    prop.tarea_id = _existing_task(vals) or Task.create(vals)
 
-                if prop.es_historia:
+                if prop.es_historia and not prop.tarea_historia_id:
                     historia_vals = dict(vals)
                     historia_vals.update({
                         "name": story_name_map[prop.id],
                         "tipo": "video_stories",
                     })
-                    Task.create(historia_vals)
+                    prop.tarea_historia_id = _existing_task(historia_vals) or Task.create(historia_vals)
 
             record.etapa = "publicaciones"
 
@@ -886,6 +1002,10 @@ class GeneradorContenidoFlujo(models.Model):
                 "search_default_project_id": self[:1].project_id.id if self[:1].project_id else False,
             },
         }
+
+    def action_aprobar_todas(self):
+        self.publicacion_ids.write({"aprobado": True})
+        return True
 
     def previous_stage(self):
         etapa_order = [
@@ -957,12 +1077,6 @@ class GeneradorContenidoFlujo(models.Model):
             except (AttributeError, ValueError, TypeError):
                 return ""
 
-        def _try_json_loads(s):
-            try:
-                return json.loads(s or "{}")
-            except (json.JSONDecodeError, TypeError):
-                return {}
-
         def _dedup_lines(s: str) -> str:
             """Multiline -> quita vacías, deduplica y conserva orden."""
             if not s:
@@ -1009,7 +1123,7 @@ class GeneradorContenidoFlujo(models.Model):
             tendencias_clean = _dedup_lines((record.tendencias_urls or "").strip())
             dias_clean = (record.dias_festivos_referencia or "").strip()
 
-            metricas = _try_json_loads(record.metricas)
+            metricas = record._metrics_for_prompt()
 
             nivel_contenido = getattr(record, "nivel_contenido", None) or "balanceado"
 
@@ -1057,6 +1171,13 @@ class GeneradorContenidoFlujo(models.Model):
                     record.partner_id, record.project_id
                 )
 
+            reglas_metricas = (
+                "- Usa `referencias_metricas` para decidir temas, formatos, días y horas: apóyate en "
+                "`mejores_publicaciones` y evita repetir lo de `publicaciones_mas_flojas`. Un grupo con 1 o 2 "
+                "publicaciones es una pista, no una regla. Un dato ausente no es cero. No copies textos "
+                "anteriores ni menciones estas cifras en el copy.\n"
+            ) if metricas else ""
+
             json_base = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
             prompt = ("Eres un agente de marketing especializado en el sector indicado.\n"
@@ -1070,7 +1191,7 @@ class GeneradorContenidoFlujo(models.Model):
                       "  {\n"
                       "    \"titulo\": \"string\",\n"
                       "    \"fecha_publicacion\": \"YYYY-MM-DD HH:MM:SS\",\n"
-                      "    \"tipo\": \"post | reel | story | carrusel\",\n"
+                      "    \"tipo\": \"post | reel | carrusel\",\n"
                       "    \"descripcion\": \"Breve resumen del contenido y su objetivo comunicacional.\",\n"
                       "    \"texto_en_diseno\": \"Frase principal que aparecerá en la pieza gráfica o portada del video.\",\n"
                       "    \"copy\": \"Copy AIDA (sin etiquetas ni marcadores).\",\n"
@@ -1088,6 +1209,7 @@ class GeneradorContenidoFlujo(models.Model):
                       "- El CTA debe ir en una línea final separada.\n"
                       "- Usa `cantidad_contenido` y `guia_cantidad_contenido` para definir profundidad del texto.\n"
                       "- Aplica `usar` y `evitar` como INSTRUCCIONES DIRECTAS.\n"
+                      f"{reglas_metricas}"
                       "- Hashtags en minúsculas, sin duplicados.\n"
                       "- El campo `titulo` NO debe incluir el tipo de contenido (reel, post, carrusel, story).\n"
                       "- Todo contenido con `tipo = reel` DEBE estructurarse así: 1. Hook 2. Problema 3. Valor 4. Autoridad 5. CTA, que el contenido esté etiquetado.\n"

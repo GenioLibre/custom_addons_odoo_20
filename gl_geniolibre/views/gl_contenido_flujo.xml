@@ -178,6 +178,7 @@
                             <field name="etapa" invisible="1"/>
                             <field name="conexion_directa_ia" invisible="1"/>
                             <field name="redes_ids" widget="many2many_tags"/>
+                            <field name="user_ids" widget="many2many_tags"/>
                             <field name="fecha_presentacion"/>
                         </group>
 
@@ -204,7 +205,7 @@
                                     <field name="industria"/>
                                     <field name="marketing_research_id"
                                            domain="[('partner_id','=',partner_id),('state','=','approved')]"/>
-                                    <button name="action_open_marketing_research" type="object"
+                                    <button colspan="2" name="action_open_marketing_research" type="object"
                                             string="Inteligencia de Marketing" class="btn-secondary"
                                             icon="search"/>
                                     <field name="orientacion_comunicacion"/>
@@ -216,20 +217,24 @@
                                     <field name="publico_objetivo"/>
                                     <field name="nivel_contenido"/>
                                     <field name="dias_festivos_referencia" colspan="1"/>
-                                    <button name="sugerir_dias_festivos"
+                                    <button colspan="2" name="sugerir_dias_festivos"
                                             type="object"
                                             string="Sugerir Festivos"
                                             class="btn-secondary"
                                             icon="calendar_today"/>
 
-                                    <button name="generate_prompt"
+                                    <button colspan="2" name="generate_prompt"
                                             type="object"
                                             string="Generar Prompt"
                                             class="btn-primary"
                                             icon="oi_android"/>
                                 </group>
                                 <group>
-                                    <field name="metricas"/>
+                                    <button colspan="2" name="action_cargar_metricas" type="object"
+                                            string="Traer Métricas Sociales" class="btn-secondary"
+                                            icon="show_chart"/>
+                                    <field name="metricas" nolabel="1" colspan="2"
+                                           placeholder="Vacío: al generar el prompt se usan las Métricas Sociales de los 90 días anteriores al plan."/>
                                 </group>
                             </group>
 
@@ -254,23 +259,26 @@
                         <page string="Reunión con Cliente">
                             <group>
                                 <field name="feedback_cliente"/>
+                                <button colspan="2" name="convertir_a_instrucciones" type="object"
+                                        string="Convertir feedback en instrucciones" class="btn-secondary"
+                                        icon="oi_android" invisible="not conexion_directa_ia"/>
                                 <field name="anotaciones_cliente"/>
                                 <separator string="Propuestas de Publicaciones"/>
-                                <field name="publicacion_ids"/>
-                                <button name="ver_calendario"
+                                <field name="publicacion_ids" nolabel="1" colspan="2"/>
+                                <button colspan="2" name="ver_calendario"
                                         type="object"
                                         string="Ver Calendario"
                                         class="btn-secondary"
                                         icon="calendar_today"/>
-                                <button name="action_refinar_directo_ia" type="object"
+                                <button colspan="2" name="action_refinar_directo_ia" type="object"
                                         string="Refinar con IA" class="btn-primary"
                                         invisible="not conexion_directa_ia"/>
-                                <button name="generate_prompt_reunion"
+                                <button colspan="2" name="generate_prompt_reunion"
                                         type="object"
                                         string="Generar Prompt"
                                         class="btn-primary"
                                         icon="build"/>
-                                <button name="aceptar_refinamiento"
+                                <button colspan="2" name="aceptar_refinamiento"
                                         type="object"
                                         string="Aplicar Cambios"
                                         class="btn-success"
@@ -294,8 +302,10 @@
                     </notebook>
                     <!-- 🟧 Etapa: Refinamiento -->
                     <group string="Refinamiento" invisible="etapa != 'refinar'">
-                        <field name="publicacion_ids" create="false"/>
-                        <button name="ver_calendario"
+                        <button colspan="2" name="action_aprobar_todas" type="object" string="Aprobar todas"
+                                class="btn-secondary" icon="check"/>
+                        <field name="publicacion_ids" nolabel="1" colspan="2" create="false"/>
+                        <button colspan="2" name="ver_calendario"
                                 type="object"
                                 string="Ver Calendario"
                                 class="btn-secondary"
@@ -366,8 +376,8 @@
                 <field name="titulo"/>
                 <field name="tipo"/>
                 <field name="fecha_publicacion"/>
-                <field name="aprobado"/>
-                <field name="es_historia"/>
+                <field name="aprobado" widget="boolean_toggle"/>
+                <field name="es_historia" widget="boolean_toggle"/>
             </list>
         </field>
     </record>

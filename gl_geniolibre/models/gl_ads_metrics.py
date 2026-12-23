@@ -103,11 +103,12 @@ class GlAdsDaily(models.Model):
 
     @api.model
     def _ads_pending_days(self, partner, platform, date_from, date_to):
-        last = self.env["gl.social.daily"]._last_closed_day()
+        closed_day = self.env["gl.social.daily"]._last_closed_day
+        last = closed_day()
         date_from, date_to = max(date_from, last - timedelta(days=ADS_HISTORY_DAYS - 1)), min(date_to, last)
         rows = self.sudo().search(
             self._ads_domain(partner, platform, date_from, date_to) + [("level", "=", "account")])
-        done = {r.date for r in rows if r.fetched_at.date() > r.date + timedelta(days=ADS_SETTLE_DAYS)}
+        done = {r.date for r in rows if closed_day(r.fetched_at) >= r.date + timedelta(days=ADS_SETTLE_DAYS)}
         days = (date_from + timedelta(days=i) for i in range((date_to - date_from).days + 1))
         return [day for day in days if day not in done]
 

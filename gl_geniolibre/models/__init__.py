@@ -13,6 +13,7 @@ from . import gl_social_metrics
 from . import gl_ads_metrics
 from . import gl_social_reports
 from . import gl_social_report_pdf
+from . import gl_social_ai
 from . import gl_contenido_flujo
 from . import gl_marketing_intelligence
 from . import gl_marketing_discovery

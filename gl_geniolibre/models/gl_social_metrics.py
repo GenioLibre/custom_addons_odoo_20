@@ -301,9 +301,9 @@ class GlSocialDaily(models.Model):
     # Qué falta
     # ------------------------------------------------------------------
     @api.model
-    def _last_closed_day(self):
+    def _last_closed_day(self, moment=None):
         """Último día ya terminado en todas las redes (incluido el Pacífico)."""
-        return (fields.Datetime.now() - timedelta(hours=10)).date() - timedelta(days=1)
+        return ((moment or fields.Datetime.now()) - timedelta(hours=10)).date() - timedelta(days=1)
 
     @api.model
     def _connected_networks(self, partner):
@@ -330,7 +330,7 @@ class GlSocialDaily(models.Model):
             ("partner_id", "=", partner.id), ("network", "=", network),
             ("date", ">=", date_from), ("date", "<=", date_to),
         ])
-        done = {r.date for r in rows if r.fetched_at.date() > r.date + timedelta(days=SETTLE_DAYS)}
+        done = {r.date for r in rows if self._last_closed_day(r.fetched_at) >= r.date + timedelta(days=SETTLE_DAYS)}
         days = (date_from + timedelta(days=i) for i in range((date_to - date_from).days + 1))
         return [day for day in days if day not in done]
 

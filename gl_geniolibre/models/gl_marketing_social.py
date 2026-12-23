@@ -95,6 +95,8 @@ class GlMarketingIntelligenceSocial(models.Model):
         selection_add=[("owned", "Métricas propias registradas en Odoo")],
         ondelete={"owned": "set default"}, default="owned",
     )
+    include_ads = fields.Boolean("Anuncios (Meta Ads y Google Ads)", default=True)
+    content_flow_ids = fields.One2many("gl.contenido.flujo", "marketing_research_id", string="Planes de contenido")
     imported_social_at = fields.Datetime("Última importación de reportes", readonly=True)
 
     def _active_social_networks(self):
@@ -117,8 +119,11 @@ class GlMarketingIntelligenceSocial(models.Model):
         return super()._build_prompt() + (
             "\n\nREDES DEL CLIENTE: %s. Prioriza estas plataformas. "
             "Las referencias de YouTube y Google Trends son SOLO complementarias. "
-            "Las métricas propias proceden de reportes guardados previamente en Odoo: "
+            "Las métricas propias proceden de Métricas Sociales, guardadas en Odoo: "
             "no equivalen a una consulta en vivo ni a métricas públicas de competidores. "
+            "En ellas, una métrica ausente es un dato no entregado, no un cero; distingue "
+            "visualizaciones orgánicas de pagadas y compara tipos, días y horas solo si hay "
+            "suficientes publicaciones. "
             "No inventes información de publicaciones no incluida en las evidencias. "
             "Crea ideas originales específicas para las redes activadas."
         ) % ", ".join(selected)
@@ -132,13 +137,19 @@ class GlMarketingIntelligenceSocial(models.Model):
         selected = self._active_social_networks()
         if not selected:
             raise ValidationError(_("Selecciona al menos una red social."))
+        before = self._fingerprint()
+        discovered = self._stored_metrics_references(selected)
+        # Con datos por día, los reportes sueltos de esa red solo repetirían lo mismo.
+        direct = {values["platform"] for values in discovered}
+        self.reference_ids.filtered(lambda ref: (
+            ref.source_origin == "odoo_social_report" and ref.platform in direct
+            and (ref.external_id or "").startswith("odoo-report:"))).sudo().unlink()
         domain = [("partner_id", "=", self.partner_id.id), ("data_json", "!=", False)]
         if self.date_start:
             domain += ["|", ("date_end", "=", False), ("date_end", ">=", self.date_start)]
         if self.date_end:
             domain += ["|", ("date_start", "=", False), ("date_start", "<=", self.date_end)]
         reports = self.env["gl.social.reports"].search(domain, order="date_end desc, id desc", limit=24)
-        discovered = []
         for report in reports:
             try:
                 payload = json.loads(report.data_json)
@@ -147,7 +158,7 @@ class GlMarketingIntelligenceSocial(models.Model):
                 continue
             sections = _social_sections(payload)
             for platform in selected:
-                if platform not in sections:
+                if platform not in sections or platform in direct:
                     continue
                 metrics = _numeric_metrics(sections[platform])
                 if not metrics:
@@ -168,24 +179,86 @@ class GlMarketingIntelligenceSocial(models.Model):
                 })
         created, refreshed = self._save_discovery(discovered)
         summary = (
-            "Reportes Odoo: %s referencias nuevas, %s actualizadas; "
-            "%s métricas por red encontradas en %s reportes. "
+            "Métricas Sociales: %s referencias nuevas, %s actualizadas (%s). "
             "Las cuentas de competidores se documentan mediante enlaces y observaciones."
-        ) % (created, refreshed, len(discovered), len(reports))
+        ) % (created, refreshed, ", ".join(sorted({v["platform"] for v in discovered})) or "sin datos del cliente")
         self.write({
             "imported_social_at": fields.Datetime.now(),
             "last_collected_at": fields.Datetime.now(),
             "collection_summary": summary,
-            "prompt": False, "response_json": False, "report": False,
-            "evidence_signature": False, "analyzed_at": False,
         })
+        self._forget_stale_analysis(before)
         return summary
+
+    def _metrics_period(self):
+        return self.env["gl.social.daily"]._ai_period(self.date_start, self.date_end)
+
+    def _stored_metrics_references(self, networks):
+        """Una fuente por red y por plataforma de anuncios, con lo guardado por día."""
+        start, end = self._metrics_period()
+        context = self.env["gl.social.daily"]._ai_context(self.partner_id, start, end, networks)
+        sections = dict(context.get("redes") or {})
+        if self.include_ads:
+            sections.update(context.get("anuncios") or {})
+        labels = dict(self.env["gl.marketing.reference"]._fields["platform"].selection)
+        result = []
+        for platform, data in sections.items():
+            totals = data.get("totales") or data["resumen"]
+            result.append({
+                "source_origin": "odoo_social_report", "external_id": "odoo-metrics:%s" % platform,
+                "kind": "internal", "platform": platform, "url": False, "observed_on": end,
+                "name": "Métricas propias %s (%s a %s)" % (labels[platform], start, end),
+                "views_count": totals.get("views", 0), "engagement_count": totals.get("interactions", 0),
+                "notes": "Origen: Métricas Sociales de Odoo, periodo %s a %s. Datos: %s" % (
+                    start, end, json.dumps(data, ensure_ascii=False)),
+            })
+        return result
+
+    def action_collect_research(self):
+        """Antes de resumir completa los días que faltan. La tarea semanal usa lo que
+        la tarea nocturna ya guardó."""
+        self.ensure_one()
+        notes = []
+        if self.discovery_sources == "owned" and self.state == "draft" and self._active_social_networks():
+            notes = self.env["gl.social.daily"]._ai_sync(
+                self.partner_id, *self._metrics_period(), self._active_social_networks(), self.include_ads)
+        action = super().action_collect_research()
+        if notes:
+            self.collection_summary = "\n".join([self.collection_summary, *notes])
+            action["params"].update(message=self.collection_summary, type="warning", sticky=True)
+        return action
+
+    def action_create_content_plan(self):
+        """Abre un plan nuevo del Creador con esta investigación ya puesta."""
+        self.ensure_one()
+        self.get_strategy_context(self.partner_id, self.project_id)
+        return {
+            "type": "ir.actions.act_window", "name": _("Nuevo plan de contenido"),
+            "res_model": "gl.contenido.flujo", "view_mode": "form",
+            "context": {
+                "default_name": "%s - plan de contenido" % self.partner_id.name,
+                "default_partner_id": self.partner_id.id, "default_project_id": self.project_id.id or False,
+                "default_marketing_research_id": self.id, "default_industria": self.industry or "",
+                "default_publico_objetivo": self.audience or "", "default_notas": self.goal or "",
+                "default_redes_ids": self.env["red.social"].search([]).filtered(
+                    lambda red: red.name.strip().lower() in self._active_social_networks()).ids,
+            },
+        }
+
+    def action_open_content_plans(self):
+        self.ensure_one()
+        action = self.env["ir.actions.act_window"]._for_xml_id("gl_geniolibre.action_gl_contenido_flujo")
+        return {**action, "domain": [("marketing_research_id", "=", self.id)]}
 
 
 class GlMarketingReferenceSocial(models.Model):
     _inherit = "gl.marketing.reference"
 
+    platform = fields.Selection(
+        selection_add=[("meta_ads", "Meta Ads"), ("google_ads", "Google Ads")],
+        ondelete={"meta_ads": "set default", "google_ads": "set default"},
+    )
     source_origin = fields.Selection(
-        selection_add=[("odoo_social_report", "Reporte social Odoo")],
+        selection_add=[("odoo_social_report", "Métricas Sociales")],
         ondelete={"odoo_social_report": "set default"},
     )
