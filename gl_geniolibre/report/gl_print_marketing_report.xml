@@ -618,7 +618,8 @@
                                     <!-- Alcance -->
                                     <td class="metric-card">
                                         <div class="metric-value">
-                                            <t t-out="data['instagram_data']['totals']['reach']"/>
+                                            <t t-if="data['instagram_data'].get('tramos')">Por tramos</t>
+                                            <t t-else="" t-out="data['instagram_data']['totals']['reach']"/>
                                         </div>
                                         <div class="metric-label">Alcance</div>
                                     </td>
@@ -634,9 +635,10 @@
                                     <!-- Cuentas comprometidas -->
                                     <td class="metric-card">
                                         <div class="metric-value">
-                                            <t t-out="data['instagram_data']['totals']['accounts_engaged']"/>
+                                            <t t-if="data['instagram_data'].get('tramos')">Por tramos</t>
+                                            <t t-else="" t-out="data['instagram_data']['totals']['accounts_engaged']"/>
                                         </div>
-                                        <div class="metric-label">Cuentas Alcanzadas</div>
+                                        <div class="metric-label">Cuentas que interactuaron</div>
                                     </td>
 
 
@@ -678,6 +680,29 @@
                             Vistas orgánicas: <strong t-out="data['instagram_data']['totals']['views_organic']"/>
                             · Vistas de anuncios: <strong t-out="data['instagram_data']['totals']['views_paid']"/>
                         </p>
+                        <div t-if="data['instagram_data'].get('tramos')">
+                            <h3>Personas únicas por tramo</h3>
+                            <table class="table table-sm">
+                                <thead>
+                                    <tr>
+                                        <th>Tramo</th>
+                                        <th class="text-center">Alcance</th>
+                                        <th class="text-center">Cuentas que interactuaron</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-foreach="data['instagram_data']['tramos']" t-as="tramo">
+                                        <td><t t-out="tramo['desde']"/> a <t t-out="tramo['hasta']"/></td>
+                                        <td class="text-center" t-out="tramo['reach']"/>
+                                        <td class="text-center" t-out="tramo['accounts_engaged']"/>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <p class="text-muted">
+                                Instagram cuenta personas únicas en 30 días como máximo. Los tramos no se suman:
+                                una misma persona puede estar en varios.
+                            </p>
+                        </div>
                         <!-- Resumen por Tipo de Media -->
                         <div>
                             <h3>Resumen por Tipo de Media</h3>

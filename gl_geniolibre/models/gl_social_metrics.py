@@ -538,7 +538,10 @@ class GlSocialDaily(models.Model):
     # ------------------------------------------------------------------
     @api.model
     def _fetch_range_extras(self, partner, network, date_from, date_to):
-        """Personas únicas del período y datos de la cuenta a hoy, para el reporte."""
+        """Personas únicas del período y datos de la cuenta a hoy, para el reporte.
+
+        Instagram solo cuenta personas únicas en 30 días como máximo. Un período más largo
+        va en `tramos`, sin total: sumarlos contaría varias veces a la misma persona."""
         partner = partner.sudo()
         if network == "tiktok":
             return self._tiktok_request(partner, "GET", "user/info/", params={
@@ -551,7 +554,7 @@ class GlSocialDaily(models.Model):
         account = _meta_get(self._graph_url(partner.instagram_page_id), {
             "fields": "followers_count,media_count", "access_token": token})
         result = {key: account.get(key) for key in ("followers_count", "media_count")}
-        start, last, rejected = date_from, min(date_to, self._last_closed_day()), set()
+        start, last, rejected, ranges = date_from, min(date_to, self._last_closed_day()), set(), []
         while start <= last:
             end = min(last, start + timedelta(days=INSTAGRAM_RANGE_DAYS - 1))
             items = _meta_insights(
@@ -559,11 +562,18 @@ class GlSocialDaily(models.Model):
                     "period": "day", "metric_type": "total_value", "access_token": token,
                     "since": _meta_ts(start), "until": _meta_ts(end + timedelta(days=1)) - 1,
                 }, rejected)
-            for item in items:
-                value = _insight_value(item)
-                if isinstance(value, (int, float)):
-                    result[item["name"]] = result.get(item["name"], 0) + value
+            values = {item["name"]: _insight_value(item) for item in items}
+            ranges.append({"desde": fields.Date.to_string(start), "hasta": fields.Date.to_string(end), **{
+                name: values[name] if isinstance(values.get(name), (int, float)) else None
+                for name in INSTAGRAM_RANGE_METRICS}})
             start = end + timedelta(days=1)
+        if len(ranges) == 1:
+            result.update({name: ranges[0][name] for name in INSTAGRAM_RANGE_METRICS})
+        elif ranges:
+            result["tramos"] = ranges
+            # Los seguidores nuevos no son personas únicas: sí se suman, si no falta ningún tramo.
+            follows = [item["follows_and_unfollows"] for item in ranges]
+            result["follows_and_unfollows"] = None if None in follows else sum(follows)
         return result
 
     # ------------------------------------------------------------------

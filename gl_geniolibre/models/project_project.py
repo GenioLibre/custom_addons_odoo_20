@@ -1981,6 +1981,14 @@ def resumir_reporte(data: dict) -> dict:
             "Posts": account.get("media_count", 0),
         }
 
+        if ig.get("tramos"):
+            # Personas únicas: no hay total del período y los tramos no se suman.
+            del resumen["Instagram"]["Reach"], resumen["Instagram"]["Cuentas Comprometidas"]
+            resumen["Instagram"]["Personas únicas por tramo (no sumar)"] = [{
+                "Desde": t["desde"], "Hasta": t["hasta"], "Reach": t["reach"],
+                "Cuentas Comprometidas": t["accounts_engaged"],
+            } for t in ig["tramos"]]
+
         resumen["Instagram"]["Top Posts"] = [{
             "Tipo": p.get("media_type"),
             "Reach": p.get("reach"),

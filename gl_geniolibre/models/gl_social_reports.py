@@ -9,7 +9,7 @@ from odoo.exceptions import ValidationError
 
 from ..services.social_http import sanitize_error_message
 from .gl_ads_metrics import ADS_ERRORS, PLATFORMS, ads_error_text
-from .gl_social_metrics import HISTORY_DAYS, INSTAGRAM_RANGE_DAYS, NETWORKS, SYNC_ERRORS
+from .gl_social_metrics import HISTORY_DAYS, NETWORKS, SYNC_ERRORS
 
 # Margen para que la pantalla responda antes del límite del servidor.
 GENERATE_SECONDS = 60
@@ -73,7 +73,7 @@ class gl_social_reports(models.Model):
             except (ValueError, TypeError, AttributeError):
                 networks = []
             summary = record._render_summary(networks) if networks else Markup()
-            record.summary_html = summary + record._render_ads() or False
+            record.summary_html = summary + record._render_reach_ranges() + record._render_ads() or False
 
     def _render_summary(self, networks):
         def row(tag, label, cells):
@@ -88,11 +88,29 @@ class gl_social_reports(models.Model):
         return Markup("<table class='table table-sm'><thead>%s</thead><tbody>%s</tbody></table>") % (
             row('th', "", [name for name, _data in networks]), Markup().join(rows))
 
-    def _render_ads(self):
+    def _report_data(self):
         try:
-            report = json.loads(self.report_json or '{}')
+            return json.loads(self.report_json or '{}')
         except ValueError:
+            return {}
+
+    def _render_reach_ranges(self):
+        ranges = (self._report_data().get('instagram_data') or {}).get('tramos')
+        if not ranges:
             return Markup()
+        rows = Markup().join(
+            Markup("<tr><td>%s a %s</td><td class='text-end'>%s</td><td class='text-end'>%s</td></tr>") % (
+                item['desde'], item['hasta'],
+                *("—" if item[key] is None else f"{item[key]:,}" for key in ('reach', 'accounts_engaged')))
+            for item in ranges)
+        return Markup(
+            "<h4 class='mt-3'>Instagram: personas únicas por tramo</h4><table class='table table-sm'><thead><tr>"
+            "<th>Tramo</th><th class='text-end'>Alcance</th><th class='text-end'>Cuentas que interactuaron</th>"
+            "</tr></thead><tbody>%s</tbody></table><p class='text-muted'>No se suman: una misma persona puede "
+            "estar en varios tramos.</p>") % rows
+
+    def _render_ads(self):
+        report = self._report_data()
         html = Markup()
         for platform, label in PLATFORMS:
             data = report.get(f'{platform}_data')
@@ -203,8 +221,8 @@ class gl_social_reports(models.Model):
                 extras[network] = Daily._fetch_range_extras(self.partner_id, network, self.date_start, self.date_end)
             except SYNC_ERRORS as exc:
                 notes.append(f"{labels[network]}: sin datos de la cuenta. {sanitize_error_message(exc)}")
-        if (self.date_end - self.date_start).days >= INSTAGRAM_RANGE_DAYS and extras.get('instagram'):
-            notes.append("Instagram: el alcance suma tramos de 30 días; una misma persona puede contar más de una vez.")
+        if (extras.get('instagram') or {}).get('tramos'):
+            notes.append("Instagram: solo cuenta personas únicas hasta 30 días. El alcance va por tramos, sin sumar.")
         if 'meta_ads' in platforms and Ads.sudo().search_count(
                 Ads._ads_domain(self.partner_id, 'meta_ads', self.date_start, self.date_end)
                 + [('level', '=', 'adset')], limit=1):

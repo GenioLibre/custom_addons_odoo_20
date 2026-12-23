@@ -106,6 +106,8 @@ class GlSocialReportPdf(models.Model):
                 "shares": self._sum_days(days, "shares"), "saves": self._sum_days(days, "saves"),
                 **self._views_split(days),
             },
+            # Solo en períodos de más de 30 días; entonces el alcance total queda sin dato.
+            "tramos": extra.get("tramos") or [],
             "summary_by_type": {
                 kind: stats for kind, stats in summary.items()
                 if any(value for name, value in stats.items() if name != "posts")},

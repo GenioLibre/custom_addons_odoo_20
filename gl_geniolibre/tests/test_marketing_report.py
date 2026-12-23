@@ -277,6 +277,48 @@ class TestMarketingReport(TransactionCase):
         self.assertLessEqual({"Facebook", "Instagram", "TikTok", "LinkedIn", "Meta Ads"}, set(summary))
         self.assertEqual(summary["Facebook"]["Views Pagadas"], 80)
 
+    def test_instagram_reach_ranges_are_not_added(self):
+        self.partner.sudo().write({"instagram_page_id": "2", "facebook_page_access_token": "P"})
+        Daily, module = self.env["gl.social.daily"], "odoo.addons.gl_geniolibre.models.gl_social_metrics"
+        answers = [{"reach": 500, "accounts_engaged": 20, "follows_and_unfollows": 3},
+                   {"reach": 700, "follows_and_unfollows": 4}, {"reach": 40, "follows_and_unfollows": 1}]
+
+        def fetch(days):
+            pending = iter(answers)
+            with patch(f"{module}._meta_get", lambda *a, **kw: {"followers_count": 9, "media_count": 8}), \
+                 patch(f"{module}._meta_insights", lambda *a, **kw: [
+                     {"name": name, "total_value": {"value": value}} for name, value in next(pending).items()]):
+                return Daily._fetch_range_extras(self.partner, "instagram", self._day(days - 1), self._day(0))
+
+        short = fetch(30)
+        self.assertEqual((short["reach"], short["accounts_engaged"]), (500, 20))
+        self.assertNotIn("tramos", short)
+
+        extra = fetch(61)
+        self.assertNotIn("reach", extra)
+        self.assertEqual([t["reach"] for t in extra["tramos"]], [500, 700, 40])
+        self.assertEqual([t["accounts_engaged"] for t in extra["tramos"]], [20, None, None], "Sin dato no es cero")
+        self.assertEqual((extra["tramos"][0]["desde"], extra["tramos"][-1]["desde"], extra["tramos"][-1]["hasta"]),
+                         (str(self._day(60)), str(self._day(0)), str(self._day(0))))
+        self.assertEqual(extra["follows_and_unfollows"], 8)
+
+        self._all_networks()
+        self.startPatcher(patch.object(type(Daily), "_fetch_range_extras", lambda _s, p, network, *a: (
+            extra if network == "instagram" else {})))
+        report = self._report()
+        report.action_generate()
+        self.assertIsNone(json.loads(report.report_json)["instagram_data"]["totals"]["reach"])
+        self.assertIn("por tramos, sin sumar", report.notes)
+        self.assertIn("personas únicas por tramo", report.summary_html)
+        html = self.env["ir.actions.report"]._render_qweb_html(
+            "gl_geniolibre.gl_social_report_template", report.ids)[0].decode()
+        self.assertIn("Personas únicas por tramo", html)
+        self.assertNotIn("1240", html)
+        summary = json.loads(self.env["gl.json.viewer.wizard"].browse(
+            report.action_report_json()["res_id"]).json_content)["Instagram"]
+        self.assertNotIn("Reach", summary)
+        self.assertEqual(len(summary["Personas únicas por tramo (no sumar)"]), 3)
+
     def test_only_chosen_networks(self):
         self._all_networks()
         names = self.env["red.social_reporte"].search([("name", "in", ("Facebook", "GoogleAds"))])
