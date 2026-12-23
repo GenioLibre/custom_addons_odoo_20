@@ -57,6 +57,13 @@
         <xpath expr="//t[@t-out]" position="replace"/>
     </template>
 
+    <!-- Ocultar el contenedor (queda vacío) sin romper herencias de otros módulos. -->
+    <template id="brand_promotion_hide" inherit_id="web.brand_promotion" name="Branding: hide brand promotion">
+        <xpath expr="//div[hasclass('o_brand_promotion')]" position="attributes">
+            <attribute name="class" add="d-none" separator=" "/>
+        </xpath>
+    </template>
+
     <!-- Metadatos Open Graph / Twitter de la pantalla de acceso. -->
     <template id="login_branding_meta" inherit_id="web.login" name="Branding: login meta">
         <xpath expr="//meta[@property='og:site_name']" position="attributes">

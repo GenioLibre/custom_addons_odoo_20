@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     "name": "GenioLibre - Branding Lite",
-    "version": "20.0.1.2.0",
+    "version": "20.0.1.2.1",
     "author": "GenioLibre",
     "summary": "Quita la marca Odoo del backend, la pantalla de acceso y los correos",
     "description": """

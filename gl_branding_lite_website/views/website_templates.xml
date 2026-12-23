@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Quitar "Create a free website" del pie del sitio web. -->
+    <template id="website_brand_promotion_debrand" inherit_id="website.brand_promotion" name="Branding: no free website">
+        <xpath expr="//t[@t-set='_message']" position="replace"/>
+    </template>
+</odoo>
