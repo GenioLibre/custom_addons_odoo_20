@@ -674,6 +674,16 @@ class ChurchMember(models.Model):
             users.write({"active": False})
         return True
 
+    @api.ondelete(at_uninstall=False)
+    def _unlink_except_with_contributions(self):
+        # sudo: contributions outside the user's scope must block the deletion too.
+        contributions = self.env["iem.financial.contribution"].sudo().search([("member_id", "in", self.ids)])
+        if contributions:
+            raise UserError(_(
+                "No se puede eliminar a %s porque tiene contribuciones registradas. "
+                "Cambia su estado a Inactivo.", ", ".join(contributions.member_id.mapped("name")),
+            ))
+
     def unlink(self):
         partners = self.mapped("partner_id")
         res = super(ChurchMember, self.with_context(skip_church_member_partner_cleanup=True)).unlink()

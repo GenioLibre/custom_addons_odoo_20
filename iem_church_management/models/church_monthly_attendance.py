@@ -191,7 +191,7 @@ class ChurchMonthlyAttendance(models.Model):
         # sudo: not every reader of the report may open contributions; only the head count leaves here.
         contributions = self.env["iem.financial.contribution"].sudo().search([
             ("contribution_type_id.is_tithe", "=", True),
-            ("state", "!=", "cancelled"),
+            ("state", "!=", "cancelled"), ("amount", ">", 0),
             ("contribution_year", "=", month.year), ("contribution_month", "=", str(month.month)),
             ("member_id.celula_id", "in", cells.ids),
         ])

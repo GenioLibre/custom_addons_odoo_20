@@ -1,9 +1,11 @@
 import io
+from datetime import date
 
 import xlsxwriter
 from markupsafe import escape
 
 from odoo import _, api, fields, models
+from odoo.fields import Domain
 
 
 class IemFinancialContributionReportMixin(models.AbstractModel):
@@ -33,13 +35,17 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
 
     @api.model
     def _report_domain(self, year, contribution_type_ids=None):
-        domain = [
-            ("state", "=", "confirmed"),
-            ("contribution_year", "=", year),
-            ("member_id", "!=", False),
-        ]
+        in_year = Domain("contribution_year", "=", year)
+        if 1 <= year <= 9999:
+            # Without a contribution year, the registration date decides: no confirmed money is left out.
+            in_year |= (
+                Domain("contribution_year", "=", False)
+                & Domain("registration_date", ">=", date(year, 1, 1))
+                & Domain("registration_date", "<=", date(year, 12, 31))
+            )
+        domain = Domain("state", "=", "confirmed") & in_year
         if contribution_type_ids:
-            domain.append(("contribution_type_id", "in", contribution_type_ids))
+            domain &= Domain("contribution_type_id", "in", contribution_type_ids)
         return domain
 
     @api.model
@@ -69,7 +75,6 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
             type_names = self.env["iem.financial.contribution.type"].browse(contribution_type_ids).mapped("name")
         return {
             "year": year,
-            "months": self._month_headers(),
             "sections": sections,
             "member_count": len({rec["member_id"][0] for rec in records if rec.get("member_id")}),
             "type_names": type_names,
@@ -78,20 +83,16 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
     @api.model
     def _report_section(self, records):
         month_headers = self._month_headers()
+        if any(not rec["contribution_month"] for rec in records):
+            month_headers.append((0, _("Sin mes")))
         predio_map = {}
         total_by_month = {month: 0.0 for month, _label in month_headers}
-        member_count = 0
 
         for rec in records:
-            member_value = rec.get("member_id")
-            if not member_value:
-                continue
-
+            member_value = rec.get("member_id") or [0, _("Sin miembro")]
             predio_value = rec.get("predio_id") or [0, _("Sin predio")]
             red_value = rec.get("red_id") or [0, _("Sin red")]
             month = int(rec.get("contribution_month") or 0)
-            if month not in total_by_month:
-                continue
 
             predio_bucket = predio_map.setdefault(
                 predio_value[0],
@@ -108,9 +109,6 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
                     "months": {month_number: 0.0 for month_number, _label in month_headers},
                 },
             )
-            if not member_bucket.get("_counted"):
-                member_bucket["_counted"] = True
-                member_count += 1
 
             amount = rec.get("amount") or 0.0
             member_bucket["months"][month] += amount
@@ -138,7 +136,7 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
 
         return {
             "rows": rows,
-            "member_count": member_count,
+            "months": month_headers,
             "total_amount": round(sum(total_by_month.values()), 2),
             "totals": {month: round(total_by_month[month], 2) for month, _label in month_headers},
         }
@@ -160,8 +158,6 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
 
     @api.model
     def _build_report_html(self, payload):
-        month_headers = self._month_headers()
-        column_count = len(month_headers) + 2
         filter_text = escape(", ".join(payload.get("type_names") or [])) or escape(_("Todos los tipos"))
         if not payload["sections"]:
             return f"""
@@ -177,6 +173,8 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
             f"<p><strong>{escape(_('Año'))}:</strong> {payload['year']}<br/><strong>{escape(_('Tipos'))}:</strong> {filter_text}</p>",
         ]
         for section in payload["sections"]:
+            month_headers = section["months"]
+            column_count = len(month_headers) + 2
             html_parts.append(
                 f"<h4>{escape(_('Moneda'))}: {escape(self._currency_label(section['currency']))}</h4>"
                 f"<p><strong>{escape(_('Suma total'))}:</strong> {escape(self._format_amount(section['total_amount']))}</p>"
@@ -272,7 +270,7 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
 
     @api.model
     def _write_xlsx_section(self, worksheet, section, formats, include_amounts):
-        month_headers = self._month_headers()
+        month_headers = section["months"]
         headers = [_("Miembro")] + [label for _month, label in month_headers] + [_("Total")]
         for col, title in enumerate(headers):
             worksheet.write_string(0, col, title, formats["header"])
