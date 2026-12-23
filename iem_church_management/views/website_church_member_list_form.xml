@@ -15,7 +15,7 @@
                         <t t-if="success">
                             <div class="alert alert-success js-public-success-message" role="alert">
                                 <t t-if="success_name">
-                                    El miembro <t t-esc="success_name"/> <t t-out="'ha sido actualizado' if form.get('updated') == '1' else 'ha sido registrado'"/> exitosamente.
+                                    El miembro <t t-out="success_name"/> <t t-out="'ha sido actualizado' if form.get('updated') == '1' else 'ha sido registrado'"/> exitosamente.
                                 </t>
                                 <t t-else="">
                                     <t t-out="'Los datos han sido actualizados exitosamente.' if form.get('updated') == '1' else 'El miembro ha sido registrado exitosamente.'"/>
@@ -24,7 +24,7 @@
                         </t>
                         <t t-if="error">
                             <div class="alert alert-danger" role="alert">
-                                <t t-esc="error"/>
+                                <t t-out="error"/>
                             </div>
                         </t>
                         <t t-if="not online_lists">
@@ -100,7 +100,7 @@
                                     />
                                     <div id="iem_list_member_selected" class="small text-success mb-2">
                                         <t t-if="selected_member">
-                                            Seleccionado: <t t-esc="selected_member.display_name"/>
+                                            Seleccionado: <t t-out="selected_member.display_name"/>
                                         </t>
                                     </div>
                                     <div id="iem_list_member_results" class="list-group d-none"></div>
@@ -159,8 +159,8 @@
                                             <ul class="mb-0 ps-3">
                                                 <t t-foreach="list_data['info_items']" t-as="item">
                                                     <li>
-                                                        <strong><t t-esc="item['label']"/>:</strong>
-                                                        <t t-esc="item['value']"/>
+                                                        <strong><t t-out="item['label']"/>:</strong>
+                                                        <t t-out="item['value']"/>
                                                     </li>
                                                 </t>
                                             </ul>

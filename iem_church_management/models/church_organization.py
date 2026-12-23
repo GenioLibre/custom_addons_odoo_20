@@ -1,5 +1,5 @@
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
 
 class IemChurchOrganizationMixin(models.AbstractModel):
@@ -89,7 +89,25 @@ class IemChurchRed(models.Model):
             ("calendar.calendar", "iem_red_id", _("No se puede eliminar la red porque tiene un calendario enlazado.")),
         ]
 
+    def _check_pastor_change_allowed(self, predios):
+        """Being the pastor of a red gives access to its data, so users cannot appoint themselves."""
+        user = self.env.user
+        level = self.env["iem.church.member.list"]._access_level_for_user(user)
+        if self.env.su or level >= 4 or (level == 3 and all(predio == user.partner_id.predio_id for predio in predios)):
+            return
+        raise AccessError(_("Solo un administrador o el Pastor de Gobierno del predio puede asignar al pastor de una red."))
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        redes = super().create(vals_list)
+        appointed = redes.filtered("pastor_id")
+        if appointed:
+            appointed._check_pastor_change_allowed(appointed.predio_id)
+        return redes
+
     def write(self, vals):
+        if "pastor_id" in vals and any(red.pastor_id.id != vals["pastor_id"] for red in self):
+            self._check_pastor_change_allowed(self.predio_id)
         res = super().write(vals)
         if "predio_id" in vals:
             for rec in self:

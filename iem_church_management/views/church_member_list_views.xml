@@ -96,15 +96,15 @@
                                     <field name="red_id" optional="hide" />
                                     <field name="discipulado_id" optional="hide" />
                                     <field name="celula_id" optional="hide" />
-                                    <field name="extra_boolean" column_invisible="parent.show_boolean_extra == False" />
+                                    <field name="extra_boolean" options="{'iem_label_field': 'boolean_extra_label'}" column_invisible="parent.show_boolean_extra == False" />
                                     <field name="currency_id" column_invisible="True"  />
-                                    <field name="extra_amount" column_invisible="parent.show_amount_extra == False" sum="Total" />
-                                    <field name="extra_text" column_invisible="parent.show_text_extra == False" />
+                                    <field name="extra_amount" options="{'iem_label_field': 'amount_extra_label'}" column_invisible="parent.show_amount_extra == False" sum="Total" />
+                                    <field name="extra_text" options="{'iem_label_field': 'text_extra_label'}" column_invisible="parent.show_text_extra == False" />
                                     <field
                                         name="extra_image"
                                         widget="image"
                                         class="iem_member_list_extra_image"
-                                        options="{'zoom': true}"
+                                        options="{'iem_label_field': 'image_extra_label', 'zoom': true}"
                                         column_invisible="parent.show_image_extra == False"
                                     />
                                 </list>
@@ -119,15 +119,19 @@
                                             <field name="celula_id" readonly="1" />
                                         </group>
                                         <group>
-                                            <field name="extra_boolean" invisible="parent.show_boolean_extra == False" />
+                                            <field name="extra_boolean" options="{'iem_label_field': 'boolean_extra_label'}" invisible="parent.show_boolean_extra == False" />
                                             <field name="currency_id" invisible="1" />
-                                            <field name="extra_amount" invisible="parent.show_amount_extra == False" />
-                                            <field name="extra_text" invisible="parent.show_text_extra == False" />
+                                            <field name="boolean_extra_label" invisible="1" />
+                                            <field name="amount_extra_label" invisible="1" />
+                                            <field name="text_extra_label" invisible="1" />
+                                            <field name="image_extra_label" invisible="1" />
+                                            <field name="extra_amount" options="{'iem_label_field': 'amount_extra_label'}" invisible="parent.show_amount_extra == False" />
+                                            <field name="extra_text" options="{'iem_label_field': 'text_extra_label'}" invisible="parent.show_text_extra == False" />
                                             <field
                                                 name="extra_image"
                                                 widget="image"
                                                 class="iem_member_list_extra_image"
-                                                options="{'zoom': true}"
+                                                options="{'iem_label_field': 'image_extra_label', 'zoom': true}"
                                                 invisible="parent.show_image_extra == False"
                                             />
                                         </group>
@@ -226,15 +230,19 @@
                             <field name="celula_id" readonly="1" />
                         </group>
                         <group>
-                            <field name="extra_boolean" invisible="list_id.show_boolean_extra == False" />
+                            <field name="extra_boolean" options="{'iem_label_field': 'boolean_extra_label'}" invisible="list_id.show_boolean_extra == False" />
                             <field name="currency_id" invisible="1" />
-                            <field name="extra_amount" invisible="list_id.show_amount_extra == False" />
-                            <field name="extra_text" invisible="list_id.show_text_extra == False" />
+                                            <field name="boolean_extra_label" invisible="1" />
+                                            <field name="amount_extra_label" invisible="1" />
+                                            <field name="text_extra_label" invisible="1" />
+                                            <field name="image_extra_label" invisible="1" />
+                            <field name="extra_amount" options="{'iem_label_field': 'amount_extra_label'}" invisible="list_id.show_amount_extra == False" />
+                            <field name="extra_text" options="{'iem_label_field': 'text_extra_label'}" invisible="list_id.show_text_extra == False" />
                             <field
                                 name="extra_image"
                                 widget="image"
                                 class="iem_member_list_extra_image"
-                                options="{'zoom': true}"
+                                options="{'iem_label_field': 'image_extra_label', 'zoom': true}"
                                 invisible="list_id.show_image_extra == False"
                             />
                         </group>

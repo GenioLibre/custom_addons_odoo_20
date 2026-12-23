@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-:
 import random, re, requests, base64, boto3, logging, html, time
+import os
 import subprocess
 import json
 import tempfile
@@ -7,11 +8,12 @@ import botocore
 import binascii
 from urllib.parse import quote
 from html.parser import HTMLParser
+from boto3.s3.transfer import TransferConfig
 from PIL import Image, ImageOps
 
 from io import BytesIO
 from odoo.tools import html2plaintext
-from odoo.tools.binary import BinaryValue
+from odoo.tools.binary import BinaryBytes, BinaryValue
 from odoo import models, fields, api
 from datetime import datetime
 from odoo.exceptions import ValidationError, AccessError
@@ -34,6 +36,7 @@ CHUNK_SIZE = 4 * 1024 * 1024  # 4 MB recomendado para vídeos
 META_SYSTEM_USER_TOKEN_KEY = "gl_facebook.meta_system_user_access_token"
 MAX_IMAGE_UPLOAD_BYTES = 25 * 1024 * 1024
 MAX_VIDEO_UPLOAD_BYTES = 500 * 1024 * 1024
+S3_TRANSFER_CONFIG = TransferConfig(max_concurrency=2)
 TIKTOK_PRIVACY_SELECTION = [
     ('PUBLIC_TO_EVERYONE', 'Publico'),
     ('MUTUAL_FOLLOW_FRIENDS', 'Amigos mutuos'),
@@ -644,10 +647,10 @@ class project_task(models.Model):
             return 0
 
         attachment = video_attachment[0]
-        if attachment.mimetype != "video/mp4" or not attachment.raw:
+        if attachment.mimetype != "video/mp4" or not attachment.file_size:
             return 0
 
-        return get_video_duration_ffprobe(attachment.raw)
+        return get_video_duration_ffprobe(attachment)
 
     @api.onchange('adjuntos_ids', 'tipo')
     def _onchange_tiktok_video_duration(self):
@@ -1303,6 +1306,7 @@ class project_task(models.Model):
     def write(self, vals):  
         vals = self._normalize_tiktok_privacy_vals(self._normalize_tiktok_commercial_vals(vals))
         preferred_attachment_orders = {}
+        video_durations = {}
         records_to_unschedule = self.env['project.task']
 
         # Al mover la tarea de etapa/estado se desprograma, salvo que el propio
@@ -1387,7 +1391,8 @@ class project_task(models.Model):
                             else:
 
                                 try:
-                                    duration_seconds = get_video_duration_ffprobe(attachment.raw)
+                                    duration_seconds = get_video_duration_ffprobe(attachment)
+                                    video_durations[attachment.id] = duration_seconds
                                     # Se calcula nuevamente por registro después
                                     # de super().write(); no modificar vals compartido
                                     # en una escritura múltiple.
@@ -1420,9 +1425,14 @@ class project_task(models.Model):
         if {'adjuntos_ids', 'tipo'} & set(vals.keys()):
             for rec in self:
                 if rec.tipo in ("video_stories", "video_reels") and rec.adjuntos_ids:
-                    rec.with_context(skip_tiktok_sync=True).write({
-                        "tiktok_video_duration": rec._calculate_video_duration_from_attachments()
-                    })
+                    first = rec._get_ordered_attachments()[:1]
+                    duration = video_durations.get(first.id)
+                    if duration is None:
+                        duration = rec._calculate_video_duration_from_attachments()
+                    if rec.tiktok_video_duration != duration:
+                        rec.with_context(skip_tiktok_sync=True).write({
+                            "tiktok_video_duration": duration
+                        })
                 elif rec.tipo not in ("video_stories", "video_reels"):
                     rec.with_context(skip_tiktok_sync=True).write({
                         "tiktok_video_duration": 0
@@ -1542,21 +1552,26 @@ class project_task(models.Model):
             # Redes activas (seleccionadas)
             active = set((rec.red_social_ids.mapped('name') or []))
 
-            # Ejecutar solo si está seleccionada
-            if "Facebook" in active:
-                rec._run_facebook_flow(from_cron)
+            # Ejecutar solo si está seleccionada. Un fallo en una red no debe
+            # deshacer lo que otra ya publicó: se perdería su ID y se podría
+            # publicar dos veces.
+            failures = []
+            for network, flow in (
+                ("Facebook", rec._run_facebook_flow),
+                ("Instagram", rec._run_instagram_flow),
+                ("TikTok", rec._run_tiktok_flow),
+                ("LinkedIn", rec._run_linkedin_flow),
+            ):
+                if network not in active:
+                    continue
+                try:
+                    flow(from_cron)
+                except (requests.exceptions.RequestException, ValidationError, ValueError, TypeError, KeyError) as e:
+                    failures.append(f"{network}: {sanitize_error_message(e)}")
 
-            if "Instagram" in active:
-                rec._run_instagram_flow(from_cron)
-
-            if "TikTok" in active:
-                rec._run_tiktok_flow(from_cron)
-
-            if "LinkedIn" in active:
-                rec._run_linkedin_flow(from_cron)
-
-            # Estado global: reflejar errores y procesos parciales sin dejar la tarea
-            # indefinidamente en Procesando cuando una red ya falló.
+            # Estado global: mientras una red siga en proceso, el cron debe seguir
+            # revisando aunque otra haya fallado (p. ej. un reel de Facebook que
+            # aún sube). El error se muestra cuando ya no queda nada pendiente.
             estados = []
             if "Facebook" in active:
                 estados.append((rec.fb_estado or "").strip().lower())
@@ -1567,12 +1582,22 @@ class project_task(models.Model):
             if "LinkedIn" in active:
                 estados.append((rec.li_estado or "").strip().lower())
 
-            if estados and any(e == "error" for e in estados):
+            pending = any(e in {"procesando", "revisando"} for e in estados)
+            if pending:
+                rec.post_estado = "Procesando"
+            elif "error" in estados:
                 rec.post_estado = "Error"
+                if from_cron:
+                    rec.state = "01_in_progress"
             elif estados and all(e == "publicado" for e in estados):
                 rec.post_estado = "Publicado"
-            elif estados and any(e in {"procesando", "revisando"} for e in estados):
-                rec.post_estado = "Procesando"
+
+            if failures:
+                detail = "\n".join(failures)
+                if pending:
+                    rec.message_post(body=f"Error al revisar el post: {detail}", message_type='comment')
+                else:
+                    rec._cron_mark_error("Error al revisar el post", detail)
 
         return True
 
@@ -1626,6 +1651,28 @@ class project_task(models.Model):
         if self._get_facebook_pending_media_ids():
             return False
         return (self.fb_post_id or "").strip() or False
+
+    def _facebook_story_is_published(self, base_url):
+        """True si Facebook ya publicó la historia, False si sigue en proceso.
+        Lanza ValidationError si Facebook la rechazó."""
+        self.ensure_one()
+        try:
+            resp = _request_with_retries(
+                "GET",
+                f"{base_url}/{self.fb_video_id}",
+                params={"access_token": self.sudo().partner_page_access_token, "fields": "status"},
+                timeout=20,
+            )
+        except requests.exceptions.Timeout:
+            self.fb_error = "Facebook no respondió al consultar la historia. Se reintentará automáticamente."
+            return False
+        if resp.status_code >= 400:
+            raise ValidationError(f"Facebook Story: {response_error_message(resp)}")
+        status = resp.json().get("status") or {}
+        phases = [status.get(key) or {} for key in ("uploading_phase", "processing_phase", "publishing_phase")]
+        if status.get("video_status") == "error" or any(phase.get("status") == "error" for phase in phases):
+            raise ValidationError(f"Facebook rechazó la historia: {status}")
+        return phases[-1].get("status") == "complete"
 
     def _run_facebook_flow(self, from_cron=False):
 
@@ -1690,7 +1737,16 @@ class project_task(models.Model):
                 self.fb_post_url = f"https://www.facebook.com/{effective_fb_post_id}"
 
             # 2.2) FACEBOOK STORIES (VIDEO)
-            if self.tipo == "video_stories" and self.fb_post_id:
+            # Facebook no siempre devuelve el post_id al terminar la subida:
+            # sin él se consulta el estado del video.
+            if (
+                self.tipo == "video_stories" and self.fb_estado == "Revisando"
+                and self.fb_video_id and not self.fb_post_id
+                and self._facebook_story_is_published(base_url)
+            ):
+                self.write({"fb_estado": "Publicado", "fb_error": False})
+
+            if self.tipo == "video_stories" and (self.fb_post_id or self.fb_estado == "Publicado"):
                 self.fb_estado = "Publicado"
 
                 if not self.fb_post_url:
@@ -2339,20 +2395,14 @@ class project_task(models.Model):
             fin = requests.post(url, params=finish_params, timeout=SOCIAL_HTTP_TIMEOUT)
             fin_data = fin.json()
 
-            # Si devuelve post_id, guárdalo
-            if fin_data.get("post_id"):
-                self.write({
-                    "fb_video_id": video_id,
-                    "fb_post_id": fin_data.get("post_id"),
-                    "fb_estado": "Publicado",
-                })
-            else:
-                # aunque no haya post_id, tu flujo actual marca stories como publicado por fb_post_id existente en revisar
-                # aquí lo dejamos como Procesando para que _run_facebook_flow lo cierre (o puedes poner Publicado si ya te funciona así)
-                self.write({
-                    "fb_video_id": video_id,
-                    "fb_estado": "Procesando",
-                })
+            if fin.status_code >= 400 or fin_data.get("error") or not (fin_data.get("success") or fin_data.get("post_id")):
+                raise ValidationError(f"Error publicando Story FB: {response_error_message(fin)}")
+
+            # Sin post_id queda en Procesando: la revisión consulta el video.
+            self.write({
+                "fb_post_id": fin_data.get("post_id") or False,
+                "fb_estado": "Publicado" if fin_data.get("post_id") else "Procesando",
+            })
 
             return True
 
@@ -2863,11 +2913,10 @@ class project_task(models.Model):
             self._sync_attachment_lines()
             ordered_attachments = self._get_ordered_attachments()
             media_urls_native = upload_files_to_s3(
-                ordered_attachments, aws_api, aws_secret, aws_bucket, aws_public_domain, url_mode="native"
+                ordered_attachments, aws_api, aws_secret, aws_bucket
             )
-            media_urls_custom = upload_files_to_s3(
-                ordered_attachments, aws_api, aws_secret, aws_bucket, aws_public_domain, url_mode="custom"
-            )
+            # Mismo archivo en S3, con el dominio público (TikTok).
+            media_urls_custom = [_s3_custom_url(url, aws_public_domain) for url in media_urls_native]
             _logger.info(f"Archivos subidos a S3. URLs nativas obtenidas: {media_urls_native}")
             _logger.info(f"Archivos subidos a S3. URLs custom obtenidas: {media_urls_custom}")
 
@@ -2875,21 +2924,9 @@ class project_task(models.Model):
             cover_url_custom = None
             if self.imagen_portada and self.tipo == "video_reels":
                 cover_url_native = upload_files_to_s3(
-                    [("portada.jpg", self.imagen_portada)],
-                    aws_api,
-                    aws_secret,
-                    aws_bucket,
-                    aws_public_domain,
-                    url_mode="native",
+                    [("portada.jpg", self.imagen_portada)], aws_api, aws_secret, aws_bucket
                 )[0]
-                cover_url_custom = upload_files_to_s3(
-                    [("portada.jpg", self.imagen_portada)],
-                    aws_api,
-                    aws_secret,
-                    aws_bucket,
-                    aws_public_domain,
-                    url_mode="custom",
-                )[0]
+                cover_url_custom = _s3_custom_url(cover_url_native, aws_public_domain)
 
             active_networks = set(self.red_social_ids.mapped('name') or [])
             meta_networks = {'Facebook', 'Instagram', 'LinkedIn'}
@@ -3108,12 +3145,15 @@ class project_task(models.Model):
         return True
 
 
-def upload_files_to_s3(files, aws_api, aws_secret, aws_bucket, aws_public_domain, url_mode="native"):
+def _s3_custom_url(native_url, public_domain):
+    return f"{public_domain.rstrip('/')}/{native_url.rsplit('/', 1)[1]}"
+
+
+def upload_files_to_s3(files, aws_api, aws_secret, aws_bucket):
     """Sube archivos (imágenes o videos) a AWS S3 y devuelve sus URLs públicas."""
     aws_access_key_id = aws_api
     aws_secret_access_key = aws_secret
     bucket_name = aws_bucket or 'odoo-geniolibre'
-    public_domain = (aws_public_domain or 'https://s3.geniolibredev.com').rstrip('/')
     region_name = 'us-east-2'
 
     _logger.info("AWS S3 configuración inicial")
@@ -3183,37 +3223,37 @@ def upload_files_to_s3(files, aws_api, aws_secret, aws_bucket, aws_public_domain
             file_name = f"media_{timestamp}_{random_digits}-{idx}.{file_ext}"
             _logger.info(f"Preparando archivo {file_name_raw} para subida ({file_ext})...")
 
-            file_bytes = file_data.content if isinstance(file_data, BinaryValue) else base64.b64decode(file_data or b'')
-            if not file_bytes:
+            if not isinstance(file_data, BinaryValue):
+                file_data = BinaryBytes(base64.b64decode(file_data or b''))
+            if not file_data.size:
                 raise ValidationError("El archivo está vacío o no se encontró su contenido.")
 
             max_bytes = MAX_VIDEO_UPLOAD_BYTES if file_ext == 'mp4' else MAX_IMAGE_UPLOAD_BYTES
-            if len(file_bytes) > max_bytes:
+            if file_data.size > max_bytes:
                 raise ValidationError(
                     f"El archivo {file_name_raw} supera el límite permitido de "
                     f"{max_bytes // (1024 * 1024)} MB."
                 )
 
-            if file_ext in ['jpg', 'jpeg']:
-                file_bytes = normalize_image_for_meta(file_bytes, file_name_raw)
+            if file_ext in ('jpg', 'jpeg'):
+                file_data = BinaryBytes(normalize_image_for_meta(file_data.content, file_name_raw))
 
-            _logger.info(f"Subiendo {file_name} ({len(file_bytes)} bytes) a S3...")
+            _logger.info(f"Subiendo {file_name} ({file_data.size} bytes) a S3...")
 
-            s3_client.put_object(Bucket=bucket_name, Key=file_name, Body=file_bytes,
-                                 ContentType='image/jpeg' if file_ext in [
-                                     'jpg',
-                                     'jpeg'
-                                 ] else 'video/mp4', )
+            # Se lee del disco por partes: un video grande no cabe en memoria.
+            with file_data.open() as stream:
+                s3_client.upload_fileobj(
+                    stream, bucket_name, file_name,
+                    ExtraArgs={'ContentType': 'video/mp4' if file_ext == 'mp4' else 'image/jpeg'},
+                    Config=S3_TRANSFER_CONFIG,
+                )
 
-            if url_mode == "custom":
-                file_url = f"{public_domain}/{file_name}"
-            else:
-                file_url = f"https://{bucket_name}.s3.{region_name}.amazonaws.com/{file_name}"
+            file_url = f"https://{bucket_name}.s3.{region_name}.amazonaws.com/{file_name}"
             uploaded_urls.append(file_url)
 
             _logger.info(f"Archivo subido correctamente: {file_url}")
 
-        except (ValidationError, binascii.Error, botocore.exceptions.BotoCoreError, botocore.exceptions.ClientError, ValueError, TypeError) as e:
+        except (ValidationError, binascii.Error, boto3.exceptions.Boto3Error, botocore.exceptions.BotoCoreError, botocore.exceptions.ClientError, OSError, ValueError, TypeError) as e:
             _logger.exception("Error al subir %s a S3", file_name_raw)
             raise ValidationError(f"No se pudo subir {file_name_raw}. {e}") from e
 
@@ -3284,9 +3324,39 @@ def normalize_image_for_meta(file_bytes, file_name="image.jpg"):
         return file_bytes
 
 
+def _ffprobe_duration(path):
+    cmd = [
+        "ffprobe", "-v", "quiet", "-select_streams", "v:0",
+        "-show_entries", "format=duration", "-of", "json", path,
+    ]
+    # Lee solo la cabecera del archivo; el timeout evita que un archivo roto
+    # bloquee el worker.
+    output = subprocess.check_output(cmd, timeout=20)
+    info = json.loads(output.decode("utf-8"))
+    return int(float(info["format"]["duration"]))
+
+
 def get_video_duration_ffprobe(video):
+    """Duración en segundos de un video MP4.
+
+    ``video`` puede ser un ``ir.attachment`` (se lee directo del filestore,
+    sin cargar el archivo en memoria) o el contenido binario del video.
+    """
     try:
-        video_bytes = video.content
+        if isinstance(video, models.BaseModel):
+            video.ensure_one()
+            if (video.file_size or 0) > MAX_VIDEO_UPLOAD_BYTES:
+                raise ValidationError(
+                    f"El video supera el límite permitido de "
+                    f"{MAX_VIDEO_UPLOAD_BYTES // (1024 * 1024)} MB."
+                )
+            if video.store_fname:
+                path = video._full_path(video.store_fname)
+                if os.path.isfile(path):
+                    return _ffprobe_duration(path)
+            video = video.raw
+
+        video_bytes = getattr(video, "content", video)
         if len(video_bytes) > MAX_VIDEO_UPLOAD_BYTES:
             raise ValidationError(
                 f"El video supera el límite permitido de "
@@ -3295,26 +3365,7 @@ def get_video_duration_ffprobe(video):
         with tempfile.NamedTemporaryFile(delete=True, suffix=".mp4") as tmp:
             tmp.write(video_bytes)
             tmp.flush()
-
-            cmd = [
-                "ffprobe",
-                "-v",
-                "quiet",
-                "-select_streams",
-                "v:0",
-                "-show_entries",
-                "format=duration",
-                "-of",
-                "json",
-                tmp.name
-            ]
-
-            # 🔥 timeout de 3 segundos → evita loops infinitos
-            output = subprocess.check_output(cmd, timeout=3)
-            info = json.loads(output.decode("utf-8"))
-
-            duration = float(info["format"]["duration"])
-            return int(duration)
+            return _ffprobe_duration(tmp.name)
 
     except subprocess.TimeoutExpired:
         raise ValidationError("ffprobe demoró demasiado y fue detenido. El archivo puede estar corrupto.")

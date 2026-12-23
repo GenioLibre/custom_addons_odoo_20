@@ -15,7 +15,7 @@
                         <t t-if="success">
                             <div class="alert alert-success js-public-success-message" role="alert">
                                 <t t-if="success_name">
-                                    El miembro <t t-esc="success_name"/> ha sido registrado exitosamente.
+                                    El miembro <t t-out="success_name"/> ha sido registrado exitosamente.
                                 </t>
                                 <t t-else="">
                                     El miembro ha sido registrado exitosamente.
@@ -24,7 +24,7 @@
                         </t>
                         <t t-if="error">
                             <div class="alert alert-danger" role="alert">
-                                <t t-esc="error"/>
+                                <t t-out="error"/>
                             </div>
                         </t>
                         <form action="/church/registro/submit" method="post" class="o_website_form" enctype="multipart/form-data">

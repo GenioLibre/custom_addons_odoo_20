@@ -46,7 +46,7 @@
                     <div class="oe_button_box" name="button_box" invisible="not invoices_active">
                         <button class="oe_stat_button" type="object"
                                 name="action_get_invoice"
-                                icon="fa-pencil-square-o"
+                                icon="edit_square"
                                 invisible="state not in ('Ongoing', 'Expire Soon', 'Expired', 'Expired Not Paid')"
                         >
                             <field string="Invoices"

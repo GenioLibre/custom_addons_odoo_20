@@ -431,6 +431,10 @@
                                 </tr>
                             </table>
                         </div>
+                        <p t-if="'views_paid' in data['facebook_data']['totals']" class="text-center">
+                            Vistas orgánicas: <strong t-out="data['facebook_data']['totals']['views_organic']"/>
+                            · Vistas de anuncios: <strong t-out="data['facebook_data']['totals']['views_paid']"/>
+                        </p>
                         <div>
                             <h3>Resumen por Tipo de Publicación</h3>
                             <table>
@@ -614,7 +618,8 @@
                                     <!-- Alcance -->
                                     <td class="metric-card">
                                         <div class="metric-value">
-                                            <t t-out="data['instagram_data']['totals']['reach']"/>
+                                            <t t-if="data['instagram_data'].get('tramos')">Por tramos</t>
+                                            <t t-else="" t-out="data['instagram_data']['totals']['reach']"/>
                                         </div>
                                         <div class="metric-label">Alcance</div>
                                     </td>
@@ -630,9 +635,10 @@
                                     <!-- Cuentas comprometidas -->
                                     <td class="metric-card">
                                         <div class="metric-value">
-                                            <t t-out="data['instagram_data']['totals']['accounts_engaged']"/>
+                                            <t t-if="data['instagram_data'].get('tramos')">Por tramos</t>
+                                            <t t-else="" t-out="data['instagram_data']['totals']['accounts_engaged']"/>
                                         </div>
-                                        <div class="metric-label">Cuentas Alcanzadas</div>
+                                        <div class="metric-label">Cuentas que interactuaron</div>
                                     </td>
 
 
@@ -669,6 +675,33 @@
                                     </td>
                                 </tr>
                             </table>
+                        </div>
+                        <p t-if="'views_paid' in data['instagram_data']['totals']" class="text-center">
+                            Vistas orgánicas: <strong t-out="data['instagram_data']['totals']['views_organic']"/>
+                            · Vistas de anuncios: <strong t-out="data['instagram_data']['totals']['views_paid']"/>
+                        </p>
+                        <div t-if="data['instagram_data'].get('tramos')">
+                            <h3>Personas únicas por tramo</h3>
+                            <table class="table table-sm">
+                                <thead>
+                                    <tr>
+                                        <th>Tramo</th>
+                                        <th class="text-center">Alcance</th>
+                                        <th class="text-center">Cuentas que interactuaron</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-foreach="data['instagram_data']['tramos']" t-as="tramo">
+                                        <td><t t-out="tramo['desde']"/> a <t t-out="tramo['hasta']"/></td>
+                                        <td class="text-center" t-out="tramo['reach']"/>
+                                        <td class="text-center" t-out="tramo['accounts_engaged']"/>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <p class="text-muted">
+                                Instagram cuenta personas únicas en 30 días como máximo. Los tramos no se suman:
+                                una misma persona puede estar en varios.
+                            </p>
                         </div>
                         <!-- Resumen por Tipo de Media -->
                         <div>
@@ -1588,7 +1621,7 @@
                                                 <div class="interactions-container">
                                                     <div class="interaction-metric">
                                                         <div class="likes-count">
-                                                            <t t-out="camp['ctr'] * 100"/>%
+                                                            <t t-out="round(camp['ctr'] * 100, 2)"/>%
                                                         </div>
                                                         <div class="metric-label">CTR</div>
                                                     </div>
@@ -1622,7 +1655,7 @@
                                                     </div>
                                                     <div class="interaction-metric">
                                                         <div class="comments-count">
-                                                            <t t-out="camp['interaction_rate'] * 100"/>%
+                                                            <t t-out="round(camp['interaction_rate'] * 100, 2)"/>%
                                                         </div>
                                                         <div class="metric-label">Tasa de Interacción</div>
                                                     </div>
@@ -1970,6 +2003,21 @@
                     <p style="font-size:smaller;">Desarrollado por GenioLibre</p>
                 </div>
             </t>
+        </t>
+    </template>
+    <!-- El mismo PDF, desde los datos guardados en Métricas Sociales -->
+    <record id="gl_social_report_pdf" model="ir.actions.report">
+        <field name="name">Reporte de Marketing</field>
+        <field name="model">gl.social.reports</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">gl_geniolibre.gl_social_report_template</field>
+        <field name="print_report_name">'Reporte de Marketing - %s - %s' % (object.partner_id.name, object.date_end)</field>
+        <field name="paperformat_id" ref="paperformat_a4_no_vertical_margins"/>
+    </record>
+    <template id="gl_social_report_template">
+        <t t-foreach="docs" t-as="doc">
+            <t t-set="data" t-value="report_data[doc.id]"/>
+            <t t-call="gl_geniolibre.gl_print_marketing_report_template"/>
         </t>
     </template>
 </odoo>

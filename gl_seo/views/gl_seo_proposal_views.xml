@@ -14,9 +14,9 @@
                 <field name="clicks_delta" optional="show"/>
                 <field name="state" widget="badge" decoration-info="state == 'proposed'"
                        decoration-success="state == 'applied'" decoration-warning="state == 'approved'"/>
-                <button name="action_approve_and_apply" type="object" string="Aprobar y aplicar" icon="fa-check"
+                <button name="action_approve_and_apply" type="object" string="Aprobar y aplicar" icon="check"
                         invisible="state != 'proposed'"/>
-                <button name="action_reject" type="object" string="Rechazar" icon="fa-times"
+                <button name="action_reject" type="object" string="Rechazar" icon="close"
                         invisible="state not in ('proposed', 'approved')"/>
             </list>
         </field>
@@ -106,6 +106,12 @@
                         <field name="new_ai_policy" readonly="state not in ('proposed', 'approved')"/>
                         <field name="old_content" readonly="1" string="Reglas extra actuales"/>
                         <field name="new_content" readonly="state not in ('proposed', 'approved')" string="Reglas extra propuestas"/>
+                    </group>
+
+                    <group string="No indexar" invisible="proposal_type != 'noindex'">
+                        <div colspan="2" class="text-muted">
+                            Marca la página como "No indexar" en Yoast: deja de mostrarse en Google y sale del sitemap.
+                        </div>
                     </group>
 
                     <group string="llms.txt" invisible="proposal_type != 'llms'">

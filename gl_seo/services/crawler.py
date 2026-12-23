@@ -13,11 +13,41 @@ from urllib.parse import urljoin, urlparse
 import requests
 from lxml import etree, html
 
+from . import robots_policy
+
 _logger = logging.getLogger(__name__)
 
 USER_AGENT = 'Mozilla/5.0 (compatible; GL-SEO-Audit/1.0; +https://geniolibre.com)'
-AI_BOTS = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'anthropic-ai',
-           'Google-Extended', 'PerplexityBot', 'CCBot', 'Applebot-Extended', 'Bytespider', 'meta-externalagent']
+
+# Páginas de confianza (E-E-A-T) que se buscan en los enlaces de cada página.
+TRUST_LINKS = {
+    'about': r'quienes-somos|qui[eé]nes somos|sobre-nosotros|sobre nosotros|nosotros|about|acerca|empresa',
+    'contact': r'contact',
+    'privacy': r'privacidad|privacy|proteccion-de-datos|protecci[oó]n de datos',
+    'terms': r't[eé]rminos|terminos|condiciones|terms|aviso-legal|aviso legal',
+}
+
+# Soft 404: página que responde 200 pero dice "no encontrada". Adaptado de everyinfra/seo-skills
+# (Apache-2.0), scripts/site_crawl.py soft404_evidence.
+SOFT404_SEGMENT = re.compile(
+    r'^(?:error\s*)?404(?:\s*error)?$|^(?:error\s+404\s*)?(?:p[aá]gina|page)\s+(?:no\s+encontrada|not\s+found'
+    r'|n[aã]o\s+encontrada|introuvable)$|^not\s+found$|^(?:ups|oops|vaya)$', re.I)
+SOFT404_BODY = re.compile(
+    r'p[aá]gina\s+no\s+encontrada|page\s+not\s+found|no\s+(?:se\s+)?(?:ha\s+)?(?:podido\s+)?encontr(?:ar|ó|amos)'
+    r'\s+(?:la\s+)?p[aá]gina|la\s+p[aá]gina\s+que\s+(?:buscas|est[aá]s\s+buscando)\s+no\s+existe|error\s+404', re.I)
+SOFT404_MAX_WORDS = 300
+_SEGMENT_SPLIT = re.compile(r'\s*(?:[|\u2013\u2014\u00b7:\u00bb]|\s-\s)\s*')
+
+# Texto oculto o comentarios que dan órdenes a una IA (inyección de instrucciones).
+# Es texto oculto según las políticas de spam de Google y puede manipular nuestro análisis IA.
+HIDDEN_INSTRUCTIONS = re.compile(
+    r'(?:ignore|disregard)\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|above)\s+(?:instructions|prompts)'
+    r'|ignora\s+(?:todas\s+)?(?:las\s+)?instrucciones(?:\s+anteriores|\s+previas)?'
+    r'|(?:you\s+are|act\s+as)\s+(?:an?\s+)?(?:ai|assistant|chatgpt|llm|language\s+model)\b'
+    r'|(?:eres|act[uú]a\s+como)\s+(?:un\s+)?(?:asistente|modelo\s+de\s+lenguaje|chatgpt)'
+    r'|system\s+prompt|prompt\s+del\s+sistema'
+    r'|(?:note|instructions?|message)\s+(?:to|for)\s+(?:ai|llms?|language\s+models?|assistants?)\b'
+    r'|instrucciones\s+para\s+(?:la\s+)?(?:ia|inteligencia\s+artificial|asistentes?)\b', re.I)
 
 
 class Crawler:
@@ -51,9 +81,9 @@ class Crawler:
         robots = r.text if (r is not None and r.status_code == 200) else ''
         out['robots_txt'] = robots[:5000]
         out['robots_exists'] = bool(robots)
-        out['robots_blocks_all'] = bool(re.search(r'(?im)^user-agent:\s*\*\s*$[\s\S]*?^disallow:\s*/\s*$', robots))
         out['robots_sitemaps'] = re.findall(r'(?im)^sitemap:\s*(\S+)', robots)
-        out['ai_bots_mentioned'] = [b for b in AI_BOTS if re.search(r'(?im)^user-agent:\s*%s\s*$' % re.escape(b), robots)]
+        out['robots_posture'] = robots_policy.posture(robots)
+        out['robots_blocks_all'] = bool(out['robots_posture']['blocked_search_engines'])
         # llms.txt
         r = self._get(self.base_url + '/llms.txt')
         out['llms_exists'] = bool(r is not None and r.status_code == 200 and
@@ -113,6 +143,21 @@ class Crawler:
         doc = html.fromstring(r.content)
         for bad in doc.xpath('//script[not(@type="application/ld+json")]|//style|//noscript'):
             bad.drop_tree()
+        # Texto oculto y comentarios: se revisan por si dan órdenes a una IA y se quitan del texto analizado.
+        low = 'translate(@style, "ABCDEFGHIJKLMNOPQRSTUVWXYZ ", "abcdefghijklmnopqrstuvwxyz")'
+        hidden_xp = ('//body//*[@hidden or @aria-hidden="true" or contains(%s, "display:none")'
+                     ' or contains(%s, "visibility:hidden")]' % (low, low))
+        suspicious = []
+        for node in doc.xpath('//comment()') + doc.xpath(hidden_xp):
+            chunk = node.text if isinstance(node, html.HtmlComment) else node.text_content()
+            m = HIDDEN_INSTRUCTIONS.search(chunk or '')
+            if m:
+                start = max(0, m.start() - 60)
+                suspicious.append(re.sub(r'\s+', ' ', chunk[start:m.end() + 80]).strip())
+        for node in doc.xpath(hidden_xp):
+            if node.getparent() is not None:
+                node.drop_tree()
+        ld_json = ' '.join(doc.xpath('//script[@type="application/ld+json"]/text()'))
 
         def first(xp):
             res = doc.xpath(xp)
@@ -134,13 +179,29 @@ class Crawler:
                 continue
         links = [urljoin(url, a) for a in doc.xpath('//a/@href')]
         internal = [l for l in links if urlparse(l).netloc == self.host]
+        link_text = ' '.join('%s %s' % (a.get('href') or '', a.text_content()) for a in doc.xpath('//a'))
+        trust = sorted(k for k, rx in TRUST_LINKS.items() if re.search(rx, link_text, re.I))
+        h1_list = [re.sub(r'\s+', ' ', h.text_content()).strip() for h in doc.xpath('//h1')][:5]
+        lead = ''
+        for p in doc.xpath('//main//p|//article//p') or doc.xpath('//body//p'):
+            ptxt = re.sub(r'\s+', ' ', p.text_content()).strip()
+            if len(ptxt) >= 40:
+                lead = ptxt[:400]
+                break
+        title = first('//title[not(ancestor::svg)]')
         data.update({
-            'title': first('//title'),
+            'title': title,
+            'title_count': len(doc.xpath('//title[not(ancestor::svg)]')),
             'meta_description': first('//meta[@name="description"]/@content'),
+            'description_count': len(doc.xpath('//meta[@name="description"]')),
             'meta_robots': first('//meta[@name="robots"]/@content'),
+            'x_robots_tag': r.headers.get('X-Robots-Tag') or '',
             'canonical': first('//link[@rel="canonical"]/@href'),
-            'h1': [h.text_content().strip() for h in doc.xpath('//h1')][:5],
+            'viewport': first('//meta[@name="viewport"]/@content'),
+            'h1': h1_list,
+            'lead': lead,
             'h2_count': len(doc.xpath('//h2')),
+            'h2': [re.sub(r'\s+', ' ', h.text_content()).strip()[:120] for h in doc.xpath('//h2')][:20],
             'og_title': first('//meta[@property="og:title"]/@content'),
             'og_image': first('//meta[@property="og:image"]/@content'),
             'lang': first('//html/@lang'),
@@ -148,12 +209,35 @@ class Crawler:
             'schema_types': sorted(set(schema_types)),
             'word_count': len(text.split()),
             'excerpt': text[:600],
+            'text_sample': text[:4000],
             'img_count': len(imgs),
             'img_missing_alt': missing_alt[:30],
             'internal_links': len(set(internal)),
+            'trust_links': trust,
+            'has_date': bool(doc.xpath('//meta[@property="article:published_time"]|//time[@datetime]'))
+                        or 'datePublished' in ld_json,
+            'has_author': bool(doc.xpath('//meta[@name="author"]|//a[@rel="author"]|//*[contains(@class, "author")]'))
+                          or '"author"' in ld_json,
+            'soft404': soft404_evidence(title, h1_list, text),
+            'hidden_instructions': suspicious[:3],
             'content_hash': hashlib.sha1(text.encode('utf-8', 'ignore')).hexdigest(),
         })
         return data
+
+
+def soft404_evidence(title, h1s, text):
+    """Devuelve la evidencia de soft 404 (título, H1 o texto corto) o ''."""
+    for seg in _SEGMENT_SPLIT.split(title or ''):
+        if SOFT404_SEGMENT.match(seg.strip(' .!¡')):
+            return 'título: %s' % title[:120]
+    for h in h1s or []:
+        if any(SOFT404_SEGMENT.match(seg.strip(' .!¡')) for seg in _SEGMENT_SPLIT.split(h)):
+            return 'H1: %s' % h[:120]
+    if len((text or '').split()) < SOFT404_MAX_WORDS:
+        m = SOFT404_BODY.search(text or '')
+        if m:
+            return 'texto: …%s…' % m.group(0)
+    return ''
 
 
 def _schema_types(node):

@@ -2,6 +2,7 @@
 from odoo import fields, models
 from odoo.exceptions import UserError
 
+from ..services import rules_source
 from ..services.ai_client import AiError
 
 MANAGER = 'gl_seo.group_gl_seo_manager'
@@ -11,15 +12,19 @@ class ResConfigSettings(models.TransientModel):
     _inherit = 'res.config.settings'
 
     gl_seo_ai_base_url = fields.Char(
-        string='URL servidor IA', config_parameter='gl_seo.ai_base_url', default='http://localhost:11434',
-        help='Endpoint OpenAI-compatible. Ollama: http://IP:11434 — vLLM: http://IP:8000', groups=MANAGER)
+        string='URL servidor IA', config_parameter='gl_seo.ai_base_url',
+        help='Endpoint OpenAI-compatible. ChatGPT: https://api.openai.com — Ollama: http://IP:11434. '
+             'Vacío = sin IA: la auditoría solo aplica reglas.', groups=MANAGER)
     gl_seo_ai_model = fields.Char(
-        string='Modelo de texto', config_parameter='gl_seo.ai_model', default='qwen3:32b',
-        help='Nombre exacto del modelo (ollama list).', groups=MANAGER)
-    gl_seo_ai_vision_model = fields.Char(
-        string='Modelo de visión (alt de imágenes)', config_parameter='gl_seo.ai_vision_model',
-        help='Opcional. Ej: qwen3-vl:32b. Si está vacío, el alt se deduce del contexto de la página.',
-        groups=MANAGER)
+        string='Modelo potente', config_parameter='gl_seo.ai_model',
+        help='Analiza y propone: títulos y metas, y el resumen de la auditoría.', groups=MANAGER)
+    gl_seo_ai_cheap_model = fields.Char(
+        string='Modelo económico', config_parameter='gl_seo.ai_cheap_model',
+        help='Tareas mecánicas: alt de imágenes y llms.txt. Vacío = usa el modelo potente.', groups=MANAGER)
+    gl_seo_ai_send_images = fields.Boolean(
+        string='Enviar imágenes al modelo económico', config_parameter='gl_seo.ai_send_images',
+        help='El alt se escribe viendo la imagen (el modelo debe aceptar imágenes). '
+             'Si no, se deduce del nombre del archivo y la página.', groups=MANAGER)
     gl_seo_ai_api_key = fields.Char(string='API key IA', config_parameter='gl_seo.ai_api_key', groups=MANAGER)
     gl_seo_google_sa_json = fields.Char(
         string='JSON cuenta de servicio Google', config_parameter='gl_seo.google_sa_json', groups=MANAGER,
@@ -27,14 +32,43 @@ class ResConfigSettings(models.TransientModel):
     gl_seo_psi_api_key = fields.Char(string='API key PageSpeed Insights', config_parameter='gl_seo.psi_api_key',
                                      groups=MANAGER)
 
+    gl_seo_rules_version = fields.Char(string='Versión de las reglas', compute='_compute_gl_seo_rules',
+                                       groups=MANAGER)
+    gl_seo_rules_check_date = fields.Char(string='Última comprobación', compute='_compute_gl_seo_rules',
+                                          groups=MANAGER)
+    gl_seo_rules_check_result = fields.Text(string='Resultado', compute='_compute_gl_seo_rules', groups=MANAGER)
+
+    def _compute_gl_seo_rules(self):
+        icp = self.env['ir.config_parameter'].sudo()
+        for rec in self:
+            rec.gl_seo_rules_version = rules_source.version_label()
+            rec.gl_seo_rules_check_date = icp.get_str('gl_seo.rules_check_date') or self.env._('Nunca')
+            rec.gl_seo_rules_check_result = icp.get_str('gl_seo.rules_check_result') or False
+
+    def action_gl_seo_check_rules(self):
+        self.ensure_one()
+        changed = self.env['gl.seo.website']._check_rules_source(raise_errors=True)
+        return {
+            'type': 'ir.actions.client', 'tag': 'display_notification',
+            'params': {'type': 'warning' if changed else 'success', 'sticky': bool(changed),
+                       'message': self.env._('%s archivo(s) de origen cambiaron: revisa el detalle en Ajustes.',
+                                             changed) if changed else
+                       self.env._('Las reglas están al día con el proyecto original.'),
+                       'next': {'type': 'ir.actions.client', 'tag': 'reload'}},
+        }
+
+    def action_gl_seo_download_plugin(self):
+        return {'type': 'ir.actions.act_url', 'url': '/gl_seo/plugin/download', 'target': 'download'}
+
     def action_gl_seo_test_ai(self):
         self.ensure_one()
         self.set_values()
         try:
-            self.env['gl.seo.website']._get_ai_client().ping()
+            models_ok = self.env['gl.seo.website']._get_ai_client().ping()
         except AiError as e:
             raise UserError(str(e))
         return {
             'type': 'ir.actions.client', 'tag': 'display_notification',
-            'params': {'type': 'success', 'message': self.env._('Servidor de IA conectado.')},
+            'params': {'type': 'success',
+                       'message': self.env._('IA conectada. Modelos que respondieron: %s', ', '.join(models_ok))},
         }

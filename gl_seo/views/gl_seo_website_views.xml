@@ -7,7 +7,6 @@
             <list>
                 <field name="name"/>
                 <field name="url" widget="url"/>
-                <field name="account_id" optional="show"/>
                 <field name="last_score" string="Puntuación"/>
                 <field name="pending_proposal_count" string="Propuestas"/>
                 <field name="next_audit_date" optional="show"/>
@@ -28,9 +27,6 @@
                 <filter name="filter_pending" string="Sin conectar" domain="[('connection_state', '!=', 'ok')]"/>
                 <separator/>
                 <filter name="filter_archived" string="Archivadas" domain="[('active', '=', False)]"/>
-                <group>
-                    <filter name="group_server" string="Servidor" context="{'group_by': 'server_id'}"/>
-                </group>
             </search>
         </field>
     </record>
@@ -50,13 +46,13 @@
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
-                        <button name="action_view_last_audit" type="object" class="oe_stat_button" icon="fa-tachometer">
+                        <button name="action_view_last_audit" type="object" class="oe_stat_button" icon="speed">
                             <field name="last_score" widget="statinfo" string="Puntuación"/>
                         </button>
-                        <button name="action_view_proposals" type="object" class="oe_stat_button" icon="fa-magic">
+                        <button name="action_view_proposals" type="object" class="oe_stat_button" icon="auto_fix_high">
                             <field name="pending_proposal_count" widget="statinfo" string="Propuestas"/>
                         </button>
-                        <button name="action_view_pages" type="object" class="oe_stat_button" icon="fa-file-text-o">
+                        <button name="action_view_pages" type="object" class="oe_stat_button" icon="description">
                             <field name="page_count" widget="statinfo" string="Páginas"/>
                         </button>
                     </div>
@@ -96,9 +92,6 @@
                                     <field name="wp_version"/>
                                     <field name="yoast_version"/>
                                     <field name="connector_version"/>
-                                    <field name="server_id"/>
-                                    <field name="account_id"/>
-                                    <field name="document_root"/>
                                 </group>
                             </group>
                         </page>
@@ -119,6 +112,13 @@
                                     <field name="ai_page_limit"/>
                                     <field name="ai_image_limit"/>
                                     <field name="cooldown_days"/>
+                                </group>
+                                <group string="Análisis IA página a página">
+                                    <field name="ai_page_audit"/>
+                                    <field name="ai_audit_page_limit" invisible="not ai_page_audit"/>
+                                </group>
+                                <group string="Exclusiones">
+                                    <field name="exclude_patterns" placeholder="/promo-antigua/&#10;/landing-test/"/>
                                 </group>
                                 <group string="Cambios">
                                     <field name="ai_policy"/>

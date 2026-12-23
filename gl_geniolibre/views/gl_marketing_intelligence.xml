@@ -49,12 +49,20 @@
                   class="btn-secondary" invisible="state == 'approved'"/>
           <button name="action_approve" type="object" string="Aprobar investigación"
                   class="btn-primary" invisible="state != 'analyzed'"/>
+          <button name="action_create_content_plan" type="object" string="Crear plan de contenido"
+                  class="btn-primary" invisible="state != 'approved'"
+                  groups="gl_geniolibre.group_project_task_user,gl_geniolibre.group_project_task_admin"/>
           <button name="action_reopen" type="object" string="Reabrir"
                   invisible="state == 'draft'"/>
           <field name="state" widget="statusbar" statusbar_visible="draft,analyzed,approved"/>
         </header>
         <sheet>
           <field name="direct_ai" invisible="1"/>
+          <field name="content_flow_ids" invisible="1"/>
+          <div class="oe_button_box" name="button_box">
+            <button name="action_open_content_plans" type="object" string="Planes de contenido"
+                    icon="calendar_today" class="oe_stat_button" invisible="not content_flow_ids"/>
+          </div>
           <group>
             <group>
               <field name="name"/>
@@ -77,6 +85,7 @@
                 <field name="social_instagram"/>
                 <field name="social_tiktok"/>
                 <field name="social_linkedin"/>
+                <field name="include_ads"/>
               </group>
               <group>
                 <group>
@@ -95,8 +104,9 @@
                 </group>
               </group>
               <div class="alert alert-info" role="alert">
-                Fuente principal: reportes sociales previamente guardados en Odoo para Facebook,
-                Instagram, TikTok y LinkedIn. No consulta automáticamente datos de competencia.
+                Fuente principal: Métricas Sociales del cliente (Facebook, Instagram, TikTok, LinkedIn,
+                Meta Ads y Google Ads). Pide solo los días que faltan. Sin fechas, o con fechas
+                futuras, usa los últimos 90 días. No consulta automáticamente datos de competencia.
                 Enlaces de competidores y sus observaciones se agregan en la siguiente pestaña.
                 YouTube y Google Trends siguen disponibles como fuentes complementarias.
                 La actualización semanal se activa por separado desde Acciones planificadas.

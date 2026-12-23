@@ -262,9 +262,16 @@
                         listWrap.className = "mb-3";
                         const okLine = document.createElement("div");
                         okLine.className = "mb-1";
-                        okLine.innerHTML = '<span class="fw-semibold text-success">Envió reporte:</span> ' + completedText;
+                        const statusLabel = function (text, className) {
+                            const label = document.createElement("span");
+                            label.className = "fw-semibold " + className;
+                            label.textContent = text;
+                            return label;
+                        };
+                        // Cell names are data: add them as text, never as HTML.
+                        okLine.append(statusLabel("Envió reporte:", "text-success"), " " + completedText);
                         const missingLine = document.createElement("div");
-                        missingLine.innerHTML = '<span class="fw-semibold text-danger">Falta enviar:</span> ' + missingText;
+                        missingLine.append(statusLabel("Falta enviar:", "text-danger"), " " + missingText);
                         listWrap.appendChild(okLine);
                         listWrap.appendChild(missingLine);
                         const totals = [

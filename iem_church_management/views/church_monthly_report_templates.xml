@@ -1,0 +1,134 @@
+<odoo>
+    <!-- One template for the screen and the email. On screen the look comes from church_monthly_report.scss;
+         emails cannot load it, so "s" carries the same look as inline styles (empty on screen). -->
+    <template id="monthly_report" name="Reporte mensual de células">
+        <div class="iem_mr" t-att-style="s.get('root')">
+            <div class="iem_mr_head" t-att-style="s.get('head')">
+                <div class="iem_mr_title" t-att-style="s.get('title')"><t t-out="month_label"/></div>
+                <div class="iem_mr_muted" t-att-style="s.get('head_sub')"><t t-out="weeks_label"/></div>
+            </div>
+            <div t-attf-class="iem_mr_status iem_mr_status_{{'ok' if complete else 'warn'}}" t-att-style="s.get('status_ok' if complete else 'status_warn')">
+                <t t-out="status"/>
+            </div>
+
+            <div class="iem_mr_kpis" t-att-style="s.get('kpis')">
+                <div t-foreach="kpis" t-as="kpi" class="iem_mr_kpi" t-att-title="kpi['help']" t-att-style="s.get('kpi')">
+                    <div class="iem_mr_kpi_label" t-att-style="s.get('kpi_label')"><t t-out="kpi['label']"/></div>
+                    <div class="iem_mr_kpi_value" t-att-style="s.get('kpi_value')"><t t-out="kpi['value']"/></div>
+                </div>
+            </div>
+
+            <t t-if="len(redes) &gt; 1">
+                <div class="iem_mr_section" t-att-style="s.get('section')">Resumen por red</div>
+                <div class="table-responsive" t-att-style="s.get('scroll')">
+                    <table class="iem_mr_table" t-att-style="s.get('table')">
+                        <thead>
+                            <tr>
+                                <th t-att-style="s.get('th')">Red</th>
+                                <th t-att-style="s.get('th')">Reportes al día</th>
+                                <th t-att-style="s.get('th')">Células</th>
+                                <th t-att-style="s.get('th')">Asistencia a célula</th>
+                                <th t-att-style="s.get('th')">Promedio</th>
+                                <th t-att-style="s.get('th')">Miembros distintos</th>
+                                <th t-att-style="s.get('th')">Culto</th>
+                                <th t-att-style="s.get('th')">Discipulado</th>
+                                <th t-att-style="s.get('th')">Diezmistas</th>
+                                <th t-att-style="s.get('th')">Invitados</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr t-foreach="redes" t-as="red" t-att-class="None if red_index % 2 else 'iem_mr_odd'" t-att-style="None if red_index % 2 else s.get('odd')">
+                                <td t-att-style="s.get('td_left')">
+                                    <strong t-out="red['name']"/>
+                                    <div class="iem_mr_muted" t-att-style="s.get('muted')"><t t-out="red['pastor']"/></div>
+                                </td>
+                                <td class="iem_mr_left" t-att-style="s.get('td_left')">
+                                    <t t-if="red['total']['expected']">
+                                        <t t-out="red['total']['reported']"/> de <t t-out="red['total']['expected']"/>
+                                        <div class="iem_mr_bar" t-att-style="s.get('bar')">
+                                            <div t-attf-class="iem_mr_bar_fill {{'iem_mr_bar_warn' if red['total']['pending'] else ''}}"
+                                                 t-attf-style="width: {{red['total']['percent']}}%;{{s.get('bar_warn' if red['total']['pending'] else 'bar_ok', '')}}"/>
+                                        </div>
+                                    </t>
+                                    <t t-else="">—</t>
+                                </td>
+                                <td t-att-style="s.get('td')"><t t-out="red['cells']"/></td>
+                                <td t-att-style="s.get('td')"><t t-out="red['total']['attendance']"/></td>
+                                <td t-att-style="s.get('td')"><t t-out="red['total']['average']"/></td>
+                                <td t-att-style="s.get('td')"><t t-out="red['total']['member_count']"/></td>
+                                <td t-att-style="s.get('td')"><t t-out="red['total']['culto']"/></td>
+                                <td t-att-style="s.get('td')"><t t-out="red['total']['discipulado']"/></td>
+                                <td t-att-style="s.get('td')"><t t-out="red['total']['tithed']"/></td>
+                                <td t-att-style="s.get('td')"><t t-out="red['total']['guest_label']"/></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </t>
+
+            <t t-foreach="redes" t-as="red">
+                <div class="iem_mr_section" t-att-style="s.get('section')">
+                    <t t-out="red['name']"/>
+                    <span class="iem_mr_muted" t-att-style="s.get('muted')"> · <t t-out="red['pastor']"/></span>
+                </div>
+                <div class="table-responsive" t-att-style="s.get('scroll')">
+                    <table class="iem_mr_table" t-att-style="s.get('table')">
+                        <thead>
+                            <tr>
+                                <th t-foreach="columns" t-as="column" t-att-title="column[1]"
+                                    t-att-style="s.get('th')"><t t-out="column[0]"/></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <t t-foreach="red['groups']" t-as="group">
+                                <tr class="iem_mr_group">
+                                    <td t-att-colspan="len(columns)" t-att-style="s.get('group')"><t t-out="group['name']"/></td>
+                                </tr>
+                                <t t-foreach="group['lines']" t-as="line">
+                                    <t t-set="odd" t-value="line_index % 2 == 0"/>
+                                    <t t-call="iem_church_management.monthly_report_line"/>
+                                </t>
+                            </t>
+                        </tbody>
+                        <tfoot>
+                            <t t-set="line" t-value="red['total_line']"/>
+                            <t t-set="odd" t-value="False"/>
+                            <t t-call="iem_church_management.monthly_report_line"/>
+                        </tfoot>
+                    </table>
+                </div>
+            </t>
+
+            <div class="iem_mr_note iem_mr_muted" t-att-style="s.get('note')"><t t-out="note"/></div>
+        </div>
+    </template>
+
+    <template id="monthly_report_line" name="Reporte mensual de células: fila">
+        <t t-set="num" t-value="s.get('total' if line['is_total'] else 'td')"/>
+        <t t-set="left" t-value="s.get('total_left' if line['is_total'] else 'td_left')"/>
+        <tr t-att-class="'iem_mr_total' if line['is_total'] else 'iem_mr_odd' if odd else None" t-att-style="s.get('odd') if odd else None">
+            <td t-att-style="left"><t t-out="line['name']"/></td>
+            <td t-att-style="num">
+                <t t-out="line['held']"/>
+                <div t-if="line['other_meetings']" class="iem_mr_muted" t-att-style="s.get('muted')"><t t-out="line['other_meetings']"/></div>
+            </td>
+            <td t-att-style="num">
+                <span t-if="line['pending']" class="iem_mr_tag iem_mr_tag_warn" t-att-style="s.get('tag_warn')"><t t-out="line['pending']"/></span>
+                <t t-else="">0</t>
+            </td>
+            <td t-att-style="num"><t t-out="line['attendance']"/></td>
+            <td t-att-style="num"><t t-out="line['average']"/></td>
+            <td t-att-style="num"><t t-out="line['member_count']"/></td>
+            <td t-att-style="num"><t t-out="line['culto']"/></td>
+            <td t-att-style="num"><t t-out="line['discipulado']"/></td>
+            <td t-att-style="num"><t t-out="line['tithed']"/></td>
+            <td t-att-style="num">
+                <t t-out="line['guest_label']"/>
+                <div t-if="line['guest_partial']" class="iem_mr_muted" t-att-style="s.get('muted')"><t t-out="line['guest_partial']"/></div>
+            </td>
+            <td class="iem_mr_left" t-att-style="left">
+                <span t-foreach="line['tags']" t-as="tag" t-attf-class="iem_mr_tag iem_mr_tag_{{tag[0]}}" t-att-style="s.get('tag_' + tag[0])"><t t-out="tag[1]"/></span>
+            </td>
+        </tr>
+    </template>
+</odoo>

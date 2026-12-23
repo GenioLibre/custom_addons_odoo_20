@@ -17,7 +17,7 @@ class GlConfectionOrder(models.Model):
     sale_date_order = fields.Datetime(related='sale_order_id.date_order', string='Fecha Orden', store=True, readonly=True)
     sale_amount_total = fields.Monetary(related='sale_order_id.amount_total', string='Total', readonly=True)
     currency_id = fields.Many2one(related='sale_order_id.currency_id', readonly=True)
-    sale_order_line_ids = fields.One2many(related='sale_order_id.order_line', string='Orden de Venta', readonly=True)
+    sale_order_line_ids = fields.One2many(related='sale_order_id.order_line', string='Líneas de la Orden de Venta', readonly=True)
 
     state = fields.Selection([
         ('design', 'Diseño'),
@@ -35,7 +35,7 @@ class GlConfectionOrder(models.Model):
         ('yellow', 'Mitad del periodo'),
         ('orange', 'Preparar'),
         ('red', 'Entrega hoy'),
-    ], string='Entrega', compute='_compute_schedule_status', store=False)
+    ], string='Estado de Entrega', compute='_compute_schedule_status', store=False)
     delivery_days_left = fields.Char(string='Entrega', compute='_compute_schedule_status', store=False)
 
     design_file_ids = fields.Many2many(
@@ -56,7 +56,7 @@ class GlConfectionOrder(models.Model):
     )
     printing_supplier_id = fields.Many2one('res.partner', string='Proveedor')
     printing_pickup_date = fields.Date(string='Fecha de Recojo')
-    printing_notes = fields.Text(string='Notas')
+    printing_notes = fields.Text(string='Notas de Estampado')
 
     cut_location = fields.Char(string='Ubicación Cortes')
     final_location = fields.Char(string='Ubicación Final')
@@ -68,7 +68,7 @@ class GlConfectionOrder(models.Model):
         ('recojo', 'Recojo'),
         ('otros', 'Otros'),
     ], string='Tipo')
-    delivery_notes = fields.Text(string='Notas')
+    delivery_notes = fields.Text(string='Notas de Entrega')
     delivery_voucher = fields.Image(string='Voucher')
     delivery_code = fields.Char(string='Código')
     done = fields.Boolean(string='Pedido cerrado', copy=False)

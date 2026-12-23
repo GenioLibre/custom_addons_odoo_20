@@ -1,0 +1,214 @@
+# -*- coding: utf-8 -*-
+"""Métricas Sociales → Inteligencia de Marketing → Creador de Contenido."""
+import json
+from datetime import datetime, timedelta
+from unittest.mock import patch
+
+from odoo.exceptions import ValidationError
+from odoo.tests import Form, tagged
+from odoo.tests.common import TransactionCase, new_test_user
+
+
+@tagged("post_install", "-at_install")
+class TestMetricsToContent(TransactionCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.Daily = cls.env["gl.social.daily"]
+        cls.last = cls.Daily._last_closed_day()
+        cls.env.user.tz = "America/Lima"
+        cls.partner, cls.other = cls.env["res.partner"].create([{"name": "Cliente plan"}, {"name": "Otro"}])
+        cls.project = cls.env["project.project"].create({
+            "name": "Marketing", "partner_id": cls.partner.id, "project_type": "marketing",
+            "plan_post": 1, "plan_reel": 1, "plan_historia": 1,
+        })
+        now = "2026-12-20 00:00:00"
+        cls.Daily.create([{
+            "partner_id": cls.partner.id, "network": "facebook", "date": cls._day(ago), "fetched_at": now,
+            "views": 100 if ago < 90 else 50, "views_paid": 40, "interactions": 5, "unavailable": "clicks",
+        } for ago in range(180)])
+        cls.Daily.create({"partner_id": cls.other.id, "network": "facebook", "date": cls.last, "fetched_at": now,
+                          "views": 999999})
+        # 02:00 UTC es la noche anterior en Lima.
+        moment = datetime.combine(cls._day(10), datetime.min.time()) + timedelta(hours=2)
+        cls.env["gl.social.post"].create([{
+            "partner_id": cls.partner.id, "network": "facebook", "external_id": str(i), "fetched_at": now,
+            "published_at": moment, "post_type": "photo" if i % 2 else "video", "message": f"Texto {i}",
+            "views": i * 10, "interactions": i, "unavailable": "reach",
+        } for i in range(12)])
+        cls.flow = cls.env["gl.contenido.flujo"].create({
+            "name": "Plan", "partner_id": cls.partner.id, "project_id": cls.project.id, "industria": "Autos",
+            "date_start": cls.last + timedelta(days=10), "date": cls.last + timedelta(days=40),
+        })
+        cls.research = cls.env["gl.marketing.intelligence"].create({
+            "name": "Investigación", "partner_id": cls.partner.id, "project_id": cls.project.id,
+            "discovery_sources": "owned",
+        })
+
+    @classmethod
+    def _day(cls, ago):
+        return cls.last - timedelta(days=ago)
+
+    def _answer(self, *kinds):
+        day = self.flow.date_start.isoformat()
+        return json.dumps([{"titulo": f"Idea {i}", "tipo": kind, "fecha_publicacion": day, "copy": "Hola"}
+                           for i, kind in enumerate(kinds)])
+
+    def _approve_research(self):
+        self.research._run_collection()
+        self.research.response_json = json.dumps({
+            "resumen": "Las fotos rinden más.", "oportunidades": [], "recomendaciones": [],
+            "hallazgos": [{"texto": "Fotos", "fuentes": self.research.reference_ids.ids[:1]}]})
+        self.research.action_apply_report()
+        self.research.action_approve()
+
+    # ---- Resumen para la IA --------------------------------------------
+    def test_ai_context(self):
+        data = self.Daily._ai_context(self.partner, self._day(89), self.last)
+        facebook = data["redes"]["facebook"]
+        self.assertEqual((facebook["totales"]["views"], facebook["totales"]["views_organic"]), (9000, 5400))
+        self.assertNotIn("clicks", facebook["totales"], "Sin dato no es cero")
+        self.assertEqual(facebook["cambio_vs_periodo_anterior_pct"]["views"], 100.0)
+        self.assertEqual(facebook["por_tipo"]["photo"], {
+            "publicaciones": 6, "views_promedio": 60, "interactions_promedio": 6})
+        self.assertEqual(list(facebook["por_hora"]), ["21:00"])
+        self.assertEqual(facebook["mejores_publicaciones"][0]["texto"], "Texto 11")
+        self.assertEqual(facebook["publicaciones_mas_flojas"][0]["texto"], "Texto 0")
+        self.assertNotIn("reach", facebook["mejores_publicaciones"][0])
+        # Sin período anterior completo no se inventa un cambio.
+        older = self.Daily._ai_context(self.partner, self._day(179), self._day(90))
+        self.assertNotIn("cambio_vs_periodo_anterior_pct", older["redes"]["facebook"])
+        self.assertEqual(self.Daily._ai_context(self.partner, self._day(9), self.last, ["tiktok"]), {})
+
+    def test_period_never_in_the_future(self):
+        future = self.last + timedelta(days=30)
+        self.assertEqual(self.Daily._ai_period(future, future), (self._day(89), self.last))
+        self.assertEqual(self.Daily._ai_period(), (self._day(89), self.last))
+        self.assertEqual(self.Daily._ai_period(self._day(30), self._day(5)), (self._day(30), self._day(5)))
+
+    # ---- Inteligencia --------------------------------------------------
+    def test_research_reads_saved_metrics_without_report(self):
+        account = self.env["facebook.ad.account"].create({"name": "C", "account_id": "55"})
+        self.partner.facebook_ad_account = account
+        self.env["gl.ads.daily"].create({
+            "partner_id": self.partner.id, "platform": "meta_ads", "account_id": "55", "level": "adset",
+            "date": self.last, "external_id": "s", "name": "Conjunto", "campaign_external_id": "c",
+            "campaign_name": "Verano", "spend": 12.5, "impressions": 100, "clicks": 4, "currency": "PEN"})
+        # Un reporte suelto de la misma red solo repetiría lo mismo.
+        self.env["gl.social.reports"].create({
+            "partner_id": self.partner.id, "data_json": json.dumps({"facebook": {"totals": {"views": 1}}})})
+        self.research._run_collection()
+        refs = {ref.platform: ref for ref in self.research.reference_ids}
+        self.assertEqual(set(refs), {"facebook", "meta_ads"})
+        self.assertEqual(refs["facebook"].views_count, 9000)
+        self.assertIn("mejores_publicaciones", refs["facebook"].notes)
+        self.assertIn("Verano", refs["meta_ads"].notes)
+        self.assertNotIn("999999", "".join(self.research.reference_ids.mapped("notes")))
+        self.research.include_ads = False
+        self.research._run_collection()
+        self.assertEqual(len(self.research.reference_ids), 2, "Volver a recopilar no duplica")
+
+    def test_collecting_the_same_keeps_the_analysis(self):
+        self._approve_research()
+        self.research.action_reopen()
+        self.research._run_collection()
+        self.assertTrue(self.research.report and self.research.response_json)
+        self.Daily.search([("partner_id", "=", self.partner.id), ("date", "=", self.last)]).views = 7
+        self.research._run_collection()
+        self.assertFalse(self.research.report or self.research.response_json)
+
+    def test_task_user_collects(self):
+        user = new_test_user(self.env, login="gl_plan_user",
+                             groups="base.group_user,gl_geniolibre.group_project_task_user")
+        self.env["gl.marketing.reference"].create({
+            "research_id": self.research.id, "name": "Viejo", "kind": "internal", "platform": "facebook",
+            "notes": "x", "source_origin": "odoo_social_report", "external_id": "odoo-report:1:facebook"})
+        with patch.object(type(self.Daily), "_ai_sync", return_value=["Facebook: token vencido"]) as sync:
+            action = self.research.with_user(user).action_collect_research()
+        self.assertEqual(sync.call_args.args[1:3], (self._day(89), self.last))
+        self.assertIn("token vencido", action["params"]["message"])
+        self.assertEqual(self.research.reference_ids.mapped("external_id"), ["odoo-metrics:facebook"])
+        self.assertTrue(self.flow.with_user(user)._fill_metrics())
+
+    # ---- Creador -------------------------------------------------------
+    def test_prompt_uses_metrics_before_the_plan(self):
+        self.flow.generate_prompt()
+        self.assertIn('"origen":"metricas_sociales"', self.flow.promtp_ideas)
+        self.assertIn("mejores_publicaciones", self.flow.promtp_ideas)
+        self.assertIn(self._day(89).isoformat(), self.flow.metricas)
+        # Lo automático se rehace al cambiar el cliente; lo escrito a mano no se toca.
+        self.flow.write({"partner_id": self.other.id, "project_id": False})
+        self.flow.generate_prompt()
+        self.assertNotIn("Texto 11", self.flow.promtp_ideas)
+        self.flow.metricas = '{"ventas": 3}'
+        self.flow.generate_prompt()
+        self.assertIn('"referencias_metricas":{"ventas":3}', self.flow.promtp_ideas)
+        self.flow.metricas = "Los videos van mejor"
+        self.flow.generate_prompt()
+        self.assertIn("Los videos van mejor", self.flow.promtp_ideas)
+
+    def test_prompt_without_metrics(self):
+        self.flow.write({"partner_id": self.other.id, "project_id": False})
+        self.Daily.search([("partner_id", "=", self.other.id)]).unlink()
+        self.flow.generate_prompt()
+        self.assertFalse(self.flow.metricas)
+        self.assertNotIn("Usa `referencias_metricas`", self.flow.promtp_ideas)
+
+    def test_research_to_plan(self):
+        with self.assertRaises(ValidationError):
+            self.research.action_create_content_plan()
+        self._approve_research()
+        action = self.research.action_create_content_plan()
+        plan = Form(self.env["gl.contenido.flujo"].with_context(**action["context"])).save()
+        self.assertEqual((plan.partner_id, plan.marketing_research_id), (self.partner, self.research))
+        self.assertIn(plan, self.research.content_flow_ids)
+        # Al elegir el cliente se propone su investigación; al cambiarlo se suelta.
+        with Form(self.env["gl.contenido.flujo"]) as form:
+            form.name = "Otro plan"
+            form.partner_id = self.partner
+            form.project_id = self.project
+            self.assertEqual(form.marketing_research_id, self.research)
+            form.project_id = self.env["project.project"]
+            form.partner_id = self.other
+            self.assertFalse(form.marketing_research_id)
+        context = self.flow.action_open_marketing_research()["context"]
+        self.assertEqual(context["default_date_end"], self.last)
+
+    def test_wrong_ai_answer_is_kept(self):
+        self.env["ir.config_parameter"].sudo().set_bool("chatgpt.conexion_directa", True)
+        with patch.object(type(self.flow), "_call_openai_chat_completion", return_value=self._answer("post")):
+            action = self.flow.action_generar_directo_ia()
+        self.assertIn("reel: esperado 1", action["params"]["message"])
+        self.assertTrue(self.flow.promtp_respuesta)
+        self.assertEqual((self.flow.etapa, len(self.flow.publicacion_ids)), ("ideas", 0))
+
+    def test_plan_needs_project_with_numbers(self):
+        self.flow.promtp_respuesta = "[]"
+        self.project.write({"plan_post": 0, "plan_reel": 0})
+        with self.assertRaises(ValidationError):
+            self.flow.crear_ideas()
+        self.flow.project_id = False
+        with self.assertRaises(ValidationError):
+            self.flow.crear_ideas()
+
+    def test_ideas_and_tasks_are_not_lost_or_duplicated(self):
+        self.flow.promtp_respuesta = "```json\n%s\n```" % self._answer("post", "reel", "story")
+        self.flow.crear_ideas()
+        self.assertEqual(len(self.flow.publicacion_ids), 3)
+        self.flow.publicacion_ids[0].aprobado = True
+        with self.assertRaises(ValidationError):
+            self.flow.crear_ideas()
+        self.flow.action_aprobar_todas()
+        self.flow.publicacion_ids[0].es_historia = True
+        self.flow.etapa_perfeccionamiento()
+        self.flow.generar_tareas()
+        tasks = self.env["project.task"].search([("project_id", "=", self.project.id)])
+        self.assertEqual(len(tasks), 4)
+        self.flow.previous_stage()
+        self.flow.generar_tareas()
+        # Un plan de antes, sin la tarea guardada, tampoco duplica.
+        self.flow.publicacion_ids.write({"tarea_id": False, "tarea_historia_id": False})
+        self.flow.generar_tareas()
+        self.assertEqual(self.env["project.task"].search_count([("project_id", "=", self.project.id)]), 4)
+        self.assertEqual(self.flow.publicacion_ids.tarea_id | self.flow.publicacion_ids.tarea_historia_id, tasks)

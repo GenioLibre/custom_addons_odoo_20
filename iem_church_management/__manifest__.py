@@ -1,6 +1,6 @@
 {
     "name": "IEM Church Management",
-    "version": "20.0.1.1.13",
+    "version": "20.0.1.1.22",
     "category": "Industries",
     "summary": "Church membership and organizational structure management",
     "author": "IEM",
@@ -32,6 +32,7 @@
         "views/academia_asistencia_views.xml",
         "views/church_weekly_attendance_views.xml",
         "views/church_cell_reporting_views.xml",
+        "views/church_monthly_report_templates.xml",
         "views/church_organization_views.xml",
         "views/calendar_calendar_views.xml",
         "views/res_config_settings_view.xml",
@@ -47,6 +48,9 @@
             "iem_church_management/static/src/js/church_member_image_field.js",
             "iem_church_management/static/src/xml/church_member_image_field.xml",
             "iem_church_management/static/src/scss/church_member.scss",
+            "iem_church_management/static/src/scss/church_monthly_report.scss",
+            "iem_church_management/static/src/js/member_list_extra_labels.js",
+            "iem_church_management/static/src/xml/member_list_extra_labels.xml",
         ],
         "web.assets_backend_lazy": [
             "iem_church_management/static/src/js/church_weekly_attendance_pivot.js",

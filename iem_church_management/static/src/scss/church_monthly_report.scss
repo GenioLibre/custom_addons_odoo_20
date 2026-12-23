@@ -1,0 +1,181 @@
+.iem_monthly_report {
+  .o_form_sheet_bg,
+  .o_form_sheet {
+    max-width: none;
+  }
+}
+
+.iem_mr {
+  --iem-mr-line: rgba(128, 138, 150, 0.28);
+  --iem-mr-soft: rgba(128, 138, 150, 0.1);
+  --iem-mr-ok: #2e7d5b;
+  --iem-mr-warn: #d98a00;
+  font-variant-numeric: tabular-nums;
+
+  .iem_mr_muted {
+    font-size: 0.8rem;
+    font-weight: 400;
+    opacity: 0.7;
+  }
+
+  .iem_mr_title {
+    font-size: 1.6rem;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+
+  .iem_mr_status {
+    margin: 1rem 0;
+    padding: 0.65rem 0.9rem;
+    border-left: 4px solid var(--iem-mr-warn);
+    border-radius: 4px;
+    background: rgba(217, 138, 0, 0.12);
+  }
+
+  .iem_mr_status_ok {
+    border-left-color: var(--iem-mr-ok);
+    background: rgba(46, 125, 91, 0.12);
+  }
+
+  .iem_mr_kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .iem_mr_kpi {
+    padding: 0.8rem 1rem;
+    border: 1px solid var(--iem-mr-line);
+    border-radius: 8px;
+  }
+
+  .iem_mr_kpi_label {
+    font-size: 0.8rem;
+    opacity: 0.75;
+  }
+
+  .iem_mr_kpi_value {
+    font-size: 1.6rem;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  .iem_mr_section {
+    margin: 1.75rem 0 0.6rem;
+    font-size: 1.15rem;
+    font-weight: 700;
+  }
+
+  .iem_mr_table {
+    width: 100%;
+    border-collapse: collapse;
+
+    th,
+    td {
+      padding: 0.55rem 0.7rem;
+      border-bottom: 1px solid var(--iem-mr-line);
+      text-align: center;
+      vertical-align: top;
+    }
+
+    thead th {
+      padding-block: 0.7rem;
+      border-bottom: 0;
+      background: #1f3a5f;
+      color: #fff;
+      font-size: 0.8rem;
+      font-weight: 600;
+      vertical-align: middle;
+
+      &:first-child {
+        border-top-left-radius: 6px;
+      }
+
+      &:last-child {
+        border-top-right-radius: 6px;
+      }
+    }
+
+    .iem_mr_odd td {
+      background: rgba(63, 110, 170, 0.07);
+    }
+
+    tbody tr:hover td {
+      background: rgba(63, 110, 170, 0.15);
+    }
+
+    th[title] {
+      cursor: help;
+    }
+
+    td:first-child,
+    .iem_mr_left {
+      text-align: left;
+    }
+
+    td:first-child {
+      min-width: 150px;
+    }
+
+    .iem_mr_group td {
+      background: rgba(63, 110, 170, 0.2);
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .iem_mr_total td {
+      border-top: 2px solid var(--iem-mr-line);
+      border-bottom: 0;
+      background: rgba(63, 110, 170, 0.14);
+      font-weight: 700;
+    }
+  }
+
+  // Resumen por red: the second column holds text and a bar.
+  .iem_mr_bar {
+    width: 120px;
+    height: 6px;
+    margin-top: 5px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--iem-mr-line);
+  }
+
+  .iem_mr_bar_fill {
+    height: 6px;
+    background: var(--iem-mr-ok);
+  }
+
+  .iem_mr_bar_warn {
+    background: var(--iem-mr-warn);
+  }
+
+  .iem_mr_tag {
+    display: inline-block;
+    margin: 0 4px 4px 0;
+    padding: 1px 8px;
+    border-radius: 10px;
+    background: var(--iem-mr-soft);
+    font-size: 0.78rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .iem_mr_tag_warn {
+    background: rgba(217, 138, 0, 0.22);
+  }
+
+  .iem_mr_tag_care {
+    background: rgba(196, 60, 60, 0.16);
+  }
+
+  .iem_mr_note {
+    margin-top: 1.25rem;
+  }
+
+  @media (max-width: 767.98px) {
+    .iem_mr_kpis {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}

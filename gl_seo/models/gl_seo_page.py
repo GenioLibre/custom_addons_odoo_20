@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
+import json
+
 from odoo import api, fields, models
+from odoo.exceptions import UserError
 
 
 class GlSeoPage(models.Model):
@@ -33,6 +36,19 @@ class GlSeoPage(models.Model):
     gsc_impressions = fields.Integer(string='Impresiones (28d)')
     gsc_ctr = fields.Float(string='CTR %', digits=(5, 2))
     gsc_position = fields.Float(string='Posición', digits=(5, 1))
+    gsc_clicks_prev = fields.Integer(string='Clics (28d anteriores)')
+    gsc_queries = fields.Text(string='Búsquedas (JSON)', help='Búsquedas de Search Console de los últimos 28 días.')
+    gsc_queries_display = fields.Text(string='Búsquedas', compute='_compute_gsc_queries_display')
+    is_technical = fields.Boolean(string='Página técnica', index=True,
+                                  help='Carrito, checkout, mi cuenta, etiquetas, autor... No debería indexarse '
+                                       'y no se audita como página de contenido.')
+    technical_reason = fields.Char(string='Tipo técnico')
+    robots_noindex = fields.Boolean(string='Noindex (en la web)', help='La página lleva meta robots noindex.')
+    yoast_noindex = fields.Boolean(string='Noindex en Yoast')
+    ai_score = fields.Integer(string='Nota IA', help='0-100, del análisis página a página con IA.')
+    ai_summary = fields.Text(string='Análisis IA')
+    ai_audit_date = fields.Datetime(string='Fecha análisis IA', readonly=True)
+    ai_audited_hash = fields.Char(readonly=True)
     issue_ids = fields.One2many('gl.seo.issue', 'page_id', string='Problemas')
     issue_count = fields.Integer(compute='_compute_issue_count')
     proposal_ids = fields.One2many('gl.seo.proposal', 'page_id', string='Propuestas')
@@ -45,6 +61,69 @@ class GlSeoPage(models.Model):
             rec.title_length = len(rec.title or '')
             rec.meta_length = len(rec.meta_description or '')
 
+    def _get_queries(self):
+        self.ensure_one()
+        try:
+            return json.loads(self.gsc_queries or '[]')
+        except ValueError:
+            return []
+
+    def _compute_gsc_queries_display(self):
+        for rec in self:
+            rec.gsc_queries_display = '\n'.join(
+                '%s — %s impr., %s clics, pos. %s' % (q['query'], int(q['impressions']), int(q['clicks']),
+                                                       q['position']) for q in rec._get_queries()) or False
+
     def _compute_issue_count(self):
         for rec in self:
             rec.issue_count = len(rec.issue_ids.filtered(lambda i: i.audit_id == rec.last_audit_id))
+
+    # ============================================================ acciones
+    def action_noindex(self):
+        """No indexar en Yoast (también la saca del sitemap). Queda como propuesta aplicada y reversible."""
+        Proposal = self.env['gl.seo.proposal']
+        proposals = Proposal
+        for page in self:
+            if not page.wp_id:
+                raise UserError(self.env._(
+                    '"%s" no es una página o entrada de WordPress (por ejemplo, un archivo de etiquetas). '
+                    'Desactívalo en Yoast > Ajustes > "Mostrar en los resultados de búsqueda".', page.url))
+            if page.website_id.connection_state != 'ok':
+                raise UserError(self.env._('La web "%s" no está conectada.', page.website_id.name))
+            existing = Proposal.search([('page_id', '=', page.id), ('proposal_type', '=', 'noindex'),
+                                        ('state', 'in', ('proposed', 'approved', 'error'))], limit=1)
+            if existing:
+                existing.state = 'approved'
+                proposals |= existing
+                continue
+            proposals |= Proposal.create({
+                'website_id': page.website_id.id, 'page_id': page.id, 'proposal_type': 'noindex',
+                'wp_object_id': page.wp_id, 'target_url': page.url, 'state': 'approved',
+                'reason': page.technical_reason and self.env._('Página técnica: %s', page.technical_reason),
+            })
+        proposals.action_apply()
+        failed = proposals.filtered(lambda p: p.state == 'error')
+        if failed:
+            raise UserError('\n'.join(failed.mapped(lambda p: '%s: %s' % (p.target_url, p.error_message))))
+        proposals.page_id.write({'yoast_noindex': True, 'robots_noindex': True})
+        return {
+            'type': 'ir.actions.client', 'tag': 'display_notification',
+            'params': {'type': 'success', 'next': {'type': 'ir.actions.act_window_close'},
+                       'message': self.env._('%s página(s) marcadas como "No indexar" en Yoast. '
+                                             'Se puede revertir desde Propuestas.', len(proposals))},
+        }
+
+    def action_ai_audit(self):
+        """Analiza ahora con IA las páginas seleccionadas."""
+        pages = self.filtered(lambda p: not p.is_technical and p.status_code == 200)
+        if not pages:
+            raise UserError(self.env._('Solo se analizan páginas de contenido que respondan bien (HTTP 200).'))
+        if len(pages) > 20:
+            raise UserError(self.env._('Selecciona como máximo 20 páginas: cada una es una llamada a la IA.'))
+        done = 0
+        for website in pages.website_id:
+            done += website._ai_audit_pages(pages.filtered(lambda p: p.website_id == website))
+        if not done:
+            raise UserError(self.env._('La IA no pudo analizar las páginas. Revisa el registro de Odoo o '
+                                       'pulsa "Probar IA" en Ajustes.'))
+        return True

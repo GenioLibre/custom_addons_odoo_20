@@ -58,7 +58,6 @@
                             invisible="post_estado != 'Cancelado'"/>
 
                     <div class="d-flex w-100">
-                        <field name="priority" widget="priority_switch" class="me-3"/>
                         <field name="name" options="{'line_breaks': False}" widget="text"
                                class="o_task_name text-truncate w-md-75 w-100 pe-2" placeholder="Task Title..."/>
                     </div>
@@ -73,7 +72,7 @@
                                         type="object"
                                         name="action_refresh_tiktok_tab"
                                         class="btn-primary"
-                                        icon="fa-refresh"/>
+                                        icon="refresh"/>
                             </group>
                             <group>
                             </group>
@@ -154,7 +153,7 @@
                     <page string="Archivos de la Tarea" invisible="tipo == 'otro' ">
                         <group>
                             <group>
-                                <field name="adjuntos_ids" widget="many2many_binary"
+                                <field name="adjuntos_ids" widget="gl_many2many_binary_progress"
                                        options="{'no_create': True , 'accepted_file_extensions': '.jpeg,.jpg,.mp4'}"/>
                                 <field name="tiktok_video_duration"/>
                             </group>
@@ -173,36 +172,29 @@
                            options="{'no_create_edit': True}" invisible="tipo == 'otro' "/>
                     <div class="row container">
                         <div class="col-12 p-0 me-3 mt-3">
-                            <button string="Programar" icon="fa-calendar" type="object" name="programar_post"
+                            <button string="Programar" icon="calendar_today" type="object" name="programar_post"
                                     class="btn-primary mr4"
                                     invisible="post_estado != 'Pendiente' or tipo =='otro' or state!= '03_approved'"/>
-                            <button string="Publicar" icon="fa-check" type="object" name="publicar_post"
+                            <button string="Publicar" icon="check" type="object" name="publicar_post"
                                     class="btn-success mr4"
                                     invisible="post_estado != 'Pendiente' or tipo =='otro' or state!= '03_approved'"/>
-                            <button string="Cancelar" icon="fa-trash-o" type="object" name="cancelar_post"
+                            <button string="Cancelar" icon="delete" type="object" name="cancelar_post"
                                     class="btn-danger mr4"
                                     invisible="post_estado == 'Pendiente' or post_estado == 'Publicado' or post_estado == 'Procesando' or post_estado == 'Cancelado' or tipo =='otro'"/>
-                            <button string="Revisar" icon="fa-check" type="object" name="revisar_post"
+                            <button string="Revisar" icon="check" type="object" name="revisar_post"
                                     class="btn-success mr4"
                                     invisible="post_estado == 'Pendiente' or post_estado == 'Programado'"/>
                         </div>
                     </div>
                 </xpath>
-                <xpath expr="//field[@name='tag_ids']" position="after">
+                <!-- Etiquetas, enlaces y estado van en la columna izquierda -->
+                <xpath expr="//group/group[1]/field[@name='user_ids']" position="after">
+                    <field name="tag_ids" position="move"/>
                     <field name="fb_post_url" widget="url" invisible="not has_facebook"/>
                     <field name="inst_post_url" widget="url" invisible="not has_instagram"/>
                     <field name="tiktok_post_url" widget="url" invisible="not has_tiktok"/>
                     <field name="linkedin_post_url" widget="url" invisible="not has_linkedin"/>
                     <field name="post_estado" invisible="tipo == 'otro'"/>
-                    <div class="d-flex justify-content-end o_state_container" invisible="not active">
-                        <field name="state" widget="project_task_state_selection" class="o_task_state_widget"
-                               string="Estado de la Tarea"/>
-                    </div>
-                    <div class="d-flex justify-content-start o_state_container w-100 w-md-50 w-lg-25"
-                         invisible="active">
-                        <field name="state" widget="project_task_state_selection" class="o_task_state_widget"
-                               string="Estado de la Tarea"/>
-                    </div>
                 </xpath>
                 <xpath expr="//page[last()]" position="after">
                     <page string="Debug" name="debug_page" groups="gl_geniolibre.group_project_task_admin">

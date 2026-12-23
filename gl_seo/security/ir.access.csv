@@ -1,8 +1,4 @@
 id,name,model_id,group_id/id,operation,domain
-access_gl_seo_server_user,gl.seo.server user,gl.seo.server,group_gl_seo_user,r,
-access_gl_seo_server_manager,gl.seo.server manager,gl.seo.server,group_gl_seo_manager,crud,
-access_gl_seo_account_user,gl.seo.account user,gl.seo.account,group_gl_seo_user,r,
-access_gl_seo_account_manager,gl.seo.account manager,gl.seo.account,group_gl_seo_manager,crud,
 access_gl_seo_website_user,gl.seo.website user,gl.seo.website,group_gl_seo_user,ru,
 access_gl_seo_website_manager,gl.seo.website manager,gl.seo.website,group_gl_seo_manager,crud,
 access_gl_seo_page_user,gl.seo.page user,gl.seo.page,group_gl_seo_user,r,

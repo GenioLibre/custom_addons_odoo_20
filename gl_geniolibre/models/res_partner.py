@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-:
 import hashlib
+import logging
 import random
 import secrets
 import time
@@ -11,9 +12,11 @@ from google.ads.googleads.client import GoogleAdsClient
 from odoo import models, fields, api
 from odoo.exceptions import ValidationError
 from .res_config_settings import get_linkedin_api_version
+from ..services.social_http import sanitize_error_message
 
 API_VERSION = None
 HTTP_TIMEOUT = 30
+_logger = logging.getLogger(__name__)
 # Solo administradores pueden leer los tokens; el código los usa con sudo().
 TOKEN_GROUPS = "base.group_system"
 
@@ -66,6 +69,11 @@ class Partner(models.Model):
     facebook_page_access_token = fields.Char(readonly=True, copy=False, groups=TOKEN_GROUPS)
     facebook_page_connected = fields.Boolean(
         string="Página de Facebook conectada", compute='_compute_social_connections', compute_sudo=True)
+    facebook_page_token_renewed_at = fields.Datetime(
+        string="Token del sistema renovado", readonly=True, copy=False,
+        help="Última vez que el token de la página se obtuvo con el usuario del sistema de Meta. "
+             "Vacío: el cliente sigue con un token anterior.")
+    facebook_page_token_error = fields.Char(string="Error al renovar el token", readonly=True, copy=False)
     instagram_page_id = fields.Char(readonly=True)
 
     # TikTok
@@ -109,86 +117,98 @@ class Partner(models.Model):
             else:
                 rec.tiktok_avatar_proxy_url = False
 
+    def _fetch_meta_system_page(self):
+        """Datos de la página (token e Instagram) pedidos con el usuario del
+        sistema de Meta. Nunca usa el token personal."""
+        self.ensure_one()
+        # project_marketing hereda modelos de este archivo: importarlo arriba rompería el orden de carga.
+        from .project_marketing import _get_meta_marketing_access_token, _meta_error_text, _meta_request, _meta_request_all
+
+        token = _get_meta_marketing_access_token(self.env)
+        version = self.env['ir.config_parameter'].sudo().get_str('gl_facebook.api_version')
+        if not version:
+            raise ValidationError("No se configuró la versión del API de Meta/Facebook.")
+        base_url = f'https://graph.facebook.com/{version}'
+        page_id = self.facebook_page_id.strip()
+        page_fields = 'access_token,instagram_business_account'
+
+        # me/accounts es la vía documentada y además dice qué tareas tiene asignadas.
+        status, payload = _meta_request_all(
+            f'{base_url}/me/accounts',
+            params={'fields': f'id,tasks,{page_fields}', 'limit': 100, 'access_token': token},
+            timeout=HTTP_TIMEOUT,
+        )
+        page = {}
+        if status == 200:
+            page = next((p for p in payload['data'] if str(p.get('id')) == page_id), {})
+        if not page.get('access_token'):
+            status, page = _meta_request(
+                'GET', f'{base_url}/{page_id}',
+                params={'fields': page_fields, 'access_token': token}, timeout=HTTP_TIMEOUT,
+            )
+            if status != 200 or not page.get('access_token'):
+                detail = f"\n\nMeta respondió: {sanitize_error_message(_meta_error_text(page))}" if page.get('error') else ""
+                raise ValidationError(
+                    f"El usuario del sistema de Meta no tiene acceso a la página {page_id} de {self.display_name}. "
+                    "Asígnale la página en la configuración del negocio de Meta, con permisos de contenido "
+                    f"y estadísticas, y vuelve a intentarlo.{detail}"
+                )
+
+        # Con un token sin estas tareas se perdería la publicación o las métricas.
+        tasks = page.get('tasks')
+        if tasks:
+            missing = [
+                label for task, label in (('CREATE_CONTENT', 'contenido'), ('ANALYZE', 'estadísticas'))
+                if not any(t.endswith((task, 'FULL_CONTROL')) for t in tasks)
+            ]
+            if missing:
+                raise ValidationError(
+                    f"Al usuario del sistema de Meta le falta permiso de {' y '.join(missing)} "
+                    f"en la página {page_id} de {self.display_name}. Agrégalo en la configuración del negocio de Meta."
+                )
+        return page
+
+    def _refresh_meta_page_token(self):
+        """Guarda el token de página del usuario del sistema. Si falla, el token anterior no se toca."""
+        self.ensure_one()
+        page = self._fetch_meta_system_page()
+        instagram_id = (page.get('instagram_business_account') or {}).get('id')
+        if instagram_id and instagram_id != self.instagram_page_id:
+            self.write({'instagram_page_id': instagram_id})
+        self.sudo().write({
+            'facebook_page_access_token': page['access_token'],
+            'facebook_page_token_renewed_at': fields.Datetime.now(),
+            'facebook_page_token_error': False,
+        })
+
     def facebook_obtener_datos(self):
-        API_VERSION = self.env['ir.config_parameter'].sudo().get_str('gl_facebook.api_version')
-        def fetch_facebook_accounts():
-            access_token = self.env['ir.config_parameter'].sudo().get_str('gl_facebook.api_key')
+        self.ensure_one()
+        if not self.facebook_page_id:
+            return
+        # Las cuentas publicitarias vienen solo del usuario del sistema de Meta.
+        try:
+            with self.env.cr.savepoint():
+                self.env['facebook.ad.account']._sync_from_meta()
+        except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as e:
+            _logger.warning("No se pudieron actualizar las cuentas publicitarias: %s", sanitize_error_message(e))
+        self._refresh_meta_page_token()
 
-            if not access_token:
-                return
-
-            url = f"https://graph.facebook.com/{API_VERSION}/me/adaccounts"
-            params = {
-                'access_token': access_token,
-                'fields': 'name,account_id'
-            }
-
-            response = requests.get(url, params=params, timeout=HTTP_TIMEOUT)
-            response.raise_for_status()
-            accounts = response.json().get('data', [])
-
-            AdAccount = self.env['facebook.ad.account'].sudo()
-            api_ids = [acc['account_id'] for acc in accounts]
-
-            # 1) Actualizar o crear
-            for acc in accounts:
-                existing = AdAccount.search([
-                    ('account_id', '=', acc['account_id'])
-                ], limit=1)
-                if existing:
-                    if existing.name != acc['name']:
-                        existing.write({
-                            'name': acc['name']
-                        })
-                else:
-                    AdAccount.create({
-                        'name': acc['name'],
-                        'account_id': acc['account_id'],
-                    })
-
-            # 2) Eliminar las cuentas que ya no existen en Facebook
-            stale = AdAccount.search([
-                ('account_id', 'not in', api_ids)
-            ])
-            if stale:
-                stale.unlink()
-
-        if self.facebook_page_id:
-            access_token = self.env['ir.config_parameter'].sudo()
-            page_access_token = access_token.get_str('gl_facebook.api_key')
-            # api_url_token = f'https://graph.facebook.com/{version}/{self.facebook_page_id}?fields=access_token&access_token={page_access_token}'
-
-            params = {
-                'fields': 'access_token,instagram_business_account',
-                'access_token': page_access_token,
-            }
-            url = f'https://graph.facebook.com/{API_VERSION}/{self.facebook_page_id}'
-            fetch_facebook_accounts()
-
+    @api.model
+    def _cron_refresh_meta_page_tokens(self):
+        """Renueva cada día los tokens de página ya obtenidos con el usuario del
+        sistema. Los clientes con token anterior solo cambian con el botón."""
+        partners = self.sudo().search([
+            ('facebook_page_token_renewed_at', '!=', False), ('facebook_page_id', '!=', False),
+        ])
+        for partner in partners:
             try:
-                response = requests.get(url, params=params, timeout=HTTP_TIMEOUT)
-                response.raise_for_status()  # Raise an exception if the request returns an HTTP error
-                data = response.json()
-                self.sudo().write({
-                    'facebook_page_access_token': data['access_token'],
-                })
-
-                if 'instagram_business_account' in data:
-                    self.write({
-
-                        'instagram_page_id': data['instagram_business_account']['id'],
-                    })
-
-
-
-            except requests.exceptions.RequestException as e:
-                detail = str(e)
-                if 'response' in locals() and response is not None:
-                    try:
-                        detail = response.json()
-                    except (ValueError, TypeError):
-                        detail = response.text[:500]
-                raise ValidationError(f"Error al obtener datos de Facebook: {detail}") from e
+                with self.env.cr.savepoint():
+                    partner._refresh_meta_page_token()
+            except (ValidationError, ValueError, TypeError, KeyError, AttributeError) as e:
+                error = sanitize_error_message(e)
+                partner.facebook_page_token_error = error
+                _logger.warning("Token de página del cliente %s no renovado: %s", partner.id, error)
+        return True
 
     def tiktok_get_auth_code(self):
         self.ensure_one()

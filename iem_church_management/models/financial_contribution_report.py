@@ -1,9 +1,11 @@
 import io
+from datetime import date
 
 import xlsxwriter
 from markupsafe import escape
 
 from odoo import _, api, fields, models
+from odoo.fields import Domain
 
 
 class IemFinancialContributionReportMixin(models.AbstractModel):
@@ -33,38 +35,64 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
 
     @api.model
     def _report_domain(self, year, contribution_type_ids=None):
-        domain = [
-            ("state", "=", "confirmed"),
-            ("contribution_year", "=", year),
-            ("member_id", "!=", False),
-        ]
+        in_year = Domain("contribution_year", "=", year)
+        if 1 <= year <= 9999:
+            # Without a contribution year, the registration date decides: no confirmed money is left out.
+            in_year |= (
+                Domain("contribution_year", "=", False)
+                & Domain("registration_date", ">=", date(year, 1, 1))
+                & Domain("registration_date", "<=", date(year, 12, 31))
+            )
+        domain = Domain("state", "=", "confirmed") & in_year
         if contribution_type_ids:
-            domain.append(("contribution_type_id", "in", contribution_type_ids))
+            domain &= Domain("contribution_type_id", "in", contribution_type_ids)
         return domain
 
     @api.model
     def _get_report_payload(self, year, contribution_type_ids=None):
-        month_headers = self._month_headers()
+        """Contributions per member and month, one section per currency.
+
+        Soles and dollars are separate funds: they are never converted or added together.
+        """
         records = self.env["iem.financial.contribution"].search_read(
             self._report_domain(year, contribution_type_ids=contribution_type_ids),
-            ["predio_id", "red_id", "member_id", "contribution_month", "amount", "contribution_type_id"],
+            ["predio_id", "red_id", "member_id", "contribution_month", "amount", "currency_id"],
             order="predio_id, red_id, member_id, contribution_month, id",
         )
+        records_by_currency = {}
+        for rec in records:
+            records_by_currency.setdefault(rec["currency_id"][0], []).append(rec)
 
+        currencies = self.env["res.currency"].browse(list(records_by_currency)).sorted(
+            lambda currency: (currency != self.env.company.currency_id, currency.name)
+        )
+        sections = [
+            dict(self._report_section(records_by_currency[currency.id]), currency=currency)
+            for currency in currencies
+        ]
+        type_names = []
+        if contribution_type_ids:
+            type_names = self.env["iem.financial.contribution.type"].browse(contribution_type_ids).mapped("name")
+        return {
+            "year": year,
+            "sections": sections,
+            "member_count": len({rec["member_id"][0] for rec in records if rec.get("member_id")}),
+            "type_names": type_names,
+        }
+
+    @api.model
+    def _report_section(self, records):
+        month_headers = self._month_headers()
+        if any(not rec["contribution_month"] for rec in records):
+            month_headers.append((0, _("Sin mes")))
         predio_map = {}
         total_by_month = {month: 0.0 for month, _label in month_headers}
-        member_count = 0
 
         for rec in records:
-            member_value = rec.get("member_id")
-            if not member_value:
-                continue
-
+            member_value = rec.get("member_id") or [0, _("Sin miembro")]
             predio_value = rec.get("predio_id") or [0, _("Sin predio")]
             red_value = rec.get("red_id") or [0, _("Sin red")]
             month = int(rec.get("contribution_month") or 0)
-            if month not in total_by_month:
-                continue
 
             predio_bucket = predio_map.setdefault(
                 predio_value[0],
@@ -81,9 +109,6 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
                     "months": {month_number: 0.0 for month_number, _label in month_headers},
                 },
             )
-            if not member_bucket.get("_counted"):
-                member_bucket["_counted"] = True
-                member_count += 1
 
             amount = rec.get("amount") or 0.0
             member_bucket["months"][month] += amount
@@ -109,19 +134,23 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
                 red_rows.append({"name": red_data["name"], "members": member_rows})
             rows.append({"name": predio_data["name"], "reds": red_rows})
 
-        total_amount = round(sum(total_by_month.values()), 2)
-        type_names = []
-        if contribution_type_ids:
-            type_names = self.env["iem.financial.contribution.type"].browse(contribution_type_ids).mapped("name")
         return {
-            "year": year,
             "rows": rows,
             "months": month_headers,
-            "member_count": member_count,
-            "total_amount": total_amount,
+            "total_amount": round(sum(total_by_month.values()), 2),
             "totals": {month: round(total_by_month[month], 2) for month, _label in month_headers},
-            "type_names": type_names,
         }
+
+    @api.model
+    def _currency_label(self, currency):
+        return f"{currency.name} ({currency.symbol})" if currency.symbol else currency.name
+
+    @api.model
+    def _totals_text(self, payload):
+        return " · ".join(
+            f"{section['currency'].symbol or section['currency'].name} {self._format_amount(section['total_amount']) or '0.00'}"
+            for section in payload["sections"]
+        )
 
     @api.model
     def _format_amount(self, amount):
@@ -129,10 +158,8 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
 
     @api.model
     def _build_report_html(self, payload):
-        month_headers = self._month_headers()
-        column_count = len(month_headers) + 2
-        if not payload["rows"]:
-            filter_text = escape(", ".join(payload.get("type_names") or [])) or escape(_("Todos los tipos"))
+        filter_text = escape(", ".join(payload.get("type_names") or [])) or escape(_("Todos los tipos"))
+        if not payload["sections"]:
             return f"""
                 <div class="alert alert-info" role="alert">
                     {escape(_('No hay contribuciones confirmadas para el filtro seleccionado.'))}<br/>
@@ -143,49 +170,54 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
 
         html_parts = [
             "<div>",
+            f"<p><strong>{escape(_('Año'))}:</strong> {payload['year']}<br/><strong>{escape(_('Tipos'))}:</strong> {filter_text}</p>",
         ]
-        filter_text = escape(", ".join(payload.get("type_names") or [])) or escape(_("Todos los tipos"))
-        html_parts.append(
-            f"<p><strong>{escape(_('Año'))}:</strong> {payload['year']}<br/><strong>{escape(_('Tipos'))}:</strong> {filter_text}<br/><strong>{escape(_('Suma total'))}:</strong> {escape(self._format_amount(payload['total_amount']))}</p>"
-        )
-        html_parts.append(
-            """
-            <div class="table-responsive">
-                <table class="table table-sm table-bordered o_list_table">
-                    <thead>
-                        <tr>
-                            <th>Miembro</th>
-            """
-        )
-        for _month, label in month_headers:
-            html_parts.append(f"<th class='text-center'>{escape(label)}</th>")
-        html_parts.append("<th class='text-end'>Total</th></tr></thead><tbody>")
-
-        for predio_row in payload["rows"]:
+        for section in payload["sections"]:
+            month_headers = section["months"]
+            column_count = len(month_headers) + 2
             html_parts.append(
-                f"<tr class='table-active'><td colspan='{column_count}'><strong>{escape(_('Predio'))}: {escape(predio_row['name'])}</strong></td></tr>"
+                f"<h4>{escape(_('Moneda'))}: {escape(self._currency_label(section['currency']))}</h4>"
+                f"<p><strong>{escape(_('Suma total'))}:</strong> {escape(self._format_amount(section['total_amount']))}</p>"
             )
-            for red_row in predio_row["reds"]:
+            html_parts.append(
+                """
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered o_list_table">
+                        <thead>
+                            <tr>
+                                <th>Miembro</th>
+                """
+            )
+            for _month, label in month_headers:
+                html_parts.append(f"<th class='text-center'>{escape(label)}</th>")
+            html_parts.append("<th class='text-end'>Total</th></tr></thead><tbody>")
+
+            for predio_row in section["rows"]:
                 html_parts.append(
-                    f"<tr class='table-light'><td colspan='{column_count}'><strong>{escape(_('Red'))}: {escape(red_row['name'])}</strong></td></tr>"
+                    f"<tr class='table-active'><td colspan='{column_count}'><strong>{escape(_('Predio'))}: {escape(predio_row['name'])}</strong></td></tr>"
                 )
-                for member_row in red_row["members"]:
-                    html_parts.append(f"<tr><td>{escape(member_row['name'])}</td>")
-                    for month, _label in month_headers:
-                        html_parts.append(
-                            f"<td class='text-end'>{escape(self._format_amount(member_row['months'].get(month, 0.0)))}</td>"
-                        )
-                    html_parts.append(f"<td class='text-end'><strong>{escape(self._format_amount(member_row['total']))}</strong></td></tr>")
+                for red_row in predio_row["reds"]:
+                    html_parts.append(
+                        f"<tr class='table-light'><td colspan='{column_count}'><strong>{escape(_('Red'))}: {escape(red_row['name'])}</strong></td></tr>"
+                    )
+                    for member_row in red_row["members"]:
+                        html_parts.append(f"<tr><td>{escape(member_row['name'])}</td>")
+                        for month, _label in month_headers:
+                            html_parts.append(
+                                f"<td class='text-end'>{escape(self._format_amount(member_row['months'].get(month, 0.0)))}</td>"
+                            )
+                        html_parts.append(f"<td class='text-end'><strong>{escape(self._format_amount(member_row['total']))}</strong></td></tr>")
 
-        html_parts.append("<tr class='table-secondary'><td><strong>Total general</strong></td>")
-        for month, _label in month_headers:
+            html_parts.append("<tr class='table-secondary'><td><strong>Total general</strong></td>")
+            for month, _label in month_headers:
+                html_parts.append(
+                    f"<td class='text-end'><strong>{escape(self._format_amount(section['totals'].get(month, 0.0)))}</strong></td>"
+                )
             html_parts.append(
-                f"<td class='text-end'><strong>{escape(self._format_amount(payload['totals'].get(month, 0.0)))}</strong></td>"
+                f"<td class='text-end'><strong>{escape(self._format_amount(section['total_amount']))}</strong></td></tr>"
             )
-        html_parts.append(
-            f"<td class='text-end'><strong>{escape(self._format_amount(payload['total_amount']))}</strong></td></tr>"
-        )
-        html_parts.append("</tbody></table></div></div>")
+            html_parts.append("</tbody></table></div>")
+        html_parts.append("</div>")
         return "".join(html_parts)
 
     @api.model
@@ -195,72 +227,28 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
 
     @api.model
     def _export_payload_to_xlsx(self, payload, include_amounts=True):
-        month_headers = self._month_headers()
+        """One sheet per currency: soles and dollars are not added together."""
         output = io.BytesIO()
         workbook = xlsxwriter.Workbook(output, {"in_memory": True})
-        worksheet = workbook.add_worksheet(_("Contribuciones")[:31])
-
-        header_fmt = workbook.add_format({"bold": True, "bg_color": "#D9E2F3", "border": 1, "align": "center"})
-        group_fmt = workbook.add_format({"bold": True, "bg_color": "#EDEDED", "border": 1})
-        text_fmt = workbook.add_format({"border": 1})
-        amount_fmt = workbook.add_format({"border": 1, "num_format": "#,##0.00"})
-        total_fmt = workbook.add_format({"bold": True, "bg_color": "#FFF2CC", "border": 1, "num_format": "#,##0.00"})
-        check_total_fmt = workbook.add_format({"bold": True, "bg_color": "#FFF2CC", "border": 1})
-
-        headers = [_("Miembro")] + [label for _month, label in month_headers] + [_("Total")]
-        for col, title in enumerate(headers):
-            worksheet.write(0, col, title, header_fmt)
-
-        row_idx = 1
-        for predio_row in payload["rows"]:
-            worksheet.merge_range(row_idx, 0, row_idx, len(headers) - 1, f"{_('Predio')}: {predio_row['name']}", group_fmt)
-            row_idx += 1
-            for red_row in predio_row["reds"]:
-                worksheet.merge_range(row_idx, 0, row_idx, len(headers) - 1, f"{_('Red')}: {red_row['name']}", group_fmt)
-                row_idx += 1
-                for member_row in red_row["members"]:
-                    worksheet.write(row_idx, 0, member_row["name"], text_fmt)
-                    month_checks = 0
-                    for col_offset, (month, _label) in enumerate(month_headers, start=1):
-                        amount = member_row["months"].get(month, 0.0)
-                        if include_amounts:
-                            if amount:
-                                worksheet.write_number(row_idx, col_offset, amount, amount_fmt)
-                            else:
-                                worksheet.write_blank(row_idx, col_offset, "", amount_fmt)
-                        else:
-                            has_value = bool(amount)
-                            worksheet.write(row_idx, col_offset, "X" if has_value else "", text_fmt)
-                            month_checks += 1 if has_value else 0
-                    if include_amounts:
-                        worksheet.write_number(row_idx, len(headers) - 1, member_row["total"], amount_fmt)
-                    else:
-                        worksheet.write_number(row_idx, len(headers) - 1, month_checks, text_fmt)
-                    row_idx += 1
-
-        worksheet.write(row_idx, 0, _("Total general"), check_total_fmt if not include_amounts else total_fmt)
-        for col_offset, (month, _label) in enumerate(month_headers, start=1):
-            if include_amounts:
-                worksheet.write_number(row_idx, col_offset, payload["totals"].get(month, 0.0), total_fmt)
-            else:
-                month_checks = 0
-                for predio_row in payload["rows"]:
-                    for red_row in predio_row["reds"]:
-                        for member_row in red_row["members"]:
-                            month_checks += 1 if member_row["months"].get(month, 0.0) else 0
-                worksheet.write_number(row_idx, col_offset, month_checks, check_total_fmt)
-        if include_amounts:
-            worksheet.write_number(row_idx, len(headers) - 1, payload["total_amount"], total_fmt)
-        else:
-            total_checks = 0
-            for predio_row in payload["rows"]:
-                for red_row in predio_row["reds"]:
-                    for member_row in red_row["members"]:
-                        total_checks += sum(1 for month, _label in month_headers if member_row["months"].get(month, 0.0))
-            worksheet.write_number(row_idx, len(headers) - 1, total_checks, check_total_fmt)
-
-        worksheet.set_column(0, 0, 36)
-        worksheet.set_column(1, len(headers) - 1, 14)
+        formats = {
+            "header": workbook.add_format({"bold": True, "bg_color": "#D9E2F3", "border": 1, "align": "center"}),
+            "group": workbook.add_format({"bold": True, "bg_color": "#EDEDED", "border": 1}),
+            "text": workbook.add_format({"border": 1}),
+            "check_total": workbook.add_format({"bold": True, "bg_color": "#FFF2CC", "border": 1}),
+        }
+        if not payload["sections"]:
+            workbook.add_worksheet(_("Contribuciones")[:31]).write_string(
+                0, 0, _("No hay contribuciones confirmadas para el filtro seleccionado.")
+            )
+        for section in payload["sections"]:
+            currency = section["currency"]
+            number_format = f'"{currency.symbol}" #,##0.00' if currency.symbol else "#,##0.00"
+            formats["amount"] = workbook.add_format({"border": 1, "num_format": number_format})
+            formats["total"] = workbook.add_format(
+                {"bold": True, "bg_color": "#FFF2CC", "border": 1, "num_format": number_format}
+            )
+            worksheet = workbook.add_worksheet(currency.name[:31])
+            self._write_xlsx_section(worksheet, section, formats, include_amounts)
         workbook.close()
 
         xlsx_data = output.getvalue()
@@ -279,6 +267,57 @@ class IemFinancialContributionReportMixin(models.AbstractModel):
             "url": f"/web/content/{attachment.id}?download=true",
             "target": "self",
         }
+
+    @api.model
+    def _write_xlsx_section(self, worksheet, section, formats, include_amounts):
+        month_headers = section["months"]
+        headers = [_("Miembro")] + [label for _month, label in month_headers] + [_("Total")]
+        for col, title in enumerate(headers):
+            worksheet.write_string(0, col, title, formats["header"])
+
+        member_rows = []
+        row_idx = 1
+        for predio_row in section["rows"]:
+            worksheet.merge_range(row_idx, 0, row_idx, len(headers) - 1, f"{_('Predio')}: {predio_row['name']}", formats["group"])
+            row_idx += 1
+            for red_row in predio_row["reds"]:
+                worksheet.merge_range(row_idx, 0, row_idx, len(headers) - 1, f"{_('Red')}: {red_row['name']}", formats["group"])
+                row_idx += 1
+                for member_row in red_row["members"]:
+                    member_rows.append(member_row)
+                    worksheet.write_string(row_idx, 0, member_row["name"] or "", formats["text"])
+                    for col_offset, (month, _label) in enumerate(month_headers, start=1):
+                        amount = member_row["months"].get(month, 0.0)
+                        if include_amounts:
+                            if amount:
+                                worksheet.write_number(row_idx, col_offset, amount, formats["amount"])
+                            else:
+                                worksheet.write_blank(row_idx, col_offset, "", formats["amount"])
+                        else:
+                            worksheet.write_string(row_idx, col_offset, "X" if amount else "", formats["text"])
+                    if include_amounts:
+                        worksheet.write_number(row_idx, len(headers) - 1, member_row["total"], formats["amount"])
+                    else:
+                        checks = sum(1 for month, _label in month_headers if member_row["months"].get(month))
+                        worksheet.write_number(row_idx, len(headers) - 1, checks, formats["text"])
+                    row_idx += 1
+
+        total_format = formats["total"] if include_amounts else formats["check_total"]
+        worksheet.write_string(row_idx, 0, _("Total general"), total_format)
+        for col_offset, (month, _label) in enumerate(month_headers, start=1):
+            if include_amounts:
+                value = section["totals"].get(month, 0.0)
+            else:
+                value = sum(1 for member_row in member_rows if member_row["months"].get(month))
+            worksheet.write_number(row_idx, col_offset, value, total_format)
+        if include_amounts:
+            total = section["total_amount"]
+        else:
+            total = sum(1 for member_row in member_rows for month, _label in month_headers if member_row["months"].get(month))
+        worksheet.write_number(row_idx, len(headers) - 1, total, total_format)
+
+        worksheet.set_column(0, 0, 36)
+        worksheet.set_column(1, len(headers) - 1, 14)
 
 
 class IemFinancialContributionReportYearWizard(models.TransientModel):
@@ -329,17 +368,7 @@ class IemFinancialContributionReportWizard(models.TransientModel):
     )
     report_html = fields.Html(string="Reporte", compute="_compute_report_html", sanitize=False)
     member_count = fields.Integer(string="Miembros con contribuciones", compute="_compute_report_stats")
-    total_amount = fields.Monetary(
-        string="Monto total",
-        currency_field="currency_id",
-        compute="_compute_report_stats",
-    )
-    currency_id = fields.Many2one(
-        "res.currency",
-        string="Moneda",
-        default=lambda self: self.env.company.currency_id,
-        required=True,
-    )
+    totals_text = fields.Char(string="Totales por moneda", compute="_compute_report_stats")
 
     @api.depends("year", "contribution_type_ids")
     def _compute_report_html(self):
@@ -352,7 +381,7 @@ class IemFinancialContributionReportWizard(models.TransientModel):
         for rec in self:
             payload = rec._get_report_payload(rec.year, contribution_type_ids=rec.contribution_type_ids.ids)
             rec.member_count = payload["member_count"]
-            rec.total_amount = payload["total_amount"]
+            rec.totals_text = rec._totals_text(payload) or "—"
 
     def action_refresh(self):
         self.ensure_one()

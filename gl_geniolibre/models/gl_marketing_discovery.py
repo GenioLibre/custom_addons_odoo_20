@@ -256,12 +256,22 @@ class GlMarketingIntelligenceDiscovery(models.Model):
                 created += 1
         return created, refreshed
 
+    def _forget_stale_analysis(self, before):
+        """Borra el análisis solo si las evidencias cambiaron: volver a recopilar lo
+        mismo no debe costar la respuesta de la IA."""
+        if self._fingerprint() != before:
+            self.write({
+                "prompt": False, "response_json": False, "report": False,
+                "evidence_signature": False, "analyzed_at": False,
+            })
+
     def _run_collection(self):
         self.ensure_one()
         if self.state != "draft":
             raise ValidationError(
                 _("Para recopilar nuevas fuentes reabre la investigación (estado Recopilando).")
             )
+        before = self._fingerprint()
         if self.discovery_sources == "youtube":
             found = self._discover_youtube()
             source_note = "YouTube"
@@ -284,9 +294,8 @@ class GlMarketingIntelligenceDiscovery(models.Model):
         self.write({
             "last_collected_at": fields.Datetime.now(),
             "collection_summary": summary,
-            "prompt": False, "response_json": False, "report": False,
-            "evidence_signature": False, "analyzed_at": False,
         })
+        self._forget_stale_analysis(before)
         return summary
 
     def action_collect_research(self):

@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       GL SEO Connector
  * Description:       Conecta WordPress con el módulo Odoo SEO de GenioLibre: lectura de contenido y edición segura de metas Yoast, alt de imágenes, robots.txt y llms.txt.
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            GenioLibre
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class GL_SEO_Connector {
 
-	const VERSION   = '1.0.0';
+	const VERSION   = '1.1.0';
 	const NS        = 'gl-seo/v1';
 	const OPT_EXTRA = 'gl_seo_robots_extra';
 	const OPT_AI    = 'gl_seo_ai_policy';
@@ -116,6 +116,7 @@ final class GL_SEO_Connector {
 				'meta_description' => (string) get_post_meta( $p->ID, '_yoast_wpseo_metadesc', true ),
 				'focus_keyword'    => (string) get_post_meta( $p->ID, '_yoast_wpseo_focuskw', true ),
 				'noindex'          => '1' === get_post_meta( $p->ID, '_yoast_wpseo_meta-robots-noindex', true ),
+				'special'          => self::special_role( $p->ID ),
 			);
 		}
 		return array( 'items' => $items, 'total' => (int) $q->found_posts, 'pages' => (int) $q->max_num_pages );
@@ -134,6 +135,15 @@ final class GL_SEO_Connector {
 		);
 		$body     = (array) $req->get_json_params();
 		$previous = array();
+		if ( array_key_exists( 'noindex', $body ) ) {
+			// Yoast: "¿Permitir que los motores de búsqueda muestren esta página?" = No. También la saca del sitemap.
+			$previous['noindex'] = '1' === get_post_meta( $id, '_yoast_wpseo_meta-robots-noindex', true );
+			if ( filter_var( $body['noindex'], FILTER_VALIDATE_BOOLEAN ) ) {
+				update_post_meta( $id, '_yoast_wpseo_meta-robots-noindex', '1' );
+			} else {
+				delete_post_meta( $id, '_yoast_wpseo_meta-robots-noindex' );
+			}
+		}
 		foreach ( $map as $key => $meta ) {
 			if ( ! array_key_exists( $key, $body ) ) {
 				continue;
@@ -149,6 +159,19 @@ final class GL_SEO_Connector {
 		self::refresh_yoast( $id );
 		clean_post_cache( $id );
 		return array( 'ok' => true, 'id' => $id, 'previous' => $previous );
+	}
+
+	/** Páginas técnicas de WooCommerce (carrito, checkout, mi cuenta). */
+	private static function special_role( $id ) {
+		if ( ! function_exists( 'wc_get_page_id' ) ) {
+			return '';
+		}
+		foreach ( array( 'cart', 'checkout', 'myaccount' ) as $role ) {
+			if ( (int) wc_get_page_id( $role ) === (int) $id ) {
+				return $role;
+			}
+		}
+		return '';
 	}
 
 	/** Reconstruye el indexable de Yoast para que el cambio se vea en el front al instante. */

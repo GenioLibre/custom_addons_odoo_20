@@ -3,10 +3,12 @@
 import json
 import logging
 import re
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from urllib.parse import parse_qs, urlparse
 
 import requests
+from markupsafe import Markup
 
 from odoo import api, fields, models, tools
 from odoo.exceptions import ValidationError
@@ -15,7 +17,56 @@ from ..services.social_http import sanitize_error_message
 _logger = logging.getLogger(__name__)
 META_SYSTEM_USER_TOKEN_KEY = "gl_facebook.meta_system_user_access_token"
 META_SYSTEM_USER_TOKEN_EXPIRES_AT_KEY = "gl_facebook.meta_system_user_token_expires_at"
-META_PERSONAL_TOKEN_KEY = "gl_facebook.api_key"
+
+
+META_MAX_PAGES = 50
+PAID_LAST_REFRESH_KEY = "gl_geniolibre.paid_last_refresh"
+PAID_LAST_REFRESH_ERRORS_KEY = "gl_geniolibre.paid_last_refresh_errors"
+
+
+def _meta_error_text(data):
+    """Mensaje legible de un error de la Graph API."""
+    error = data.get("error") if isinstance(data, dict) else None
+    if isinstance(error, dict):
+        message = error.get("error_user_msg") or error.get("message") or str(error)
+        code = error.get("code")
+        return f"{message} (código {code})" if code else message
+    return str(data)
+
+
+def _meta_request(method, url, *, params=None, data=None, timeout=30):
+    """Llama a la Graph API. Devuelve (status, json) y convierte los fallos de
+    red o las respuestas que no son JSON en un error legible."""
+    try:
+        response = requests.request(method, url, params=params, data=data, timeout=timeout)
+    except requests.exceptions.RequestException as exc:
+        raise ValidationError(
+            f"No se pudo conectar con Meta. Inténtalo de nuevo en unos minutos.\n\n{sanitize_error_message(exc)}"
+        ) from exc
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = {"error": {"message": f"Meta devolvió una respuesta no válida (HTTP {response.status_code})."}}
+    if not isinstance(payload, dict):
+        payload = {"data": payload}
+    return response.status_code, payload
+
+
+def _meta_request_all(url, *, params=None, timeout=30):
+    """GET de una lista de la Graph API siguiendo todas sus páginas."""
+    items = []
+    status, payload = _meta_request("GET", url, params=params, timeout=timeout)
+    pages = 1
+    while status == 200:
+        items.extend(payload.get("data") or [])
+        next_url = (payload.get("paging") or {}).get("next")
+        if not next_url or pages >= META_MAX_PAGES:
+            break
+        status, payload = _meta_request("GET", next_url, timeout=timeout)
+        pages += 1
+    if status != 200:
+        return status, payload
+    return status, {"data": items}
 
 
 def _get_meta_marketing_access_token(env):
@@ -31,16 +82,6 @@ def _get_meta_marketing_access_token(env):
     if expires_at and expires_at <= datetime.utcnow():
         raise ValidationError(
             "El Meta System User Access Token configurado para project.marketing esta vencido."
-        )
-    return token
-
-
-def _get_meta_personal_access_token(env):
-    icp = env["ir.config_parameter"].sudo()
-    token = (icp.get_str(META_PERSONAL_TOKEN_KEY) or "").strip()
-    if not token:
-        raise ValidationError(
-            "No existe un Facebook Access Token personal configurado para operaciones de escritura."
         )
     return token
 
@@ -345,6 +386,54 @@ class FacebookAdAccount(models.Model):
         compute="_compute_marketing_summary",
     )
     last_sync_at = fields.Datetime(string="Última sincronización")
+    active = fields.Boolean(default=True)
+
+    @api.model
+    def _sync_from_meta(self):
+        """Trae las cuentas publicitarias que ve el usuario del sistema de Meta.
+        Las que ya no ve se borran o, si tienen datos vinculados, se archivan.
+        Devuelve los IDs de cuenta de Meta vigentes."""
+        token = _get_meta_marketing_access_token(self.env)
+        api_version = self.env["ir.config_parameter"].sudo().get_str("gl_facebook.api_version")
+        if not api_version:
+            raise ValidationError("No se configuró la versión del API de Meta/Facebook.")
+        url = f"https://graph.facebook.com/{api_version}/me/adaccounts"
+        params = {"access_token": token, "fields": "name,account_id", "limit": 500}
+        response_status, data = _meta_request_all(url, params=params, timeout=30)
+        if response_status != 200:
+            raise ValidationError(f"No se pudieron sincronizar las cuentas publicitarias: {_meta_error_text(data)}")
+
+        AdAccount = self.sudo().with_context(active_test=False)
+        api_ids = []
+        for item in data.get("data", []):
+            account_id = item.get("account_id")
+            if not account_id:
+                continue
+            api_ids.append(account_id)
+            vals = {"name": item.get("name") or account_id, "account_id": account_id, "active": True}
+            existing = AdAccount.search([("account_id", "=", account_id)], limit=1)
+            if existing:
+                existing.write(vals)
+            else:
+                AdAccount.create(vals)
+
+        sudo_env = self.env(su=True)
+        for stale in AdAccount.search([("account_id", "not in", api_ids), ("active", "=", True)]):
+            is_referenced = any(
+                sudo_env[model].with_context(active_test=False).search_count([(field, "=", stale.id)], limit=1)
+                for model, field in (
+                    ("res.partner", "facebook_ad_account"),
+                    ("project.marketing", "ad_account_id"),
+                    ("marketing.meta.campaign", "account_id"),
+                    ("marketing.meta.adset", "account_id"),
+                    ("marketing.meta.ad", "account_id"),
+                )
+            )
+            if is_referenced:
+                stale.active = False
+            else:
+                stale.unlink()
+        return api_ids
 
     def _compute_marketing_summary(self):
         for record in self:
@@ -377,7 +466,7 @@ class FacebookAdAccount(models.Model):
             "ad_account_id": self.id,
         })
         proxy.action_sync_campaigns()
-        self.last_sync_at = fields.Datetime.now()
+        self.sudo().last_sync_at = fields.Datetime.now()
         return True
 
 
@@ -497,7 +586,7 @@ class MarketingMetaCampaign(models.Model):
         now = fields.Datetime.now()
         self.write({"last_sync_at": now})
         if self.account_id:
-            self.account_id.last_sync_at = now
+            self.account_id.sudo().last_sync_at = now
         return True
 
 
@@ -603,9 +692,9 @@ class MarketingMetaAdset(models.Model):
         now = fields.Datetime.now()
         self.write({"last_sync_at": now})
         if self.campaign_id:
-            self.campaign_id.last_sync_at = now
+            self.campaign_id.sudo().last_sync_at = now
         if self.account_id:
-            self.account_id.last_sync_at = now
+            self.account_id.sudo().last_sync_at = now
         return True
 
 
@@ -664,9 +753,10 @@ class MarketingMetaAd(models.Model):
         if not api_version:
             raise ValidationError("No se configuró la versión del API de Meta/Facebook.")
 
-        token = _get_meta_personal_access_token(self.env)
+        token = _get_meta_marketing_access_token(self.env)
         for record in self:
-            response = requests.post(
+            response_status, data = _meta_request(
+                "POST",
                 f"https://graph.facebook.com/{api_version}/{record.external_id}",
                 data={
                     "access_token": token,
@@ -674,9 +764,8 @@ class MarketingMetaAd(models.Model):
                 },
                 timeout=30,
             )
-            data = response.json()
-            if response.status_code != 200:
-                raise ValidationError(f"No se pudo actualizar el anuncio en Meta: {data}")
+            if response_status != 200:
+                raise ValidationError(f"No se pudo actualizar el anuncio en Meta: {_meta_error_text(data)}")
             record.write({
                 "configured_status": configured_status,
                 "effective_status": data.get("effective_status") or configured_status,
@@ -693,6 +782,140 @@ class MarketingMetaAd(models.Model):
 
     def action_resume(self):
         self._write_meta_status("ACTIVE")
+
+
+class MarketingMetaDaily(models.Model):
+    _name = "marketing.meta.daily"
+    _description = "Métricas diarias de Meta"
+    _order = "date desc"
+
+    level = fields.Selection(
+        [("account", "Cuenta"), ("campaign", "Campaña"), ("ad", "Anuncio")], required=True, index=True,
+    )
+    date = fields.Date(required=True, index=True)
+    account_id = fields.Many2one("facebook.ad.account", required=True, ondelete="cascade", index=True)
+    ad_id = fields.Many2one("marketing.meta.ad", ondelete="cascade", index=True)
+    campaign_external_id = fields.Char(index=True)
+    campaign_name = fields.Char()
+    spend = fields.Float()
+    impressions = fields.Integer()
+    reach = fields.Integer()
+    clicks = fields.Integer()
+    results = fields.Float()
+
+    _marketing_meta_daily_unique = models.Constraint(
+        "unique(level, account_id, ad_id, campaign_external_id, date)",
+        "Ya existe la métrica diaria.",
+    )
+
+    DAILY_HISTORY_DAYS = 365
+    DAILY_OVERLAP_DAYS = 3
+    DAILY_CHUNK_DAYS = 90
+
+    @api.model
+    def _sync_for_ads(self, ads):
+        """Guarda desde Meta las métricas por día: de cada cuenta publicitaria
+        activa y sus campañas, y de los anuncios importados. La primera vez trae
+        el último año; después, desde unos días antes del último día guardado
+        (Meta ajusta los números de días recientes)."""
+        token = _get_meta_marketing_access_token(self.env)
+        api_version = self.env["ir.config_parameter"].sudo().get_str("gl_facebook.api_version")
+        if not api_version:
+            raise ValidationError("No se configuró la versión del API de Meta/Facebook.")
+        today = fields.Date.context_today(self)
+        Daily = self.sudo()
+        errors = []
+        accounts = self.env["facebook.ad.account"].sudo().search([]) | ads.mapped("account_id")
+        for account in accounts:
+            account_ads = ads.filtered(lambda ad, account=account: ad.account_id == account and ad.external_id)
+            try:
+                with self.env.cr.savepoint():
+                    for level, level_ads in (("account", ads.browse()), ("campaign", ads.browse()), ("ad", account_ads)):
+                        if level == "ad" and not level_ads:
+                            continue
+                        since = Daily._daily_since(level, account, level_ads, today)
+                        Daily._fetch_daily(token, api_version, level, account, level_ads, since, today)
+            except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as exc:
+                errors.append(f"{account.name}: {sanitize_error_message(exc)}")
+                _logger.warning("Métricas diarias de %s: %s", account.id, sanitize_error_message(exc))
+        return errors
+
+    def _daily_since(self, level, account, ads, today):
+        full = today - timedelta(days=self.DAILY_HISTORY_DAYS)
+        domain = [("level", "=", level), ("account_id", "=", account.id)]
+        if level == "ad":
+            # Un anuncio sin historial obliga a traer el año completo.
+            with_data = self.search(domain + [("ad_id", "in", ads.ids)]).mapped("ad_id")
+            if ads - with_data:
+                return full
+            domain.append(("ad_id", "in", ads.ids))
+        last = self.search(domain, order="date desc", limit=1).date
+        if not last:
+            return full
+        return max(full, last - timedelta(days=self.DAILY_OVERLAP_DAYS))
+
+    def _fetch_daily(self, token, api_version, level, account, ads, since, until):
+        url = f"https://graph.facebook.com/{api_version}/act_{account.account_id}/insights"
+        ads_by_external = {ad.external_id: ad for ad in ads}
+        start = since
+        while start <= until:
+            end = min(until, start + timedelta(days=self.DAILY_CHUNK_DAYS - 1))
+            params = {
+                "access_token": token,
+                "level": level,
+                "time_increment": 1,
+                "time_range": json.dumps({"since": str(start), "until": str(end)}),
+                "fields": {
+                    "ad": "ad_id,",
+                    "campaign": "campaign_id,campaign_name,",
+                }.get(level, "") + "spend,impressions,reach,clicks,actions",
+                "limit": 500,
+            }
+            if level == "ad":
+                params["filtering"] = json.dumps([{
+                    "field": "ad.id", "operator": "IN", "value": list(ads_by_external),
+                }])
+            status, data = _meta_request_all(url, params=params, timeout=60)
+            if status != 200:
+                raise ValidationError(f"No se pudieron traer las métricas diarias: {_meta_error_text(data)}")
+            for row in data.get("data", []):
+                ad = ads_by_external.get(row.get("ad_id")) if level == "ad" else self.env["marketing.meta.ad"]
+                if level == "ad" and not ad:
+                    continue
+                self._store_daily_row(level, account, ad, row)
+            start = end + timedelta(days=1)
+
+    def _store_daily_row(self, level, account, ad, row):
+        actions = row.get("actions") or []
+        result_type = ad.result_action_type if ad else False
+        if result_type:
+            results = sum(float(a.get("value") or 0) for a in actions if a.get("action_type") == result_type)
+        else:
+            results = _pick_result_metrics(actions, []).get("results") or 0.0
+        day = fields.Date.to_date(row.get("date_start"))
+        campaign_external_id = row.get("campaign_id") if level == "campaign" else False
+        vals = {
+            "level": level,
+            "date": day,
+            "account_id": account.id,
+            "ad_id": ad.id or False,
+            "campaign_external_id": campaign_external_id or False,
+            "campaign_name": row.get("campaign_name") if level == "campaign" else False,
+            "spend": float(row.get("spend") or 0.0),
+            "impressions": int(float(row.get("impressions") or 0)),
+            "reach": int(float(row.get("reach") or 0)),
+            "clicks": int(float(row.get("clicks") or 0)),
+            "results": results,
+        }
+        existing = self.search([
+            ("level", "=", level), ("account_id", "=", account.id),
+            ("ad_id", "=", ad.id or False), ("campaign_external_id", "=", campaign_external_id or False),
+            ("date", "=", day),
+        ], limit=1)
+        if existing:
+            existing.write(vals)
+        else:
+            self.create(vals)
 
 
 class ProjectMarketing(models.Model):
@@ -738,7 +961,7 @@ class ProjectMarketing(models.Model):
     campaign_id = fields.Many2one(
         "marketing.meta.campaign",
         string="Campaña",
-        domain="[('account_id', '=', ad_account_id), ('active', '=', True), ('effective_status', '=', 'ACTIVE')]",
+        domain="[('account_id', '=', ad_account_id), ('active', '=', True), ('effective_status', 'not in', ['DELETED', 'ARCHIVED'])]",
         tracking=True,
     )
     campaign_name_edit = fields.Char(string="Nombre de Campaña", tracking=True)
@@ -781,7 +1004,7 @@ class ProjectMarketing(models.Model):
     adset_id = fields.Many2one(
         "marketing.meta.adset",
         string="Conjunto",
-        domain="[('campaign_id', '=', campaign_id), ('active', '=', True), ('effective_status', '=', 'ACTIVE')]",
+        domain="[('campaign_id', '=', campaign_id), ('active', '=', True), ('effective_status', 'not in', ['DELETED', 'ARCHIVED'])]",
         tracking=True,
     )
     adset_name_edit = fields.Char(string="Nombre del Adset", tracking=True)
@@ -807,7 +1030,7 @@ class ProjectMarketing(models.Model):
     meta_ad_id = fields.Many2one(
         "marketing.meta.ad",
         string="Anuncio",
-        domain="[('adset_id', '=', adset_id), ('active', '=', True), ('effective_status', '=', 'ACTIVE')]",
+        domain="[('adset_id', '=', adset_id), ('active', '=', True), ('effective_status', 'not in', ['DELETED', 'ARCHIVED'])]",
         tracking=True,
     )
     ad_name = fields.Char(string="Nombre del Anuncio", tracking=True)
@@ -862,7 +1085,9 @@ class ProjectMarketing(models.Model):
     def _compute_ad_image_preview(self):
         for record in self:
             if record.ad_image_url:
-                record.ad_image_preview = '<img src="%s" style="max-width: 320px; max-height: 320px; border-radius: 8px;"/>' % record.ad_image_url
+                record.ad_image_preview = Markup(
+                    '<img src="%s" style="max-width: 320px; max-height: 320px; border-radius: 8px;"/>'
+                ) % record.ad_image_url
             else:
                 record.ad_image_preview = False
 
@@ -1099,10 +1324,9 @@ class ProjectMarketing(models.Model):
                 "access_token": token,
                 "fields": "id,name,status,configured_status,effective_status,recommendations,issues_info,ad_review_feedback,insights.date_preset(maximum){spend,reach,impressions,frequency,clicks,ctr,cpc,cpm,actions,cost_per_action_type},campaign{id,status,configured_status,effective_status,start_time,stop_time,recommendations,issues_info},adset{id,status,configured_status,effective_status,start_time,end_time,recommendations,issues_info,learning_stage_info}",
             }
-            response = requests.get(url, params=params, timeout=20)
-            data = response.json()
-            if response.status_code != 200:
-                record.error_message = str(data)
+            response_status, data = _meta_request("GET", url, params=params, timeout=20)
+            if response_status != 200:
+                record.error_message = _meta_error_text(data)
                 continue
 
             campaign_data = data.get("campaign") or {}
@@ -1160,9 +1384,8 @@ class ProjectMarketing(models.Model):
             "access_token": token,
             "fields": "id,object_story_id,effective_object_story_id,thumbnail_url,image_url,object_story_spec,asset_feed_spec,object_type,title,body,url_tags,link_url,name",
         }
-        response = requests.get(url, params=params, timeout=20)
-        data = response.json()
-        if response.status_code != 200:
+        response_status, data = _meta_request("GET", url, params=params, timeout=20)
+        if response_status != 200:
             _logger.warning("No se pudo obtener el creative %s: %s", creative_id, data)
             return {}
         return data
@@ -1328,47 +1551,7 @@ class ProjectMarketing(models.Model):
 
     def action_sync_accounts(self):
         self.ensure_one()
-        token = self._get_meta_access_token()
-        api_version = self._get_meta_api_version()
-        url = f"https://graph.facebook.com/{api_version}/me/adaccounts"
-        params = {
-            "access_token": token,
-            "fields": "name,account_id",
-            "limit": 500,
-        }
-        response = requests.get(url, params=params, timeout=30)
-        data = response.json()
-        if response.status_code != 200:
-            raise ValidationError(f"No se pudieron sincronizar las cuentas publicitarias: {data}")
-
-        AdAccount = self.env["facebook.ad.account"].sudo()
-        api_ids = []
-        for item in data.get("data", []):
-            account_id = item.get("account_id")
-            if not account_id:
-                continue
-            api_ids.append(account_id)
-            vals = {
-                "name": item.get("name") or account_id,
-                "account_id": account_id,
-            }
-            existing = AdAccount.search([("account_id", "=", account_id)], limit=1)
-            if existing:
-                existing.write(vals)
-            else:
-                AdAccount.create(vals)
-
-        stale_accounts = AdAccount.search([("account_id", "not in", api_ids)]) if api_ids else AdAccount.browse()
-        for stale in stale_accounts:
-            is_referenced = bool(
-                self.env["res.partner"].sudo().search_count([("facebook_ad_account", "=", stale.id)], limit=1)
-                or self.env["project.marketing"].sudo().search_count([("ad_account_id", "=", stale.id)], limit=1)
-                or self.env["marketing.meta.campaign"].sudo().search_count([("account_id", "=", stale.id)], limit=1)
-                or self.env["marketing.meta.adset"].sudo().search_count([("account_id", "=", stale.id)], limit=1)
-                or self.env["marketing.meta.ad"].sudo().search_count([("account_id", "=", stale.id)], limit=1)
-            )
-            if not is_referenced:
-                stale.unlink()
+        api_ids = self.env["facebook.ad.account"]._sync_from_meta()
 
         if self.ad_account_id and self.ad_account_id.account_id not in api_ids:
             self.ad_account_id = False
@@ -1392,10 +1575,9 @@ class ProjectMarketing(models.Model):
             "fields": "id,name,status,configured_status,effective_status,buying_type,objective,special_ad_categories,daily_budget,lifetime_budget,bid_strategy,start_time,stop_time,recommendations,issues_info,insights.date_preset(maximum){spend,reach,impressions,frequency,clicks,ctr,cpc,cpm,actions,cost_per_action_type}",
             "limit": 500,
         }
-        response = requests.get(url, params=params, timeout=30)
-        data = response.json()
-        if response.status_code != 200:
-            raise ValidationError(f"No se pudieron sincronizar campañas: {data}")
+        response_status, data = _meta_request_all(url, params=params, timeout=30)
+        if response_status != 200:
+            raise ValidationError(f"No se pudieron sincronizar campañas: {_meta_error_text(data)}")
 
         Campaign = self.env["marketing.meta.campaign"].sudo()
         for item in data.get("data", []):
@@ -1441,7 +1623,7 @@ class ProjectMarketing(models.Model):
                 self.campaign_status_manual = item.get("configured_status") or False
 
         now = fields.Datetime.now()
-        self.ad_account_id.last_sync_at = now
+        self.ad_account_id.sudo().last_sync_at = now
         self.sync_date = now
         return True
 
@@ -1457,10 +1639,9 @@ class ProjectMarketing(models.Model):
             "access_token": token,
             "fields": "id,insights.date_preset(maximum){spend,reach,impressions,frequency,clicks,ctr,cpc,cpm,actions,cost_per_action_type}",
         }
-        response = requests.get(url, params=params, timeout=30)
-        data = response.json()
-        if response.status_code != 200:
-            raise ValidationError(f"No se pudieron actualizar las métricas: {data}")
+        response_status, data = _meta_request("GET", url, params=params, timeout=30)
+        if response_status != 200:
+            raise ValidationError(f"No se pudieron actualizar las métricas: {_meta_error_text(data)}")
 
         self.campaign_id.sudo().write({
             **_prepare_meta_insights_vals(data, objective=self.campaign_id.objective),
@@ -1481,12 +1662,14 @@ class ProjectMarketing(models.Model):
             "access_token": token,
             "fields": "id,insights.date_preset(maximum){spend,reach,impressions,frequency,clicks,ctr,cpc,cpm,actions,cost_per_action_type}",
         }
-        response = requests.get(url, params=params, timeout=30)
-        data = response.json()
-        if response.status_code != 200:
-            raise ValidationError(f"No se pudieron actualizar las métricas del anuncio: {data}")
+        response_status, data = _meta_request("GET", url, params=params, timeout=30)
+        if response_status != 200:
+            raise ValidationError(f"No se pudieron actualizar las métricas del anuncio: {_meta_error_text(data)}")
 
-        self.meta_ad_id.sudo().write(_prepare_meta_insights_vals(data, objective=self.campaign_id.objective))
+        self.meta_ad_id.sudo().write(dict(
+            _prepare_meta_insights_vals(data, objective=self.campaign_id.objective),
+            last_sync_at=fields.Datetime.now(),
+        ))
         self.sync_date = fields.Datetime.now()
         return True
 
@@ -1523,10 +1706,9 @@ class ProjectMarketing(models.Model):
             "fields": "id,name,status,configured_status,effective_status,campaign_id,daily_budget,lifetime_budget,start_time,end_time,optimization_goal,billing_event,bid_strategy,destination_type,promoted_object,recommendations,issues_info,learning_stage_info,insights.date_preset(maximum){spend,reach,impressions,frequency,clicks,ctr,cpc,cpm,actions,cost_per_action_type},targeting{age_min,age_max,geo_locations{countries,cities,custom_locations},publisher_platforms,facebook_positions,instagram_positions,audience_network_positions,messenger_positions,interests,behaviors,life_events,flexible_spec,exclusions}",
             "limit": 500,
         }
-        response = requests.get(url, params=params, timeout=30)
-        data = response.json()
-        if response.status_code != 200:
-            raise ValidationError(f"No se pudieron sincronizar conjuntos: {data}")
+        response_status, data = _meta_request_all(url, params=params, timeout=30)
+        if response_status != 200:
+            raise ValidationError(f"No se pudieron sincronizar conjuntos: {_meta_error_text(data)}")
 
         Adset = self.env["marketing.meta.adset"].sudo()
         for item in data.get("data", []):
@@ -1666,9 +1848,9 @@ class ProjectMarketing(models.Model):
                 Adset.create(vals)
 
         now = fields.Datetime.now()
-        self.campaign_id.last_sync_at = now
+        self.campaign_id.sudo().last_sync_at = now
         if self.ad_account_id:
-            self.ad_account_id.last_sync_at = now
+            self.ad_account_id.sudo().last_sync_at = now
         self.sync_date = now
         return True
 
@@ -1676,7 +1858,7 @@ class ProjectMarketing(models.Model):
         for record in self:
             record._ensure_meta_adset_duplicate_ready()
 
-            token = _get_meta_personal_access_token(record.env)
+            token = _get_meta_marketing_access_token(record.env)
             api_version = record._get_meta_api_version()
             payload = record._prepare_whatsapp_adset_payload()
             url = f"https://graph.facebook.com/{api_version}/act_{record.ad_account_id.account_id}/adsets"
@@ -1684,14 +1866,13 @@ class ProjectMarketing(models.Model):
                 "access_token": token,
                 **payload,
             }
-            response = requests.post(url, data=request_data, timeout=30)
-            data = response.json()
-            if response.status_code != 200:
-                raise ValidationError(f"No se pudo duplicar el adset en Meta: {data}")
+            response_status, data = _meta_request("POST", url, data=request_data, timeout=30)
+            if response_status != 200:
+                raise ValidationError(f"No se pudo duplicar el adset en Meta: {_meta_error_text(data)}")
 
             adset_external_id = data.get("id")
             if not adset_external_id:
-                raise ValidationError(f"Meta no devolvió el ID del adset duplicado: {data}")
+                raise ValidationError(f"Meta no devolvió el ID del adset duplicado: {_meta_error_text(data)}")
 
             record.action_sync_adsets()
             new_adset = self.env["marketing.meta.adset"].sudo().search([
@@ -1741,18 +1922,16 @@ class ProjectMarketing(models.Model):
             "fields": "id,name,status,configured_status,effective_status,recommendations,issues_info,ad_review_feedback,insights.date_preset(last_30d){spend,reach,impressions,frequency,clicks,ctr,cpc,cpm,actions,cost_per_action_type},creative{id,object_story_id,effective_object_story_id,thumbnail_url,image_url,object_story_spec},preview_shareable_link,campaign{id}",
             "limit": 500,
         }
-        response = requests.get(url, params=params, timeout=30)
-        data = response.json()
-        if response.status_code != 200 and _is_meta_timeout_error(data):
+        response_status, data = _meta_request_all(url, params=params, timeout=30)
+        if response_status != 200 and _is_meta_timeout_error(data):
             fallback_params = {
                 "access_token": token,
                 "fields": "id,name,status,configured_status,effective_status,creative{id,object_story_id,effective_object_story_id,thumbnail_url,image_url,object_story_spec},preview_shareable_link,campaign{id}",
                 "limit": 200,
             }
-            response = requests.get(url, params=fallback_params, timeout=30)
-            data = response.json()
-        if response.status_code != 200:
-            raise ValidationError(f"No se pudieron sincronizar anuncios: {data}")
+            response_status, data = _meta_request_all(url, params=fallback_params, timeout=30)
+        if response_status != 200:
+            raise ValidationError(f"No se pudieron sincronizar anuncios: {_meta_error_text(data)}")
 
         Ad = self.env["marketing.meta.ad"].sudo()
         for item in data.get("data", []):
@@ -1802,11 +1981,11 @@ class ProjectMarketing(models.Model):
                 Ad.create(vals)
 
         now = fields.Datetime.now()
-        self.adset_id.last_sync_at = now
+        self.adset_id.sudo().last_sync_at = now
         if self.campaign_id:
-            self.campaign_id.last_sync_at = now
+            self.campaign_id.sudo().last_sync_at = now
         if self.ad_account_id:
-            self.ad_account_id.last_sync_at = now
+            self.ad_account_id.sudo().last_sync_at = now
         self.sync_date = now
         return True
 
@@ -1814,7 +1993,7 @@ class ProjectMarketing(models.Model):
         for record in self:
             record._ensure_meta_ad_create_ready()
 
-            token = _get_meta_personal_access_token(record.env)
+            token = _get_meta_marketing_access_token(record.env)
             api_version = record._get_meta_api_version()
             ad_name = record.ad_name or record.task_id.name or record.name
 
@@ -1824,14 +2003,13 @@ class ProjectMarketing(models.Model):
                 "name": ad_name,
                 "object_story_id": record.source_post_id,
             }
-            creative_response = requests.post(creative_url, data=creative_request_data, timeout=30)
-            creative_data = creative_response.json()
-            if creative_response.status_code != 200:
-                raise ValidationError(f"No se pudo crear el creative en Meta: {creative_data}")
+            creative_response_status, creative_data = _meta_request("POST", creative_url, data=creative_request_data, timeout=30)
+            if creative_response_status != 200:
+                raise ValidationError(f"No se pudo crear el creative en Meta: {_meta_error_text(creative_data)}")
 
             creative_external_id = creative_data.get("id")
             if not creative_external_id:
-                raise ValidationError(f"Meta no devolvió el ID del creative: {creative_data}")
+                raise ValidationError(f"Meta no devolvió el ID del creative: {_meta_error_text(creative_data)}")
 
             ad_url = f"https://graph.facebook.com/{api_version}/act_{record.ad_account_id.account_id}/ads"
             ad_request_data = {
@@ -1841,14 +2019,13 @@ class ProjectMarketing(models.Model):
                 "creative": json.dumps({"creative_id": creative_external_id}),
                 "status": "PAUSED",
             }
-            ad_response = requests.post(ad_url, data=ad_request_data, timeout=30)
-            ad_data = ad_response.json()
-            if ad_response.status_code != 200:
-                raise ValidationError(f"No se pudo crear el anuncio en Meta: {ad_data}")
+            ad_response_status, ad_data = _meta_request("POST", ad_url, data=ad_request_data, timeout=30)
+            if ad_response_status != 200:
+                raise ValidationError(f"No se pudo crear el anuncio en Meta: {_meta_error_text(ad_data)}")
 
             ad_external_id = ad_data.get("id")
             if not ad_external_id:
-                raise ValidationError(f"Meta no devolvió el ID del anuncio: {ad_data}")
+                raise ValidationError(f"Meta no devolvió el ID del anuncio: {_meta_error_text(ad_data)}")
 
             meta_ad = self.env["marketing.meta.ad"].sudo().create({
                 "name": ad_name,
@@ -1899,12 +2076,11 @@ class ProjectMarketing(models.Model):
                 "access_token": token,
                 "fields": "id,name,status,configured_status,effective_status,recommendations,issues_info,ad_review_feedback,insights.date_preset(maximum){spend,reach,impressions,frequency,clicks,ctr,cpc,cpm,actions,cost_per_action_type},campaign{id,status,configured_status,effective_status,start_time,stop_time,recommendations,issues_info},adset{id,status,configured_status,effective_status,start_time,end_time,recommendations,issues_info,learning_stage_info},creative{id,object_story_id,effective_object_story_id,thumbnail_url,image_url,object_story_spec},preview_shareable_link",
             }
-            response = requests.get(url, params=params, timeout=20)
-            data = response.json()
-            if response.status_code != 200:
+            response_status, data = _meta_request("GET", url, params=params, timeout=20)
+            if response_status != 200:
                 record.marketing_state = "por_publicitar"
-                record.error_message = str(data)
-                raise ValidationError(f"No se pudo revisar el anuncio: {data}")
+                record.error_message = _meta_error_text(data)
+                raise ValidationError(f"No se pudo revisar el anuncio: {_meta_error_text(data)}")
 
             campaign_data = data.get("campaign") or {}
             adset_data = data.get("adset") or {}
@@ -1937,6 +2113,7 @@ class ProjectMarketing(models.Model):
                     "learning_stage_info_json": json.dumps(adset_data.get("learning_stage_info"), ensure_ascii=False) if adset_data.get("learning_stage_info") else False,
                 })
             record.meta_ad_id.write({
+                "last_sync_at": fields.Datetime.now(),
                 "name": data.get("name") or record.meta_ad_id.name,
                 "configured_status": data.get("configured_status"),
                 "effective_status": data.get("effective_status"),
@@ -1982,9 +2159,368 @@ class ProjectMarketing(models.Model):
         return True
 
     @api.model
+    def _paid_refresh_next_call(self, hour=23):
+        """Próxima vez que sea esa hora en la zona horaria del administrador, en UTC."""
+        tz_name = self.env.ref("base.user_admin", raise_if_not_found=False).tz or self.env.company.partner_id.tz or "UTC"
+        try:
+            tz = ZoneInfo(tz_name)
+        except (ZoneInfoNotFoundError, ValueError):
+            tz = timezone.utc
+        local_now = datetime.now(tz)
+        target = local_now.replace(hour=hour, minute=0, second=0, microsecond=0)
+        if target <= local_now:
+            target += timedelta(days=1)
+        return target.astimezone(timezone.utc).replace(tzinfo=None)
+
+    @api.model
+    def _schedule_paid_refresh_cron(self):
+        cron = self.env.ref("gl_geniolibre.ir_cron_refresh_paid_publications", raise_if_not_found=False)
+        if cron:
+            cron.sudo().nextcall = self._paid_refresh_next_call()
+
+    @api.model
+    def _cron_refresh_paid_publications(self):
+        """Cada noche: estado, métricas e imagen de cada publicación paga de Meta.
+        Solo lee de Meta. Un error en una publicación no detiene las demás."""
+        self._refresh_paid_publications(commit=True)
+
+    def _paid_refresh_domain(self):
+        return [
+            ("active", "=", True),
+            ("platform", "=", "meta"),
+            ("meta_ad_id", "!=", False),
+            ("marketing_state", "!=", "terminado"),
+        ]
+
+    @api.model
+    def _refresh_paid_publications(self, commit=False):
+        """Actualiza desde Meta las publicaciones pagas vigentes.
+        Devuelve (actualizadas, con_error). Con commit=True guarda cada avance
+        (solo para la tarea programada)."""
+        try:
+            _get_meta_marketing_access_token(self.env)
+            self._get_meta_api_version()
+        except ValidationError as exc:
+            if not commit:
+                raise
+            _logger.warning("Actualización de Publicaciones Paga omitida: %s", exc)
+            return 0, 0
+        sync_errors = []
+        try:
+            with self.env.cr.savepoint():
+                self.env["facebook.ad.account"]._sync_from_meta()
+        except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as exc:
+            sync_errors.append(f"Cuentas publicitarias: {sanitize_error_message(exc)}")
+            _logger.warning("No se pudieron actualizar las cuentas publicitarias: %s", sanitize_error_message(exc))
+        for account in self.env["facebook.ad.account"].search([]):
+            try:
+                with self.env.cr.savepoint():
+                    account.action_sync_campaigns()
+            except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as exc:
+                sync_errors.append(f"Campañas de {account.name}: {sanitize_error_message(exc)}")
+                _logger.warning("No se pudieron actualizar las campañas de %s: %s", account.id, sanitize_error_message(exc))
+        records = self.search(self._paid_refresh_domain())
+        Cron = self.env["ir.cron"]
+        if commit:
+            Cron._commit_progress(remaining=len(records))
+        done = failed = 0
+        for record in records:
+            error = False
+            try:
+                with self.env.cr.savepoint():
+                    record.action_revisar()
+                    if record.campaign_id.external_id:
+                        record.action_sync_campaign_metrics()
+                    record.error_message = False
+            except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as exc:
+                error = sanitize_error_message(exc)
+                _logger.warning("No se pudo actualizar la publicación paga %s: %s", record.id, error)
+            if error:
+                record.error_message = error
+                failed += 1
+            else:
+                done += 1
+            if commit and not Cron._commit_progress(1):
+                break
+        daily_ads = self.search([
+            ("active", "=", True), ("platform", "=", "meta"), ("meta_ad_id", "!=", False),
+        ]).mapped("meta_ad_id")
+        daily_errors = sync_errors + self.env["marketing.meta.daily"]._sync_for_ads(daily_ads)
+        icp = self.env["ir.config_parameter"].sudo()
+        icp.set_str(PAID_LAST_REFRESH_KEY, fields.Datetime.to_string(fields.Datetime.now()))
+        icp.set_str(PAID_LAST_REFRESH_ERRORS_KEY, "\n".join(daily_errors)[:2000])
+        if commit:
+            Cron._commit_progress()
+        return done, failed
+
+    # ------------------------------------------------------------------
+    # Dashboard
+    # ------------------------------------------------------------------
+    _DASHBOARD_PROBLEM_STATUSES = ("DISAPPROVED", "WITH_ISSUES", "PENDING_REVIEW")
+
+    @api.model
+    def action_refresh_paid_dashboard(self):
+        """Botón del dashboard: actualizar todo ahora."""
+        if not self.has_access("write"):
+            raise ValidationError("No tienes permiso para actualizar las publicaciones pagas.")
+        done, failed = self._refresh_paid_publications(commit=False)
+        errors = (self.env["ir.config_parameter"].sudo().get_str(PAID_LAST_REFRESH_ERRORS_KEY) or "").splitlines()
+        return {"done": done, "failed": failed, "daily_errors": errors}
+
+    @api.model
+    def get_paid_dashboard_data(self, account_id=False, partner_id=False, date_from=False, date_to=False):
+        """Resumen de Publicaciones Paga para el dashboard, sumando las métricas
+        diarias del rango (por defecto, el mes actual)."""
+        today = fields.Date.context_today(self)
+        date_from = fields.Date.to_date(date_from) or today.replace(day=1)
+        date_to = fields.Date.to_date(date_to) or today
+        if date_from > date_to:
+            date_from, date_to = date_to, date_from
+
+        domain = [("active", "=", True), ("platform", "=", "meta")]
+        if account_id:
+            domain.append(("ad_account_id", "=", int(account_id)))
+        if partner_id:
+            domain.append(("partner_id", "=", int(partner_id)))
+        records = self.search(domain)
+        currency = self.env.company.currency_id
+        Daily = self.env["marketing.meta.daily"]
+        period = [("date", ">=", date_from), ("date", "<=", date_to)]
+
+        # Métricas del período por anuncio
+        ads = records.mapped("meta_ad_id")
+        by_ad = {}
+        for ad, spend, results, impressions, clicks in Daily._read_group(
+            period + [("level", "=", "ad"), ("ad_id", "in", ads.ids)],
+            groupby=["ad_id"],
+            aggregates=["spend:sum", "results:sum", "impressions:sum", "clicks:sum"],
+        ):
+            by_ad[ad.id] = {"spend": spend, "results": results, "impressions": impressions, "clicks": clicks}
+        empty = {"spend": 0.0, "results": 0.0, "impressions": 0, "clicks": 0}
+
+        def rec_metrics(record):
+            return by_ad.get(record.meta_ad_id.id, empty)
+
+        def metrics(recs):
+            rows = [rec_metrics(r) for r in recs if r.meta_ad_id]
+            spend = sum(r["spend"] for r in rows)
+            results = sum(r["results"] for r in rows)
+            impressions = sum(r["impressions"] for r in rows)
+            clicks = sum(r["clicks"] for r in rows)
+            return {
+                "spend": spend,
+                "results": results,
+                "impressions": impressions,
+                "clicks": clicks,
+                "budget": sum(recs.mapped("budget")),
+                "lifetime_spend": sum(recs.mapped("meta_ad_id.spend")),
+                "cost_per_result": spend / results if results else 0.0,
+                "ctr": clicks * 100.0 / impressions if impressions else 0.0,
+                "cpc": spend / clicks if clicks else 0.0,
+                "cpm": spend * 1000.0 / impressions if impressions else 0.0,
+            }
+
+        state_labels = dict(self._fields["marketing_state"]._description_selection(self.env))
+        states = []
+        for key in ("por_publicitar", "publicado", "pausado", "terminado"):
+            recs = records.filtered(lambda r, key=key: r.marketing_state == key)
+            states.append({
+                "key": key,
+                "label": state_labels.get(key, key),
+                "count": len(recs),
+                "spend": metrics(recs)["spend"],
+            })
+
+        with_spend = records.filtered(lambda r: r.meta_ad_id and rec_metrics(r)["spend"])
+        top = sorted(with_spend, key=lambda r: rec_metrics(r)["spend"], reverse=True)[:6]
+        top_publications = []
+        for r in top:
+            m = rec_metrics(r)
+            top_publications.append({
+                "id": r.id,
+                "name": r.name,
+                "partner": r.partner_id.display_name or "",
+                "state": state_labels.get(r.marketing_state, r.marketing_state or ""),
+                "state_key": r.marketing_state,
+                "spend": m["spend"],
+                "results": m["results"],
+                "cost_per_result": m["spend"] / m["results"] if m["results"] else 0.0,
+            })
+
+        def alert(key, label, recs, level):
+            return {"key": key, "label": label, "count": len(recs), "ids": recs.ids, "level": level}
+
+        alerts = [
+            alert("error", "Con error al actualizar", records.filtered("error_message"), "danger"),
+            alert("problem", "Anuncio rechazado o con problemas",
+                  records.filtered(lambda r: (r.meta_ad_id.effective_status or "").upper() in self._DASHBOARD_PROBLEM_STATUSES),
+                  "danger"),
+            alert("over_budget", "Gastó más que el presupuesto",
+                  records.filtered(lambda r: r.budget and r.meta_ad_id and r.meta_ad_id.spend > r.budget), "warning"),
+            alert("ending", "Termina en 3 días o menos",
+                  records.filtered(lambda r: r.marketing_state == "publicado" and r.end_date
+                                   and today <= r.end_date <= today + timedelta(days=3)), "warning"),
+            alert("no_ad", "Sin anuncio vinculado", records.filtered(lambda r: not r.meta_ad_id), "info"),
+        ]
+
+        Account = self.env["facebook.ad.account"]
+        if account_id:
+            accounts = Account.browse(int(account_id)).exists()
+        elif partner_id:
+            partner = self.env["res.partner"].browse(int(partner_id))
+            accounts = partner.facebook_ad_account | records.mapped("ad_account_id")
+        else:
+            accounts = Account.search([])
+
+        def account_totals(extra_domain, groupby):
+            return Daily._read_group(
+                period + [("account_id", "in", accounts.ids)] + extra_domain,
+                groupby=groupby,
+                aggregates=["spend:sum", "results:sum", "impressions:sum", "clicks:sum"],
+            )
+
+        by_account = {
+            account.id: (spend, results, impressions, clicks)
+            for account, spend, results, impressions, clicks in account_totals([("level", "=", "account")], ["account_id"])
+        }
+        a_spend = sum(v[0] for v in by_account.values())
+        a_results = sum(v[1] for v in by_account.values())
+        a_impressions = sum(v[2] for v in by_account.values())
+        a_clicks = sum(v[3] for v in by_account.values())
+        pub = metrics(records)
+        kpis = dict(
+            pub,
+            spend=a_spend,
+            results=a_results,
+            impressions=a_impressions,
+            clicks=a_clicks,
+            cost_per_result=a_spend / a_results if a_results else 0.0,
+            ctr=a_clicks * 100.0 / a_impressions if a_impressions else 0.0,
+            cpc=a_spend / a_clicks if a_clicks else 0.0,
+            cpm=a_spend * 1000.0 / a_impressions if a_impressions else 0.0,
+            publications_spend=pub["spend"],
+            total=len(records),
+            with_ad=len(records.filtered("meta_ad_id")),
+        )
+
+        account_rows = sorted([{
+            "id": a.id,
+            "name": a.name,
+            "campaigns": a.campaign_count,
+            "active_campaigns": a.active_campaign_count,
+            "spend": by_account.get(a.id, (0.0,))[0],
+            "results": by_account.get(a.id, (0.0, 0.0))[1],
+            "last_sync": fields.Datetime.to_string(a.last_sync_at) if a.last_sync_at else False,
+        } for a in accounts], key=lambda r: r["spend"], reverse=True)
+
+        # Gasto por cliente: cuenta publicitaria vinculada en la ficha del cliente
+        partners_by_account = {}
+        for partner in self.env["res.partner"].search([("facebook_ad_account", "in", accounts.ids)]):
+            partners_by_account.setdefault(partner.facebook_ad_account.id, partner)
+        clients = []
+        for row in account_rows:
+            if not row["spend"]:
+                continue
+            partner = partners_by_account.get(row["id"])
+            clients.append({
+                "id": row["id"],
+                "name": partner.display_name if partner else row["name"],
+                "account": row["name"],
+                "spend": row["spend"],
+                "results": row["results"],
+            })
+        clients = clients[:8]
+
+        campaigns = []
+        campaign_spend = {}
+        Campaign = self.env["marketing.meta.campaign"]
+        for external_id, name, account, spend, results, impressions, clicks in account_totals(
+            [("level", "=", "campaign")], ["campaign_external_id", "campaign_name", "account_id"],
+        ):
+            campaign_spend[external_id] = campaign_spend.get(external_id, 0.0) + spend
+            if not spend:
+                continue
+            campaigns.append({
+                "external_id": external_id,
+                "name": name or external_id,
+                "account": account.name,
+                "spend": spend,
+                "results": results,
+                "cost_per_result": spend / results if results else 0.0,
+                "ctr": clicks * 100.0 / impressions if impressions else 0.0,
+            })
+        campaigns = sorted(campaigns, key=lambda r: r["spend"], reverse=True)[:8]
+        campaign_ids = {
+            c.external_id: c.id
+            for c in Campaign.search([("external_id", "in", [c["external_id"] for c in campaigns])])
+        }
+        for row in campaigns:
+            row["id"] = campaign_ids.get(row["external_id"], False)
+
+        campaign_labels = {
+            "por_publicitar": "Por iniciar",
+            "publicado": "Activas",
+            "pausado": "Pausadas",
+            "terminado": "Terminadas",
+        }
+        campaign_states = {key: {"key": key, "label": label, "count": 0, "spend": 0.0, "ids": []}
+                           for key, label in campaign_labels.items()}
+        for campaign in Campaign.search([("account_id", "in", accounts.ids)]):
+            key = self._get_meta_entity_state(
+                campaign.configured_status, campaign.effective_status, campaign.start_time, campaign.stop_time,
+            )
+            row = campaign_states[key]
+            row["count"] += 1
+            row["spend"] += campaign_spend.get(campaign.external_id, 0.0)
+            row["ids"].append(campaign.id)
+
+        icp = self.env["ir.config_parameter"].sudo()
+        last_refresh = icp.get_str(PAID_LAST_REFRESH_KEY)
+        refresh_errors = [e for e in (icp.get_str(PAID_LAST_REFRESH_ERRORS_KEY) or "").splitlines() if e]
+        last_spend = Daily.search(
+            [("level", "=", "account"), ("account_id", "in", accounts.ids), ("spend", ">", 0)],
+            order="date desc", limit=1,
+        ).date
+        synced = [d for d in records.meta_ad_id.mapped("last_sync_at") if d]
+        cron = self.env.ref("gl_geniolibre.ir_cron_refresh_paid_publications", raise_if_not_found=False)
+        partners = self.search([("active", "=", True), ("platform", "=", "meta")]).mapped("partner_id")
+        return {
+            "date_from": fields.Date.to_string(date_from),
+            "date_to": fields.Date.to_string(date_to),
+            "has_daily": bool(Daily.search_count([], limit=1)),
+            "currency": {"symbol": currency.symbol or "", "position": currency.position or "before"},
+            "kpis": kpis,
+            "campaigns": campaigns,
+            "campaign_states": list(campaign_states.values()),
+            "states": states,
+            "clients": clients,
+            "top_publications": top_publications,
+            "alerts": alerts,
+            "accounts": account_rows,
+            "last_sync": last_refresh or (fields.Datetime.to_string(max(synced)) if synced else False),
+            "refresh_errors": refresh_errors,
+            "last_spend_date": fields.Date.to_string(last_spend) if last_spend else False,
+            "next_refresh": fields.Datetime.to_string(cron.sudo().nextcall) if cron and cron.sudo().active else False,
+            "can_refresh": self.has_access("write"),
+            "filters": {
+                "accounts": [{"id": a.id, "name": a.name} for a in Account.search([], order="name")],
+                "partners": [{"id": p.id, "name": p.display_name} for p in partners.sorted("name")],
+            },
+        }
+
+    @api.model
     def _cron_activate_scheduled_marketing(self):
         _logger.info("Cron de activacion omitido: la escritura hacia Meta/Facebook esta deshabilitada.")
         return True
+
+    _TASK_SYNC_CREATE_ONLY_FIELDS = (
+        "name",
+        "marketing_state",
+        "platform",
+        "campaign_name_edit",
+        "adset_name_edit",
+        "ad_name",
+    )
 
     @api.model
     def _task_marketing_vals(self, task):
@@ -2018,6 +2554,10 @@ class ProjectMarketing(models.Model):
         if task.activar_publicidad_paga and task.post_estado == "Publicado":
             vals = self._task_marketing_vals(task)
             if existing:
+                # Ya existe: solo refrescar datos de la tarea. No tocar el
+                # estado ni los nombres que el equipo ya trabajó.
+                for key in self._TASK_SYNC_CREATE_ONLY_FIELDS:
+                    vals.pop(key, None)
                 existing.with_context(skip_task_marketing_link=True).write(vals)
                 marketing = existing
             else:
@@ -2184,17 +2724,17 @@ class ProjectMarketingImportWizard(models.TransientModel):
     campaign_id = fields.Many2one(
         "marketing.meta.campaign",
         string="Campaña",
-        domain="[('account_id', '=', ad_account_id), ('active', '=', True), ('effective_status', '=', 'ACTIVE')]",
+        domain="[('account_id', '=', ad_account_id), ('active', '=', True), ('effective_status', 'not in', ['DELETED', 'ARCHIVED'])]",
     )
     adset_id = fields.Many2one(
         "marketing.meta.adset",
         string="Conjunto",
-        domain="[('campaign_id', '=', campaign_id), ('active', '=', True), ('effective_status', '=', 'ACTIVE')]",
+        domain="[('campaign_id', '=', campaign_id), ('active', '=', True), ('effective_status', 'not in', ['DELETED', 'ARCHIVED'])]",
     )
     meta_ad_id = fields.Many2one(
         "marketing.meta.ad",
         string="Anuncio",
-        domain="[('adset_id', '=', adset_id), ('active', '=', True), ('effective_status', '=', 'ACTIVE')]",
+        domain="[('adset_id', '=', adset_id), ('active', '=', True), ('effective_status', 'not in', ['DELETED', 'ARCHIVED'])]",
     )
     import_notes = fields.Text(string="Notas")
 
@@ -2210,9 +2750,7 @@ class ProjectMarketingImportWizard(models.TransientModel):
             "adset_id": self.adset_id.id,
         })
 
-    def action_sync_accounts(self):
-        self.ensure_one()
-        self._build_marketing_sync_proxy().action_sync_accounts()
+    def _reopen(self):
         return {
             "type": "ir.actions.act_window",
             "res_model": "project.marketing.import.wizard",
@@ -2221,6 +2759,32 @@ class ProjectMarketingImportWizard(models.TransientModel):
             "view_id": self.env.ref("gl_geniolibre.view_project_marketing_import_wizard_form").id,
             "target": "new",
         }
+
+    def action_sync_accounts(self):
+        self.ensure_one()
+        self._build_marketing_sync_proxy().action_sync_accounts()
+        return self._reopen()
+
+    def action_load_campaigns(self):
+        self.ensure_one()
+        if not self.ad_account_id:
+            raise ValidationError("Primero selecciona una cuenta publicitaria.")
+        self._build_marketing_sync_proxy().action_sync_campaigns()
+        return self._reopen()
+
+    def action_load_adsets(self):
+        self.ensure_one()
+        if not self.campaign_id:
+            raise ValidationError("Primero selecciona una campaña.")
+        self._build_marketing_sync_proxy().action_sync_adsets()
+        return self._reopen()
+
+    def action_load_ads(self):
+        self.ensure_one()
+        if not self.adset_id:
+            raise ValidationError("Primero selecciona un conjunto.")
+        self._build_marketing_sync_proxy().action_sync_ads()
+        return self._reopen()
 
     @api.onchange("ad_account_id")
     def _onchange_ad_account_id(self):

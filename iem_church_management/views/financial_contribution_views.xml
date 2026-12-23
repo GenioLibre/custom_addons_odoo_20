@@ -12,7 +12,7 @@
                 <field name="discipulado_id" />
                 <field name="contribution_type_id" />
                 <field name="contribution_month" />
-                <field name="contribution_year" />
+                <field name="contribution_year" options="{'enable_formatting': False}" />
                 <field name="payment_method_id" optional="hide" />
                 <field name="currency_id" optional="hide" />
                 <field name="amount" />
@@ -28,7 +28,7 @@
             <form string="Contribución">
                 <header>
                     <button name="action_confirm" type="object" string="Confirmar" class="btn-primary" invisible="state != 'draft'" />
-                    <button name="action_set_draft" type="object" string="Borrador" invisible="state == 'draft'" />
+                    <button name="action_set_draft" type="object" string="Borrador" invisible="state == 'draft'" groups="base.group_system,iem_church_management.group_iem_admin" />
                     <button name="action_cancel" type="object" string="Anular" invisible="state == 'cancelled'" />
                     <field name="state" widget="statusbar" statusbar_visible="draft,confirmed,cancelled" />
                 </header>
@@ -39,7 +39,7 @@
                             <field name="registration_date" />
                             <field name="contribution_type_id" options="{'no_create': False}" />
                             <field name="contribution_month" />
-                            <field name="contribution_year" />
+                            <field name="contribution_year" options="{'enable_formatting': False}" />
                         </group>
                         <group>
                             <field name="currency_id" required="1" options="{'no_create': True, 'no_create_edit': True}" />
@@ -113,6 +113,7 @@
             <list string="Tipos de contribución" editable="bottom">
                 <field name="sequence" />
                 <field name="name" />
+                <field name="is_tithe" />
                 <field name="active" />
             </list>
         </field>
@@ -126,6 +127,7 @@
                 <sheet>
                     <group>
                         <field name="name" />
+                        <field name="is_tithe" />
                         <field name="sequence" />
                         <field name="active" />
                     </group>

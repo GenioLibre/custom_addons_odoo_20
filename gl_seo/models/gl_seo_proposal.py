@@ -29,6 +29,7 @@ class GlSeoProposal(models.Model):
         ('image_alt', 'Alt de imagen'),
         ('robots', 'robots.txt'),
         ('llms', 'llms.txt'),
+        ('noindex', 'No indexar (Yoast)'),
     ], string='Tipo', required=True)
     state = fields.Selection([
         ('proposed', 'Propuesta'),
@@ -147,6 +148,14 @@ class GlSeoProposal(models.Model):
                 return wp.set_robots(extra_rules=(prev or {}).get('extra_rules', ''),
                                      ai_policy=(prev or {}).get('ai_policy', 'unmanaged')).get('previous')
             return wp.set_robots(extra_rules=self.new_content or '', ai_policy=self.new_ai_policy).get('previous')
+        if self.proposal_type == 'noindex':
+            noindex = bool((prev or {}).get('noindex')) if rollback else True
+            res = wp.update_post_seo(self.wp_object_id, noindex=noindex).get('previous') or {}
+            if 'noindex' not in res:
+                raise WpError(self.env._('El plugin GL SEO Connector de esta web es antiguo: descarga la versión '
+                                         '1.1.0 en Ajustes > SEO > Descargar Plugin e instálala.'))
+            self.page_id.write({'yoast_noindex': noindex})
+            return res
         if self.proposal_type == 'llms':
             content = (prev or {}).get('content', '') if rollback else self.new_content
             return wp.set_llms(content or '').get('previous')

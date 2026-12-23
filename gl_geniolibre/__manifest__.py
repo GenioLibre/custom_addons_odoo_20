@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': "GenioLibre - Custom Development",
-    'version': '20.0.1.0.2',
+    'version': '20.0.1.2.1',
     'author': 'GenioLibre, Cybrosys Techno Solutions',
 
     'summary': """
@@ -66,6 +66,8 @@
             'gl_geniolibre/static/src/js/clipboard.js',
             'gl_geniolibre/static/src/js/project_marketing_dashboard_list_open.js',
             'gl_geniolibre/static/src/xml/gl_many2many_attachment_preview_template.xml',
+            'gl_geniolibre/static/src/paid_dashboard/*',
+            'gl_geniolibre/static/src/upload_progress/*',
         ],
         "project.webclient": [
             'gl_geniolibre/static/src/js/project_sharing_calendar.js',

@@ -8,21 +8,46 @@
             <xpath expr="//form" position="inside">
                 <app data-string="SEO" string="SEO" name="gl_seo" logo="/gl_seo/static/description/icon.png"
                      groups="gl_seo.group_gl_seo_manager">
-                    <block title="Servidor de IA (local, OpenAI-compatible)" name="gl_seo_ai">
-                        <setting string="Endpoint" help="Ollama: http://IP:11434 · vLLM: http://IP:8000">
-                            <field name="gl_seo_ai_base_url"/>
+                    <block title="Plugin WordPress" name="gl_seo_plugin">
+                        <setting string="GL SEO Connector"
+                                 help="Instálalo en cada WordPress: Plugins &gt; Añadir nuevo &gt; Subir plugin, y actívalo.">
+                            <button name="action_gl_seo_download_plugin" type="object" string="Descargar Plugin"
+                                    class="btn-primary" icon="download"/>
                         </setting>
-                        <setting string="Modelos" help="Nombre exacto como aparece en 'ollama list'.">
+                    </block>
+                    <block title="Reglas SEO" name="gl_seo_rules">
+                        <setting string="Origen de las reglas"
+                                 help="Parte de las reglas se adaptó de everyinfra/seo-skills (Apache-2.0). El botón consulta GitHub y avisa qué archivos de origen cambiaron desde esta versión y qué parte del módulo revisar. Se comprueba también cada semana.">
+                            <div class="content-group">
+                                <div class="row"><label for="gl_seo_rules_version" class="col-lg-4 o_light_label"/>
+                                    <field name="gl_seo_rules_version"/></div>
+                                <div class="row"><label for="gl_seo_rules_check_date" class="col-lg-4 o_light_label"/>
+                                    <field name="gl_seo_rules_check_date"/></div>
+                                <div class="row mt8" invisible="not gl_seo_rules_check_result">
+                                    <field name="gl_seo_rules_check_result" nolabel="1" class="text-break"/></div>
+                            </div>
+                            <button name="action_gl_seo_check_rules" type="object" string="Buscar cambios en las reglas"
+                                    class="btn-link" icon="sync"/>
+                        </setting>
+                    </block>
+                    <block title="Inteligencia artificial (OpenAI-compatible)" name="gl_seo_ai">
+                        <setting string="Endpoint" help="ChatGPT: https://api.openai.com · Ollama: http://IP:11434">
+                            <field name="gl_seo_ai_base_url" placeholder="Vacío = sin IA (solo reglas)"/>
+                        </setting>
+                        <setting string="Modelos"
+                                 help="Potente: analiza y propone (títulos, metas, resumen). Económico: tareas mecánicas (alt de imágenes, llms.txt).">
                             <div class="content-group">
                                 <div class="row"><label for="gl_seo_ai_model" class="col-lg-4 o_light_label"/>
-                                    <field name="gl_seo_ai_model"/></div>
-                                <div class="row"><label for="gl_seo_ai_vision_model" class="col-lg-4 o_light_label"/>
-                                    <field name="gl_seo_ai_vision_model"/></div>
+                                    <field name="gl_seo_ai_model" placeholder="ej. gpt-5"/></div>
+                                <div class="row"><label for="gl_seo_ai_cheap_model" class="col-lg-4 o_light_label"/>
+                                    <field name="gl_seo_ai_cheap_model" placeholder="ej. gpt-5-mini"/></div>
                                 <div class="row"><label for="gl_seo_ai_api_key" class="col-lg-4 o_light_label"/>
                                     <field name="gl_seo_ai_api_key" password="True"/></div>
+                                <div class="row"><label for="gl_seo_ai_send_images" class="col-lg-4 o_light_label"/>
+                                    <field name="gl_seo_ai_send_images"/></div>
                             </div>
                             <button name="action_gl_seo_test_ai" type="object" string="Probar IA" class="btn-link"
-                                    icon="oi-arrow-right"/>
+                                    icon="arrow_forward"/>
                         </setting>
                     </block>
                     <block title="Google (solo lectura)" name="gl_seo_google">

@@ -1,5 +1,5 @@
 from odoo import api, fields, models, _
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 
 
 class IemFinancialContributionType(models.Model):
@@ -10,6 +10,15 @@ class IemFinancialContributionType(models.Model):
     name = fields.Char(string="Nombre", required=True)
     sequence = fields.Integer(default=10)
     active = fields.Boolean(default=True)
+    is_tithe = fields.Boolean(
+        string="Es diezmo", compute="_compute_is_tithe", store=True, readonly=False,
+        help="Los miembros con una contribución de este tipo cuentan como diezmistas en el reporte mensual de células.",
+    )
+
+    @api.depends("name")
+    def _compute_is_tithe(self):
+        for rec in self:
+            rec.is_tithe = "diezmo" in (rec.name or "").lower()
 
     _iem_financial_contribution_type_name_uniq = models.Constraint(
         "unique(name)",
@@ -54,7 +63,7 @@ class IemFinancialContribution(models.Model):
     ]
 
     name = fields.Char(string="Referencia", copy=False, readonly=True, default=lambda self: _("Nuevo"))
-    member_id = fields.Many2one("church.member", string="Miembro")
+    member_id = fields.Many2one("church.member", string="Miembro", ondelete="restrict", index=True)
 
     predio_id = fields.Many2one("iem.church.predio", string="Predio", index=True)
     red_id = fields.Many2one("iem.church.red", string="Red", index=True)
@@ -72,7 +81,7 @@ class IemFinancialContribution(models.Model):
         ondelete="restrict",
     )
     contribution_month = fields.Selection(MONTH_SELECTION, string="Mes de contribución", tracking=True)
-    contribution_year = fields.Integer(string="Año de contribución", tracking=True)
+    contribution_year = fields.Integer(string="Año de contribución", tracking=True, aggregator=None)
 
     currency_id = fields.Many2one(
         "res.currency",
@@ -95,6 +104,20 @@ class IemFinancialContribution(models.Model):
     )
     reference = fields.Char(string="Nro. operación / voucher")
     note = fields.Text(string="Observación")
+
+    @api.constrains("amount")
+    def _check_amount(self):
+        if any(rec.amount <= 0 for rec in self):
+            raise ValidationError(_("El monto de la contribución debe ser mayor que cero."))
+
+    @api.constrains("state", "amount", "contribution_month", "contribution_year")
+    def _check_confirmed_values(self):
+        """The yearly report needs these values, so nothing is confirmed without them."""
+        for rec in self.filtered(lambda contribution: contribution.state == "confirmed"):
+            if rec.amount <= 0:
+                raise ValidationError(_("El monto de la contribución debe ser mayor que cero."))
+            if not rec.contribution_month or not 1900 <= rec.contribution_year <= 9999:
+                raise ValidationError(_("Indica el mes y el año (4 cifras) de la contribución antes de confirmarla."))
 
     @api.onchange("member_id")
     def _onchange_member_id_scope(self):
@@ -197,11 +220,11 @@ class IemFinancialContribution(models.Model):
                 vals.setdefault("red_id", member.red_id.id)
                 vals.setdefault("discipulado_id", member.discipulado_id.id)
 
-            vals.setdefault("registration_date", fields.Date.context_today(self))
-            if vals.get("registration_date"):
-                reg_date = fields.Date.to_date(vals["registration_date"])
-                vals.setdefault("contribution_month", str(reg_date.month))
-                vals.setdefault("contribution_year", reg_date.year)
+            # Forms send the emptied fields as False, so setdefault would leave them blank.
+            vals["registration_date"] = vals.get("registration_date") or fields.Date.context_today(self)
+            reg_date = fields.Date.to_date(vals["registration_date"])
+            vals["contribution_month"] = vals.get("contribution_month") or str(reg_date.month)
+            vals["contribution_year"] = vals.get("contribution_year") or reg_date.year
 
             self._apply_scope_defaults(vals)
             self._check_scope_for_user(vals)
@@ -223,6 +246,7 @@ class IemFinancialContribution(models.Model):
             vals.setdefault("contribution_month", str(reg_date.month))
             vals.setdefault("contribution_year", reg_date.year)
 
+        self._check_locked_write(vals)
         if {"predio_id", "red_id", "discipulado_id"} & set(vals.keys()):
             for rec in self:
                 merged = {
@@ -233,6 +257,29 @@ class IemFinancialContribution(models.Model):
                 rec._check_scope_for_user(merged)
 
         return super().write(vals)
+
+    def _is_finance_admin(self):
+        user = self.env.user
+        return self.env.su or user.has_group("iem_church_management.group_iem_admin") or user.has_group("base.group_system")
+
+    def _check_locked_write(self, vals):
+        """Confirmed and cancelled contributions are final; only an administrator reopens them."""
+        if self._is_finance_admin():
+            return
+        closed = self.filtered(lambda rec: rec.state in ("confirmed", "cancelled"))
+        if not closed:
+            return
+        if set(vals) - {"state"}:
+            raise UserError(_("Una contribución confirmada o anulada no se puede modificar."))
+        if vals.get("state") == "draft":
+            raise UserError(_("Solo un administrador puede regresar una contribución a borrador."))
+        if vals.get("state") == "confirmed" and "cancelled" in closed.mapped("state"):
+            raise UserError(_("Una contribución anulada no se puede volver a confirmar."))
+
+    def unlink(self):
+        if not self._is_finance_admin() and self.filtered(lambda rec: rec.state != "draft"):
+            raise UserError(_("Solo se pueden eliminar contribuciones en borrador."))
+        return super().unlink()
 
     def action_confirm(self):
         self.write({"state": "confirmed"})
