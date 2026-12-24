@@ -1,25 +1,25 @@
 <odoo>
-    <template id="church_calendar_page" name="Calendario de redes">
+    <template id="church_calendar_page" name="Calendario público">
         <t t-call="website.layout">
             <t t-set="additional_title">Calendario</t>
             <div id="wrap">
                 <section class="pt48 pb64">
                     <div class="container">
-                        <div t-if="not redes">
+                        <div t-if="not calendars">
                             <h1>Calendario</h1>
                             <div class="alert alert-info">Todavía no hay calendarios publicados.</div>
                         </div>
                         <div t-else="" id="iem_church_calendar">
                             <div class="iem_calendar_header">
                                 <h1>Calendario</h1>
-                                <div class="iem_calendar_filters" role="group" aria-label="Filtrar por red">
-                                    <button type="button" class="iem_calendar_filter active" data-red-id="" aria-pressed="true">
-                                        Todas las redes
+                                <div class="iem_calendar_filters" role="group" aria-label="Filtrar por calendario">
+                                    <button type="button" class="iem_calendar_filter active" data-calendar-id="" aria-pressed="true">
+                                        Todos
                                     </button>
-                                    <button t-foreach="redes" t-as="red" type="button" class="iem_calendar_filter"
-                                            t-att-data-red-id="red['id']" aria-pressed="false">
-                                        <span class="iem_calendar_dot" t-attf-style="background-color: #{red['color']}"/>
-                                        <t t-out="red['name']"/>
+                                    <button t-foreach="calendars" t-as="calendar" type="button" class="iem_calendar_filter"
+                                            t-att-data-calendar-id="calendar['id']" aria-pressed="false">
+                                        <span class="iem_calendar_dot" t-attf-style="background-color: #{calendar['color']}"/>
+                                        <t t-out="calendar['name']"/>
                                     </button>
                                 </div>
                             </div>
@@ -29,7 +29,7 @@
                             <div class="iem_calendar_view"/>
                             <dialog class="iem_calendar_dialog" aria-labelledby="iem_calendar_dialog_title">
                                 <div class="iem_calendar_dialog_body">
-                                    <p class="iem_calendar_dialog_red"/>
+                                    <p class="iem_calendar_dialog_name"/>
                                     <h2 id="iem_calendar_dialog_title"/>
                                     <dl>
                                         <div data-detail="date">
@@ -50,7 +50,7 @@
                     </div>
                 </section>
             </div>
-            <t t-if="redes" t-call-assets="iem_church_management.assets_church_calendar"/>
+            <t t-if="calendars" t-call-assets="iem_church_management.assets_church_calendar"/>
         </t>
     </template>
 </odoo>

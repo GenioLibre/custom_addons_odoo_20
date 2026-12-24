@@ -1,7 +1,4 @@
-from psycopg2 import IntegrityError
-
 from odoo.tests import Form, HttpCase, new_test_user, tagged
-from odoo.tools import mute_logger
 
 
 @tagged("post_install", "-at_install")
@@ -9,15 +6,10 @@ class TestChurchCalendar(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        predio = cls.env["iem.church.predio"].create({"name": "Predio prueba"})
-        cls.red_a, cls.red_b = cls.env["iem.church.red"].create([
-            {"name": "Red Prueba A", "predio_id": predio.id},
-            {"name": "Red Prueba B", "predio_id": predio.id},
-        ])
-        cls.calendar_a, cls.calendar_b, cls.calendar_unlinked = cls.env["calendar.calendar"].create([
-            {"name": "A", "calendar_default_privacy": "public", "iem_red_id": cls.red_a.id},
-            {"name": "B", "calendar_default_privacy": "public", "iem_red_id": cls.red_b.id},
-            {"name": "Sin red", "calendar_default_privacy": "public"},
+        cls.calendar_a, cls.calendar_b, cls.calendar_hidden = cls.env["calendar.calendar"].create([
+            {"name": "Calendario Prueba A", "calendar_default_privacy": "public", "iem_is_public": True},
+            {"name": "Calendario Prueba B", "calendar_default_privacy": "public", "iem_is_public": True},
+            {"name": "Sin publicar", "calendar_default_privacy": "public"},
         ])
 
     def _event(self, name, calendar, **vals):
@@ -35,9 +27,14 @@ class TestChurchCalendar(HttpCase):
         self.assertEqual(response.status_code, 200)
         return {event["title"]: event for event in response.json()}
 
-    def test_one_calendar_per_red(self):
-        with mute_logger("odoo.sql_db"), self.assertRaises(IntegrityError), self.cr.savepoint():
-            self.calendar_unlinked.iem_red_id = self.red_a
+    def test_publishing_makes_the_calendar_public(self):
+        user = new_test_user(self.env, "iem_cal_publisher", groups="base.group_user,iem_church_management.group_iem_admin")
+        calendar = self.env["calendar.calendar"].with_user(user).create({
+            "name": "Nuevo", "calendar_default_privacy": "private",
+        })
+        with Form(calendar, "calendar.calendar_calendar_view_form") as form:
+            form.iem_is_public = True
+        self.assertEqual(calendar.calendar_default_privacy, "public")
 
     def test_form_for_users_with_and_without_church_access(self):
         for login, groups in (
@@ -48,14 +45,15 @@ class TestChurchCalendar(HttpCase):
             calendar = self.env["calendar.calendar"].with_user(user).create({"name": login})
             with Form(calendar, "calendar.calendar_calendar_view_form") as form:
                 form.name = f"{login} 2"
-                self.assertEqual("iem_red_id" in form._view["fields"], login == "iem_cal_admin")
+                self.assertEqual("iem_is_public" in form._view["fields"], login == "iem_cal_admin")
 
-    def test_filter_by_red(self):
+    def test_filter_by_calendar(self):
         self._event("Evento A", self.calendar_a)
         self._event("Evento B", self.calendar_b)
-        self._event("Evento sin red", self.calendar_unlinked)
+        self._event("Evento sin publicar", self.calendar_hidden)
         self.assertEqual(set(self._fetch()), {"Evento A", "Evento B"})
-        self.assertEqual(set(self._fetch(red_id=self.red_a.id)), {"Evento A"})
+        self.assertEqual(set(self._fetch(calendar_id=self.calendar_a.id)), {"Evento A"})
+        self.assertFalse(self._fetch(calendar_id=self.calendar_hidden.id))
 
     def test_only_public_events(self):
         self._event("Público", self.calendar_a)
@@ -75,11 +73,6 @@ class TestChurchCalendar(HttpCase):
         self.assertEqual(events["Todo el día"]["start"], "2027-03-12")
         self.assertEqual(events["Todo el día"]["end"], "2027-03-14")
 
-    def test_archived_red_is_not_published(self):
-        self._event("Evento A", self.calendar_a)
-        self.red_a.active = False
-        self.assertFalse(self._fetch())
-
     def test_invalid_parameters(self):
         for params in ({}, {"start": "x", "end": "y"}, {"start": "2020-01-01", "end": "2030-01-01"}):
             response = self.url_open("/church/calendario/eventos", params=params)
@@ -88,5 +81,5 @@ class TestChurchCalendar(HttpCase):
     def test_page(self):
         response = self.url_open("/church/calendario")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Red Prueba A", response.text)
-        self.assertNotIn("Sin red", response.text)
+        self.assertIn("Calendario Prueba A", response.text)
+        self.assertNotIn("Sin publicar", response.text)

@@ -5,10 +5,15 @@
         <field name="inherit_id" ref="calendar.calendar_calendar_view_form"/>
         <field name="arch" type="xml">
             <field name="name" position="after">
-                <field name="iem_red_id" placeholder="Buscar red..."
-                       readonly="id and user_access_role != 'owner'"
-                       options="{'no_create': True, 'no_open': True}"/>
+                <field name="iem_is_public" readonly="id and user_access_role != 'owner'"/>
             </field>
+            <xpath expr="//sheet/group" position="after">
+                <div class="alert alert-warning mb-0" role="alert"
+                     groups="iem_church_management.group_iem_admin,iem_church_management.group_iem_pastor_gobierno,iem_church_management.group_iem_pastor,base.group_system"
+                     invisible="not iem_is_public or calendar_default_privacy == 'public'">
+                    La visibilidad predeterminada no es pública: en la página web solo saldrán los eventos marcados como públicos.
+                </div>
+            </xpath>
         </field>
     </record>
 </odoo>

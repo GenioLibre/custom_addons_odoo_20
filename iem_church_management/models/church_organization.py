@@ -86,7 +86,6 @@ class IemChurchRed(models.Model):
             ("iem.church.member.list", "red_id", _("No se puede eliminar la red porque existen listas relacionadas.")),
             ("academia.inscripcion.member", "red_id", _("No se puede eliminar la red porque existen inscripciones relacionadas.")),
             ("academia.asistencia.line", "red_id", _("No se puede eliminar la red porque existen asistencias relacionadas.")),
-            ("calendar.calendar", "iem_red_id", _("No se puede eliminar la red porque tiene un calendario enlazado.")),
         ]
 
     def _check_pastor_change_allowed(self, predios):

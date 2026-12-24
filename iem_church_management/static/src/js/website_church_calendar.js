@@ -7,11 +7,11 @@
         if (!root) {
             return;
         }
-        const buttons = [...root.querySelectorAll("[data-red-id]")];
+        const buttons = [...root.querySelectorAll("[data-calendar-id]")];
         const errorBox = root.querySelector(".iem_calendar_error");
         const dialog = root.querySelector(".iem_calendar_dialog");
         const isMobile = window.matchMedia("(max-width: 767px)").matches;
-        let redId = "";
+        let calendarId = "";
 
         const calendar = new window.FullCalendar.Calendar(root.querySelector(".iem_calendar_view"), {
             locale: "es",
@@ -49,11 +49,11 @@
                 }
             },
             eventDidMount: ({ event, el }) => {
-                el.style.setProperty("--iem-red-color", event.extendedProps.redColor);
+                el.style.setProperty("--iem-calendar-color", event.extendedProps.calendarColor);
             },
             events: {
                 url: "/church/calendario/eventos",
-                extraParams: () => ({ red_id: redId }),
+                extraParams: () => ({ calendar_id: calendarId }),
                 success: () => errorBox.classList.add("d-none"),
                 failure: () => errorBox.classList.remove("d-none"),
             },
@@ -70,9 +70,9 @@
                 element.textContent = text;
                 (element.closest("[data-detail]") || element).classList.toggle("d-none", !text);
             };
-            dialog.style.setProperty("--iem-red-color", event.extendedProps.redColor);
+            dialog.style.setProperty("--iem-calendar-color", event.extendedProps.calendarColor);
             setText("#iem_calendar_dialog_title", event.title);
-            setText(".iem_calendar_dialog_red", event.extendedProps.red);
+            setText(".iem_calendar_dialog_name", event.extendedProps.calendar);
             setText(".iem_calendar_dialog_date", event.formatRange(format));
             setText(".iem_calendar_dialog_location", event.extendedProps.location);
             dialog.showModal();
@@ -85,10 +85,10 @@
             }
         });
 
-        function selectRed(value) {
-            redId = value;
+        function selectCalendar(value) {
+            calendarId = value;
             for (const button of buttons) {
-                const selected = button.dataset.redId === value;
+                const selected = button.dataset.calendarId === value;
                 button.classList.toggle("active", selected);
                 button.setAttribute("aria-pressed", String(selected));
             }
@@ -96,22 +96,22 @@
 
         for (const button of buttons) {
             button.addEventListener("click", () => {
-                selectRed(button.dataset.redId);
+                selectCalendar(button.dataset.calendarId);
                 calendar.refetchEvents();
                 // Keep the filter in the address so the link can be shared.
                 const url = new URL(window.location.href);
-                if (redId) {
-                    url.searchParams.set("red", redId);
+                if (calendarId) {
+                    url.searchParams.set("calendario", calendarId);
                 } else {
-                    url.searchParams.delete("red");
+                    url.searchParams.delete("calendario");
                 }
                 window.history.replaceState(window.history.state, "", url);
             });
         }
 
-        const requested = new URLSearchParams(window.location.search).get("red");
-        if (requested && buttons.some((button) => button.dataset.redId === requested)) {
-            selectRed(requested);
+        const requested = new URLSearchParams(window.location.search).get("calendario");
+        if (requested && buttons.some((button) => button.dataset.calendarId === requested)) {
+            selectCalendar(requested);
         }
         calendar.render();
     }

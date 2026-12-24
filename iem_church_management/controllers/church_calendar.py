@@ -1,4 +1,3 @@
-from collections import Counter
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -16,7 +15,7 @@ _COLORS = [
 
 class IemChurchCalendarController(http.Controller):
     def _get_calendars(self):
-        return request.env["calendar.calendar"].sudo().search([("iem_red_id.active", "=", True)])
+        return request.env["calendar.calendar"].sudo().search([("iem_is_public", "=", True)])
 
     def _get_color(self, calendar):
         # Colors are stored per user: publish the one chosen by the calendar owner.
@@ -26,29 +25,28 @@ class IemChurchCalendarController(http.Controller):
     @http.route("/church/calendario", type="http", auth="public", website=True, methods=["GET"])
     def church_calendar(self, **kwargs):
         calendars = self._get_calendars()
-        names = Counter(calendars.iem_red_id.mapped("name"))
-        redes = []
-        for calendar in calendars:
-            red = calendar.iem_red_id
-            name = red.name if names[red.name] == 1 else f"{red.name} ({red.predio_id.name})"
-            redes.append({"id": red.id, "name": name, "color": self._get_color(calendar)})
-        redes.sort(key=lambda red: red["name"].casefold())
-        return request.render("iem_church_management.church_calendar_page", {"redes": redes})
+        filters = [
+            {"id": calendar.id, "name": calendar.name or "Calendario", "color": self._get_color(calendar)}
+            for calendar in calendars
+        ]
+        filters.sort(key=lambda item: item["name"].casefold())
+        return request.render("iem_church_management.church_calendar_page", {"calendars": filters})
 
     @http.route("/church/calendario/eventos", type="http", auth="public", website=True, methods=["GET"], sitemap=False)
-    def church_calendar_events(self, start="", end="", red_id="", **kwargs):
+    def church_calendar_events(self, start="", end="", calendar_id="", **kwargs):
         try:
             first_day = datetime.fromisoformat(start[:10]).date()
             last_day = datetime.fromisoformat(end[:10]).date()
-            red_id = int(red_id or 0)
+            calendar_id = int(calendar_id or 0)
         except ValueError:
             return request.make_json_response({"error": "Parámetros no válidos."}, status=400)
         if not timedelta(0) < last_day - first_day <= _MAX_RANGE:
             return request.make_json_response({"error": "Rango de fechas no válido."}, status=400)
 
         calendars = self._get_calendars()
-        if red_id:
-            calendars = calendars.filtered(lambda calendar: calendar.iem_red_id.id == red_id)
+        if calendar_id:
+            # Filter the published ones: a visitor may send the id of any calendar.
+            calendars = calendars.filtered(lambda calendar: calendar.id == calendar_id)
         colors = {calendar.id: self._get_color(calendar) for calendar in calendars}
 
         # One extra day on each side covers the timezone offset; the browser drops the excess.
@@ -80,7 +78,7 @@ class IemChurchCalendarController(http.Controller):
             "start": start.isoformat(),
             "end": end.isoformat(),
             "allDay": event.allday,
-            "redColor": color,
-            "red": event.calendar_id.iem_red_id.name,
+            "calendarColor": color,
+            "calendar": event.calendar_id.name or "",
             "location": event.location or "",
         }
