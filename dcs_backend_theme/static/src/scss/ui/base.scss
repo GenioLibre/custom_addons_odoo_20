@@ -193,10 +193,14 @@
 .o_datetime_picker {
     .o_date_item_cell {
         border-radius: var(--cbt-radius-sm);
-        &.o_today:not(.o_selected) { box-shadow: inset 0 0 0 1px var(--cbt-primary); }
+        // Odoo's hover/focus ring is a circle; follow the square cell instead.
+        &:not([disabled])::before { border-radius: inherit; }
         &.o_selected, &.o_select_start, &.o_select_end {
-            background-color: var(--cbt-primary) !important;
+            // Shorthand on purpose: it also drops the circle Odoo draws as a gradient.
+            background: var(--cbt-primary) !important;
             color: var(--cbt-on-primary) !important;
+            // Selected today: one solid color instead of Odoo's red circle on top.
+            &.o_today > div { background-color: transparent; color: inherit; }
         }
     }
 }
