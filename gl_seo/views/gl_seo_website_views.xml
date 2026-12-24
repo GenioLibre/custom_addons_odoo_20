@@ -42,7 +42,11 @@
                     <button name="action_run_audit" type="object" string="Auditar ahora" class="btn-primary"
                             invisible="connection_state != 'ok'" groups="gl_seo.group_gl_seo_manager"
                             confirm="La auditoría puede tardar varios minutos. ¿Continuar?"/>
-                    <field name="connection_state" widget="statusbar"/>
+                    <div class="ms-auto">
+                        <field name="connection_state" widget="badge" decoration-success="connection_state == 'ok'"
+                               decoration-danger="connection_state == 'error'"
+                               decoration-muted="connection_state == 'pending'"/>
+                    </div>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
