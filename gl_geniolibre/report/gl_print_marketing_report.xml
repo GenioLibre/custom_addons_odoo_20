@@ -706,12 +706,17 @@
                         <!-- Resumen por Tipo de Media -->
                         <div>
                             <h3>Resumen por Tipo de Media</h3>
+                            <!-- Los reportes del proyecto y los guardados antes solo traen la suma. -->
+                            <t t-set="alcance_promedio"
+                               t-value="any('reach_average' in stats for stats in data['instagram_data']['summary_by_type'].values())"/>
                             <table>
                                 <thead>
                                     <tr class="text-center header-instagram">
                                         <th class="text-center">Tipo</th>
+                                        <th t-if="alcance_promedio" class="text-center">Posts</th>
                                         <th class="text-center">Impresiones</th>
-                                        <th class="text-center">Alcance</th>
+                                        <th t-if="alcance_promedio" class="text-center">Alcance promedio por post</th>
+                                        <th t-else="" class="text-center">Alcance</th>
                                         <th class="text-center">Interacciones</th>
                                         <th class="text-center">Reproducciones</th>
                                     </tr>
@@ -742,11 +747,18 @@
                                                     <span t-out="tipo_media"/>
                                                 </span>
                                             </td>
+                                            <td t-if="alcance_promedio" class="text-center" t-out="item[1]['posts']"/>
                                             <td class="text-center">
                                                 <t t-out="item[1]['views']"/>
                                             </td>
                                             <td class="text-center">
-                                                <t t-out="item[1]['reach']"/>
+                                                <t t-if="alcance_promedio">
+                                                    <t t-out="item[1]['reach_average']"/>
+                                                    <small t-if="0 &lt; item[1]['reach_posts'] &lt; item[1]['posts']">
+                                                        (<t t-out="item[1]['reach_posts']"/> con dato)
+                                                    </small>
+                                                </t>
+                                                <t t-else="" t-out="item[1]['reach']"/>
                                             </td>
                                             <td class="text-center">
                                                 <t t-out="item[1]['total_interactions']"/>

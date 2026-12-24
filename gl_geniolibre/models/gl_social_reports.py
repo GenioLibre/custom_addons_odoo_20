@@ -31,6 +31,8 @@ TOTAL_LABELS = (
     ("profile_views", "Visitas al perfil"), ("likes", "Me gusta"), ("comments", "Comentarios"),
     ("shares", "Compartidos"), ("saves", "Guardados"), ("clicks", "Clics"),
     ("posts_views", "Visualizaciones de publicaciones"), ("posts_interactions", "Interacciones de publicaciones"),
+    ("posts_likes", "Me gusta de publicaciones"), ("posts_comments", "Comentarios de publicaciones"),
+    ("posts_shares", "Compartidos de publicaciones"),
 )
 
 
@@ -85,7 +87,10 @@ class gl_social_reports(models.Model):
         rows.append(row('td', "Publicaciones", [d.get('publicaciones', 0) for _name, d in networks]))
         rows.append(row('td', "Días con datos", [
             f"{d.get('dias_con_datos', 0)} de {d.get('dias_del_periodo', 0)}" for _name, d in networks]))
-        return Markup("<table class='table table-sm'><thead>%s</thead><tbody>%s</tbody></table>") % (
+        return Markup(
+            "<table class='table table-sm'><thead>%s</thead><tbody>%s</tbody></table>"
+            "<p class='text-muted'>— : la red no entrega ese dato o no se pudo guardar. No es cero. "
+            "Lo de publicaciones es el total acumulado de las publicadas en el período.</p>") % (
             row('th', "", [name for name, _data in networks]), Markup().join(rows))
 
     def _report_data(self):
@@ -221,6 +226,13 @@ class gl_social_reports(models.Model):
                 extras[network] = Daily._fetch_range_extras(self.partner_id, network, self.date_start, self.date_end)
             except SYNC_ERRORS as exc:
                 notes.append(f"{labels[network]}: sin datos de la cuenta. {sanitize_error_message(exc)}")
+        for network, extra in extras.items():
+            today = extra.get('followers_count', extra.get('follower_count'))
+            days = Daily._range_records(self.partner_id, network, self.date_start, self.date_end)[0]
+            if today is not None and not any(day._has('followers') for day in days):
+                notes.append(
+                    f"{labels[network]}: no da seguidores de días pasados y en este período aún no se guardaban. "
+                    f"Hoy tiene {today:,}; el PDF muestra ese número.")
         if (extras.get('instagram') or {}).get('tramos'):
             notes.append("Instagram: solo cuenta personas únicas hasta 30 días. El alcance va por tramos, sin sumar.")
         if 'meta_ads' in platforms and Ads.sudo().search_count(

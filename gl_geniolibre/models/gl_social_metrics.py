@@ -667,9 +667,10 @@ class GlSocialDaily(models.Model):
                 stats["posts"] += 1
                 stats["views"] += post.views
                 stats["interactions"] += post.interactions
-            if posts:
-                for metric in ("views", "interactions"):
-                    totals[f"posts_{metric}"] = sum(posts.mapped(metric))
+            for metric in ("views", "interactions", "likes", "comments", "shares"):
+                known = posts.filtered(lambda p, metric=metric: p._has(metric))
+                if known:
+                    totals[f"posts_{metric}"] = sum(known.mapped(metric))
             top = posts.sorted(lambda p: (p.views, p.interactions), reverse=True)[:5]
             result[network] = {
                 "totals": totals,

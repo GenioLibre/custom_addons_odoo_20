@@ -259,15 +259,27 @@ class TestMarketingReport(TransactionCase):
         self.assertEqual([p["views"] for p in facebook["top_posts"]], [350, 300, 250, 200, 150])
         self.assertEqual(facebook["post_type_summary"]["photo"]["posts"], 7)
         self.assertEqual(data["instagram_data"]["totals"]["reach"], 321)
+        # Alcance por tipo: promedio de los posts con dato, nunca la suma.
+        reel = data["instagram_data"]["summary_by_type"]["REEL"]
+        self.assertEqual((reel["posts"], reel["reach_posts"], reel["reach_average"]), (7, 1, 30))
+        self.assertNotIn("reach", reel)
         self.assertEqual(data["linkedin_data"]["totals"]["page_impressions"], 1406)
         self.assertEqual(data["tiktok_data"]["resumen"]["total_views"], 1400)
 
         action = report.with_context(discard_logo_check=True).action_print_report()
         self.assertEqual(action["report_name"], "gl_geniolibre.gl_social_report_template")
         html = self.env["ir.actions.report"]._render_qweb_html(action["report_name"], report.ids)[0].decode()
-        for text in ("banner_facebook", "banner_instagram", "banner_tiktok", "banner_linkedin", "banner_meta_ads",
+        for text in ("Alcance promedio por post", "con dato)", "banner_facebook", "banner_instagram", "banner_tiktok", "banner_linkedin", "banner_meta_ads",
                      "Vistas orgánicas", "Conjunto s1", "1. Anuncio uno", "data:image/jpeg;base64,", "—"):
             self.assertIn(text, html)
+        # Un reporte guardado antes, solo con la suma, se sigue imprimiendo.
+        old = json.loads(report.report_json)
+        old["instagram_data"]["summary_by_type"] = {
+            "REEL": {"posts": 7, "views": 1, "reach": 98765, "total_interactions": 1, "video_views": 1}}
+        copy = report.copy({"report_json": json.dumps(old)})
+        html = self.env["ir.actions.report"]._render_qweb_html(action["report_name"], copy.ids)[0].decode()
+        self.assertIn("98765", html)
+        self.assertNotIn("Alcance promedio por post", html)
         # El PDF es la copia guardada: no cambia si después cambian los datos.
         self.env["gl.social.daily"].search([("partner_id", "=", self.partner.id)]).unlink()
         self.assertEqual(report._saved_report()["facebook_data"]["totals"]["page_media_view"], 200)
@@ -318,6 +330,19 @@ class TestMarketingReport(TransactionCase):
             report.action_report_json()["res_id"]).json_content)["Instagram"]
         self.assertNotIn("Reach", summary)
         self.assertEqual(len(summary["Personas únicas por tramo (no sumar)"]), 3)
+
+    def test_past_period_explains_missing_followers(self):
+        self._all_networks()
+        self.startPatcher(patch.object(type(self.env["gl.social.daily"]), "_fetch_range_extras", lambda *a: (
+            {"followers_count": 1234} if a[2] == "instagram" else {})))
+        report = self._report()
+        report.action_generate()
+        self.assertNotIn("Hoy tiene", report.notes)
+        self.assertEqual(json.loads(report.data_json)["facebook"]["totals"]["posts_likes"], 35)
+        self.env["gl.social.daily"].search([("network", "=", "instagram")]).unavailable = "followers"
+        report.action_generate()
+        self.assertIn("Instagram: no da seguidores de días pasados", report.notes)
+        self.assertIn("Hoy tiene 1,234", report.notes)
 
     def test_only_chosen_networks(self):
         self._all_networks()

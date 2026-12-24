@@ -88,9 +88,13 @@ class GlSocialReportPdf(models.Model):
     def _payload_instagram(self, days, posts, extra):
         followers = days.filtered(lambda day: day._has("followers")).sorted("date").mapped("followers")
         summary = _by_type(posts, {
-            "views": "views", "reach": "reach", "total_interactions": "interactions",
+            "views": "views", "total_interactions": "interactions",
         }, lambda post: (post.post_type or "").upper())
         for kind, stats in summary.items():
+            # El alcance son personas: sumar publicaciones contaría varias veces a la misma.
+            known = posts.filtered(lambda post, kind=kind: (post.post_type or "").upper() == kind and post._has("reach"))
+            stats["reach_posts"] = len(known)
+            stats["reach_average"] = round(sum(known.mapped("reach")) / len(known)) if known else None
             stats["video_views"] = stats["views"] if kind in ("VIDEO", "REEL") else 0
         return {
             "account_metrics": {
