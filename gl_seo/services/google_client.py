@@ -14,10 +14,12 @@ import requests
 
 try:
     from google.oauth2 import service_account
+    from google.auth.exceptions import GoogleAuthError
     from google.auth.transport.requests import AuthorizedSession
 except ImportError:  # pragma: no cover - dependencia externa declarada en el manifest
     service_account = None
     AuthorizedSession = None
+    GoogleAuthError = Exception
 
 SCOPES = [
     'https://www.googleapis.com/auth/webmasters.readonly',
@@ -49,16 +51,31 @@ class GoogleClient:
         if not self.session:
             raise GoogleError('Configura el JSON de la cuenta de servicio de Google en Ajustes > SEO.')
 
+    @staticmethod
+    def _call(method, url, **kwargs):
+        """Errores de credenciales o de red como GoogleError, para que la auditoría siga sin Google."""
+        try:
+            return method(url, **kwargs)
+        except GoogleAuthError as e:
+            detail = str(e)
+            if 'account not found' in detail or 'invalid_grant' in detail:
+                detail = ('Google no reconoce la cuenta de servicio del JSON (%s). Comprueba que el JSON pegado '
+                          'en Ajustes > SEO es de una cuenta y una clave que siguen existiendo en Google Cloud; '
+                          'si no, crea una clave nueva y pégala.' % detail[:150])
+            raise GoogleError(detail)
+        except requests.RequestException as e:
+            raise GoogleError('No se pudo conectar con Google: %s' % e)
+
     def _post(self, url, payload):
         self._need_session()
-        resp = self.session.post(url, json=payload, timeout=self.timeout)
+        resp = self._call(self.session.post, url, json=payload, timeout=self.timeout)
         if resp.status_code >= 400:
             raise GoogleError('Google HTTP %s: %s' % (resp.status_code, resp.text[:300]))
         return resp.json()
 
     def _get(self, url, params=None):
         self._need_session()
-        resp = self.session.get(url, params=params, timeout=self.timeout)
+        resp = self._call(self.session.get, url, params=params, timeout=self.timeout)
         if resp.status_code >= 400:
             raise GoogleError('Google HTTP %s: %s' % (resp.status_code, resp.text[:300]))
         return resp.json()
