@@ -115,7 +115,9 @@ class Crawler:
                 continue
             if root is None:
                 continue
-            locs = [el.text.strip() for el in root.iter('{*}loc') if el.text]
+            # Solo <url><loc> y <sitemap><loc>: Yoast añade <image:loc> dentro de cada URL y no son páginas.
+            locs = [el.text.strip() for el in root.xpath('./*[local-name()="url" or local-name()="sitemap"]'
+                                                          '/*[local-name()="loc"]') if el.text]
             if etree.QName(root).localname == 'sitemapindex':
                 queue += locs
             else:
@@ -138,7 +140,8 @@ class Crawler:
             'response_ms': elapsed,
             'redirected': bool(r.history),
         }
-        if r.status_code != 200 or 'html' not in (r.headers.get('Content-Type') or ''):
+        data['content_type'] = (r.headers.get('Content-Type') or '').split(';')[0].strip()
+        if r.status_code != 200 or 'html' not in data['content_type']:
             return data
         doc = html.fromstring(r.content)
         for bad in doc.xpath('//script[not(@type="application/ld+json")]|//style|//noscript'):

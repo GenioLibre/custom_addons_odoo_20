@@ -214,6 +214,8 @@ def page_rules(page):
                              'La URL del sitemap responde %s.' % status,
                              'Quitar del sitemap o corregir/redirigir la URL.'))
         return issues
+    if page.get('content_type') and 'html' not in page['content_type']:
+        return issues  # imagen, PDF...: no es una página
     if page.get('soft404'):
         issues.append(_issue('soft_404', 'high', 'Responde 200 pero parece una página "no encontrada" (%s).'
                              % page['soft404'], 'Devolver un 404 real o redirigir con 301 a la página correcta.'))

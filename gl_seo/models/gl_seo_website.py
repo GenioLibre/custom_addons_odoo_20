@@ -19,6 +19,7 @@ from ..services.wp_client import WpClient, WpError
 _logger = logging.getLogger(__name__)
 MANAGER = 'gl_seo.group_gl_seo_manager'
 
+MEDIA_URL = re.compile(r'\.(jpe?g|png|gif|webp|avif|svg|bmp|ico|pdf|mp4|webm|mp3|zip)(\?.*)?$', re.I)
 META_CODES = {'title_missing', 'title_short', 'title_long', 'desc_missing', 'desc_length', 'dup_title', 'dup_desc',
               'gsc_low_ctr', 'gsc_zero_clicks', 'gsc_title_gap'}
 ROBOTS_CODES = {'ai_policy_mismatch', 'ai_search_blocked', 'ai_user_blocked', 'robots_no_sitemap', 'robots_missing'}
@@ -275,10 +276,13 @@ class GlSeoWebsite(models.Model):
                 try:
                     audit.summary = self._make_summary(audit, ai)
                 except AiError as e:
-                    audit.message_post(body=self.env._('IA no disponible, sin resumen: %s', str(e)))
+                    audit.message_post(body=self.env._('IA no disponible, resumen sin IA: %s', str(e)))
+            score = rules.score(site_issues, page_issues)
+            if not audit.summary:
+                audit.summary = self._rules_summary(audit, score)
             audit.write({
                 'state': 'done',
-                'score': rules.score(site_issues, page_issues),
+                'score': score,
                 'site_data': json.dumps(site, ensure_ascii=False, default=str)[:20000],
                 'duration': round(time.time() - t0),
                 'tokens_used': ai.tokens_used if ai else 0,
@@ -362,7 +366,9 @@ class GlSeoWebsite(models.Model):
                 if page_num >= batch.get('pages', 1):
                     break
                 page_num += 1
-        urls = [u for u in urls if not rules.is_excluded(u, self.exclude_patterns)]
+        urls = [u for u in urls if not rules.is_excluded(u, self.exclude_patterns) and not MEDIA_URL.search(u)]
+        # Limpieza: imágenes o archivos que una versión anterior guardó como páginas.
+        self.page_ids.filtered(lambda p: MEDIA_URL.search(p.url or '') and not p.proposal_ids).unlink()
         Page = self.env['gl.seo.page']
         trust = set()
         for url in urls:
@@ -657,6 +663,33 @@ class GlSeoWebsite(models.Model):
         for p in props:
             p.state = 'approved'
             p.action_apply()
+
+    def _rules_summary(self, audit, score):
+        """Resumen sin IA: lo más grave agrupado por tipo de problema."""
+        _ = self.env._
+        issues = audit.issue_ids
+        lines = [_('Puntuación %(score)s/100 · %(pages)s páginas · %(crit)s críticos · %(high)s altos.',
+                   score=score, pages=audit.pages_crawled, crit=audit.critical_count, high=audit.high_count)]
+        groups = {}
+        for i in issues.filtered(lambda i: i.source == 'rules'):
+            g = groups.setdefault(i.code, {'sev': i.severity, 'n': 0, 'msg': i.message, 'site': not i.page_id})
+            g['n'] += 1
+        top = sorted(groups.values(), key=lambda g: (-rules.SEVERITY_WEIGHT[g['sev']], -g['n']))[:6]
+        if top:
+            lines.append(_('Lo más importante:'))
+            sev = dict(self.env['gl.seo.issue']._fields['severity'].selection)
+            for g in top:
+                lines.append('- [%s] %s' % (sev.get(g['sev'], g['sev']), g['msg'] if g['site'] or g['n'] == 1
+                                            else _('%(msg)s (en %(n)s páginas)', msg=g['msg'], n=g['n'])))
+        gsc = issues.filtered(lambda i: i.source == 'gsc')
+        if gsc:
+            lines.append(_('- Search Console: %s oportunidades (filtra por origen "Search Console").', len(gsc)))
+        elif not self.gsc_site_url:
+            lines.append(_('- Sin Search Console: configura la propiedad para ver oportunidades de búsqueda.'))
+        pending = audit.proposal_ids.filtered(lambda p: p.state == 'proposed')
+        if pending:
+            lines.append(_('- %s propuesta(s) esperando aprobación.', len(pending)))
+        return '\n'.join(lines)
 
     def _make_summary(self, audit, ai):
         prev = self.audit_ids.filtered(lambda a: a.state == 'done' and a.id != audit.id).sorted(
