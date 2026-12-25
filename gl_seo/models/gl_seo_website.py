@@ -694,15 +694,17 @@ class GlSeoWebsite(models.Model):
                    score=score, pages=audit.pages_crawled, crit=audit.critical_count, high=audit.high_count)]
         groups = {}
         for i in issues.filtered(lambda i: i.source == 'rules'):
-            g = groups.setdefault(i.code, {'sev': i.severity, 'n': 0, 'msg': i.message, 'site': not i.page_id})
+            g = groups.setdefault(i.code, {'code': i.code, 'sev': i.severity, 'n': 0, 'msg': i.message,
+                                           'site': not i.page_id})
             g['n'] += 1
         top = sorted(groups.values(), key=lambda g: (-rules.SEVERITY_WEIGHT[g['sev']], -g['n']))[:6]
         if top:
             lines.append(_('Lo más importante:'))
             sev = dict(self.env['gl.seo.issue']._fields['severity'].selection)
             for g in top:
-                lines.append('- [%s] %s' % (sev.get(g['sev'], g['sev']), g['msg'] if g['site'] or g['n'] == 1
-                                            else _('%(msg)s (en %(n)s páginas)', msg=g['msg'], n=g['n'])))
+                text = g['msg'] if g['site'] or g['n'] == 1 else _(
+                    '%(label)s: %(n)s páginas', label=rules.LABELS.get(g['code'], g['msg']), n=g['n'])
+                lines.append('- [%s] %s' % (sev.get(g['sev'], g['sev']), text))
         gsc = issues.filtered(lambda i: i.source == 'gsc')
         if gsc:
             lines.append(_('- Search Console: %s oportunidades (filtra por origen "Search Console").', len(gsc)))

@@ -291,6 +291,25 @@ def page_rules(page):
     return issues
 
 
+# Nombre genérico de cada problema, para resúmenes que agrupan varias páginas.
+LABELS = {
+    'http_status': 'URLs del sitemap que no responden 200', 'noindex': 'Páginas del sitemap con noindex',
+    'title_missing': 'Páginas sin título', 'title_short': 'Títulos cortos', 'title_long': 'Títulos largos',
+    'desc_missing': 'Páginas sin meta description', 'desc_length': 'Meta descriptions demasiado cortas o largas',
+    'h1_missing': 'Páginas sin H1', 'h1_multiple': 'Páginas con varios H1', 'canonical_missing': 'Páginas sin canonical',
+    'canonical_other': 'Canonical que apunta a otra URL', 'thin_content': 'Páginas con poco contenido',
+    'img_alt': 'Imágenes sin texto alternativo', 'og_image': 'Páginas sin imagen Open Graph',
+    'slow_ttfb': 'Páginas que responden lento', 'few_internal_links': 'Páginas con pocos enlaces internos',
+    'soft_404': 'Páginas "no encontrada" que responden 200', 'nosnippet': 'Páginas con nosnippet',
+    'meta_multiple': 'Varias etiquetas title o description', 'viewport_missing': 'Páginas sin viewport',
+    'canonical_relative': 'Canonical relativo', 'canonical_http': 'Canonical en http://',
+    'author_missing': 'Artículos sin autor', 'date_missing': 'Artículos sin fecha',
+    'dup_title': 'Títulos repetidos', 'dup_desc': 'Meta descriptions repetidas', 'dup_h1': 'H1 repetidos',
+    'canonical_to_noindex': 'Canonical hacia páginas con noindex',
+    'hidden_ai_instructions': 'Texto oculto con órdenes para IA',
+}
+
+
 SEVERITY_WEIGHT = {'critical': 15, 'high': 8, 'medium': 3, 'low': 1}
 
 
