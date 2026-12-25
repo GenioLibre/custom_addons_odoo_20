@@ -110,7 +110,7 @@
 
                     <group string="No indexar" invisible="proposal_type != 'noindex'">
                         <div colspan="2" class="text-muted">
-                            Marca la página como "No indexar" en Yoast: deja de mostrarse en Google y sale del sitemap.
+                            Marca la página como "No indexar" en Yoast o Rank Math: deja de mostrarse en Google y sale del sitemap.
                         </div>
                     </group>
 

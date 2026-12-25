@@ -23,7 +23,7 @@ class GlSeoPage(models.Model):
     title_length = fields.Integer(compute='_compute_lengths', store=True)
     meta_description = fields.Text()
     meta_length = fields.Integer(compute='_compute_lengths', store=True)
-    focus_keyword = fields.Char(string='Keyword Yoast')
+    focus_keyword = fields.Char(string='Keyword principal')
     h1 = fields.Char(string='H1')
     canonical = fields.Char()
     word_count = fields.Integer(string='Palabras')
@@ -44,7 +44,7 @@ class GlSeoPage(models.Model):
                                        'y no se audita como página de contenido.')
     technical_reason = fields.Char(string='Tipo técnico')
     robots_noindex = fields.Boolean(string='Noindex (en la web)', help='La página lleva meta robots noindex.')
-    yoast_noindex = fields.Boolean(string='Noindex en Yoast')
+    yoast_noindex = fields.Boolean(string='Noindex en plugin SEO')
     ai_score = fields.Integer(string='Nota IA', help='0-100, del análisis página a página con IA.')
     ai_summary = fields.Text(string='Análisis IA')
     ai_audit_date = fields.Datetime(string='Fecha análisis IA', readonly=True)
@@ -80,16 +80,17 @@ class GlSeoPage(models.Model):
 
     # ============================================================ acciones
     def action_noindex(self):
-        """No indexar en Yoast (también la saca del sitemap). Queda como propuesta aplicada y reversible."""
+        """No indexar en Yoast o Rank Math (también la saca del sitemap). Queda como propuesta aplicada y reversible."""
         Proposal = self.env['gl.seo.proposal']
         proposals = Proposal
         for page in self:
             if not page.wp_id:
                 raise UserError(self.env._(
                     '"%s" no es una página o entrada de WordPress (por ejemplo, un archivo de etiquetas). '
-                    'Desactívalo en Yoast > Ajustes > "Mostrar en los resultados de búsqueda".', page.url))
+                    'Desactívalo en los ajustes de Yoast o Rank Math para ese tipo de archivo.', page.url))
             if page.website_id.connection_state != 'ok':
                 raise UserError(self.env._('La web "%s" no está conectada.', page.website_id.name))
+            page.website_id._check_seo_plugin()
             existing = Proposal.search([('page_id', '=', page.id), ('proposal_type', '=', 'noindex'),
                                         ('state', 'in', ('proposed', 'approved', 'error'))], limit=1)
             if existing:
@@ -109,7 +110,7 @@ class GlSeoPage(models.Model):
         return {
             'type': 'ir.actions.client', 'tag': 'display_notification',
             'params': {'type': 'success', 'next': {'type': 'ir.actions.act_window_close'},
-                       'message': self.env._('%s página(s) marcadas como "No indexar" en Yoast. '
+                       'message': self.env._('%s página(s) marcadas como "No indexar" en el plugin SEO. '
                                              'Se puede revertir desde Propuestas.', len(proposals))},
         }
 

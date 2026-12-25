@@ -8,7 +8,7 @@
                 <header>
                     <button name="action_noindex" type="object" string="No indexar" icon="visibility_off"
                             groups="gl_seo.group_gl_seo_manager"
-                            confirm="Las páginas seleccionadas se marcarán como &quot;No indexar&quot; en Yoast y saldrán del sitemap. Se puede revertir desde Propuestas. ¿Continuar?"/>
+                            confirm="Las páginas seleccionadas se marcarán como &quot;No indexar&quot; en Yoast o Rank Math y saldrán del sitemap. Se puede revertir desde Propuestas. ¿Continuar?"/>
                     <button name="action_ai_audit" type="object" string="Analizar con IA" icon="auto_awesome"
                             groups="gl_seo.group_gl_seo_manager"/>
                 </header>
@@ -67,7 +67,7 @@
                             invisible="is_technical or status_code != 200"/>
                     <button name="action_noindex" type="object" string="No indexar" icon="visibility_off"
                             groups="gl_seo.group_gl_seo_manager" invisible="not wp_id or yoast_noindex"
-                            confirm="La página se marcará como &quot;No indexar&quot; en Yoast y saldrá del sitemap. Se puede revertir desde Propuestas. ¿Continuar?"/>
+                            confirm="La página se marcará como &quot;No indexar&quot; en Yoast o Rank Math y saldrá del sitemap. Se puede revertir desde Propuestas. ¿Continuar?"/>
                 </header>
                 <sheet>
                     <div class="oe_title">

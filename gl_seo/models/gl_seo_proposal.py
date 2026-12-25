@@ -25,11 +25,11 @@ class GlSeoProposal(models.Model):
     audit_id = fields.Many2one('gl.seo.audit', ondelete='set null')
     page_id = fields.Many2one('gl.seo.page', ondelete='set null')
     proposal_type = fields.Selection([
-        ('post_meta', 'Título / meta (Yoast)'),
+        ('post_meta', 'Título / meta (Yoast o Rank Math)'),
         ('image_alt', 'Alt de imagen'),
         ('robots', 'robots.txt'),
         ('llms', 'llms.txt'),
-        ('noindex', 'No indexar (Yoast)'),
+        ('noindex', 'No indexar (Yoast o Rank Math)'),
     ], string='Tipo', required=True)
     state = fields.Selection([
         ('proposed', 'Propuesta'),
@@ -131,6 +131,8 @@ class GlSeoProposal(models.Model):
         self.ensure_one()
         wp = self.website_id._wp()
         prev = json.loads(self.rollback_data or '{}') if rollback else None
+        if self.proposal_type in ('post_meta', 'noindex'):
+            self.website_id._check_seo_plugin()
         if self.proposal_type == 'post_meta':
             vals = prev if rollback else {
                 'seo_title': self.new_seo_title,
@@ -153,7 +155,7 @@ class GlSeoProposal(models.Model):
             res = wp.update_post_seo(self.wp_object_id, noindex=noindex).get('previous') or {}
             if 'noindex' not in res:
                 raise WpError(self.env._('El plugin GL SEO Connector de esta web es antiguo: descarga la versión '
-                                         '1.1.0 en Ajustes > SEO > Descargar Plugin e instálala.'))
+                                         '1.2.0 en Ajustes > SEO > Descargar Plugin e instálala.'))
             self.page_id.write({'yoast_noindex': noindex})
             return res
         if self.proposal_type == 'llms':

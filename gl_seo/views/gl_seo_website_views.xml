@@ -94,7 +94,9 @@
                                 </group>
                                 <group string="Instalación">
                                     <field name="wp_version"/>
-                                    <field name="yoast_version"/>
+                                    <field name="seo_plugin"/>
+                                    <field name="yoast_version" invisible="seo_plugin == 'rankmath'"/>
+                                    <field name="rankmath_version" invisible="seo_plugin != 'rankmath'"/>
                                     <field name="connector_version"/>
                                 </group>
                             </group>

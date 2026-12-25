@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       GL SEO Connector
- * Description:       Conecta WordPress con el módulo Odoo SEO de GenioLibre: lectura de contenido y edición segura de metas Yoast, alt de imágenes, robots.txt y llms.txt.
- * Version:           1.1.0
+ * Description:       Conecta WordPress con el módulo Odoo SEO de GenioLibre: lectura de contenido y edición segura de metas Yoast SEO o Rank Math, alt de imágenes, robots.txt y llms.txt.
+ * Version:           1.2.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            GenioLibre
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class GL_SEO_Connector {
 
-	const VERSION   = '1.1.0';
+	const VERSION   = '1.2.0';
 	const NS        = 'gl-seo/v1';
 	const OPT_EXTRA = 'gl_seo_robots_extra';
 	const OPT_AI    = 'gl_seo_ai_policy';
@@ -84,6 +84,8 @@ final class GL_SEO_Connector {
 			'language'          => get_bloginfo( 'language' ),
 			'blog_public'       => (bool) get_option( 'blog_public' ),
 			'yoast_version'     => defined( 'WPSEO_VERSION' ) ? WPSEO_VERSION : null,
+			'rankmath_version'  => defined( 'RANK_MATH_VERSION' ) ? RANK_MATH_VERSION : null,
+			'seo_plugin'        => self::seo_plugin(),
 			'physical_robots'   => file_exists( ABSPATH . 'robots.txt' ),
 			'physical_llms'     => file_exists( ABSPATH . 'llms.txt' ),
 			'permalinks'        => (string) get_option( 'permalink_structure' ),
@@ -112,10 +114,10 @@ final class GL_SEO_Connector {
 				'url'              => get_permalink( $p ),
 				'title'            => get_the_title( $p ),
 				'modified'         => $p->post_modified_gmt,
-				'seo_title'        => (string) get_post_meta( $p->ID, '_yoast_wpseo_title', true ),
-				'meta_description' => (string) get_post_meta( $p->ID, '_yoast_wpseo_metadesc', true ),
-				'focus_keyword'    => (string) get_post_meta( $p->ID, '_yoast_wpseo_focuskw', true ),
-				'noindex'          => '1' === get_post_meta( $p->ID, '_yoast_wpseo_meta-robots-noindex', true ),
+				'seo_title'        => self::get_seo( $p->ID, 'seo_title' ),
+				'meta_description' => self::get_seo( $p->ID, 'meta_description' ),
+				'focus_keyword'    => self::get_seo( $p->ID, 'focus_keyword' ),
+				'noindex'          => self::get_noindex( $p->ID ),
 				'special'          => self::special_role( $p->ID ),
 			);
 		}
@@ -128,37 +130,120 @@ final class GL_SEO_Connector {
 		if ( ! $post ) {
 			return new WP_Error( 'gl_seo_not_found', 'Post no encontrado', array( 'status' => 404 ) );
 		}
-		$map      = array(
-			'seo_title'        => '_yoast_wpseo_title',
-			'meta_description' => '_yoast_wpseo_metadesc',
-			'focus_keyword'    => '_yoast_wpseo_focuskw',
-		);
+		if ( ! self::seo_plugin() ) {
+			return new WP_Error( 'gl_seo_no_seo_plugin', 'No hay Yoast SEO ni Rank Math activo', array( 'status' => 409 ) );
+		}
 		$body     = (array) $req->get_json_params();
 		$previous = array();
 		if ( array_key_exists( 'noindex', $body ) ) {
-			// Yoast: "¿Permitir que los motores de búsqueda muestren esta página?" = No. También la saca del sitemap.
-			$previous['noindex'] = '1' === get_post_meta( $id, '_yoast_wpseo_meta-robots-noindex', true );
-			if ( filter_var( $body['noindex'], FILTER_VALIDATE_BOOLEAN ) ) {
-				update_post_meta( $id, '_yoast_wpseo_meta-robots-noindex', '1' );
-			} else {
-				delete_post_meta( $id, '_yoast_wpseo_meta-robots-noindex' );
-			}
+			// "No indexar": también saca la página del sitemap (Yoast y Rank Math).
+			$previous['noindex'] = self::get_noindex( $id );
+			self::set_noindex( $id, filter_var( $body['noindex'], FILTER_VALIDATE_BOOLEAN ) );
 		}
-		foreach ( $map as $key => $meta ) {
+		foreach ( array( 'seo_title', 'meta_description', 'focus_keyword' ) as $key ) {
 			if ( ! array_key_exists( $key, $body ) ) {
 				continue;
 			}
-			$previous[ $key ] = (string) get_post_meta( $id, $meta, true );
-			$value            = sanitize_text_field( (string) $body[ $key ] );
-			if ( '' === $value ) {
-				delete_post_meta( $id, $meta );
-			} else {
-				update_post_meta( $id, $meta, $value );
-			}
+			$previous[ $key ] = self::get_seo( $id, $key, true );
+			self::set_seo( $id, $key, sanitize_text_field( (string) $body[ $key ] ) );
 		}
 		self::refresh_yoast( $id );
+		self::refresh_rankmath();
 		clean_post_cache( $id );
 		return array( 'ok' => true, 'id' => $id, 'previous' => $previous );
+	}
+
+	/* -------------------------------------------------- Yoast SEO / Rank Math */
+
+	/** Plugin SEO activo: 'yoast', 'rankmath' o '' (si están los dos, manda Yoast). */
+	private static function seo_plugin() {
+		if ( defined( 'WPSEO_VERSION' ) ) {
+			return 'yoast';
+		}
+		if ( defined( 'RANK_MATH_VERSION' ) ) {
+			return 'rankmath';
+		}
+		return '';
+	}
+
+	private static function meta_key( $field ) {
+		$keys = array(
+			'yoast'    => array(
+				'seo_title'        => '_yoast_wpseo_title',
+				'meta_description' => '_yoast_wpseo_metadesc',
+				'focus_keyword'    => '_yoast_wpseo_focuskw',
+			),
+			'rankmath' => array(
+				'seo_title'        => 'rank_math_title',
+				'meta_description' => 'rank_math_description',
+				'focus_keyword'    => 'rank_math_focus_keyword',
+			),
+		);
+		$plugin = self::seo_plugin();
+		return $plugin ? $keys[ $plugin ][ $field ] : '';
+	}
+
+	/**
+	 * Valor SEO de un post. Rank Math guarda varias keywords separadas por comas: la primera es la principal.
+	 * Con $raw = true devuelve el valor tal cual (para poder revertir).
+	 */
+	private static function get_seo( $id, $field, $raw = false ) {
+		$key = self::meta_key( $field );
+		if ( ! $key ) {
+			return '';
+		}
+		$value = (string) get_post_meta( $id, $key, true );
+		if ( ! $raw && 'focus_keyword' === $field && 'rankmath' === self::seo_plugin() ) {
+			$value = trim( explode( ',', $value )[0] );
+		}
+		return $value;
+	}
+
+	private static function set_seo( $id, $field, $value ) {
+		$key = self::meta_key( $field );
+		if ( 'focus_keyword' === $field && 'rankmath' === self::seo_plugin() && '' !== $value
+			&& false === strpos( $value, ',' ) ) {
+			// Cambiar solo la keyword principal y conservar las secundarias.
+			$parts    = array_map( 'trim', explode( ',', (string) get_post_meta( $id, $key, true ) ) );
+			$parts[0] = $value;
+			$value    = implode( ',', array_filter( array_unique( $parts ) ) );
+		}
+		if ( '' === $value ) {
+			delete_post_meta( $id, $key );
+		} else {
+			update_post_meta( $id, $key, $value );
+		}
+	}
+
+	private static function get_noindex( $id ) {
+		if ( 'rankmath' === self::seo_plugin() ) {
+			$robots = get_post_meta( $id, 'rank_math_robots', true );
+			return is_array( $robots ) && in_array( 'noindex', $robots, true );
+		}
+		return '1' === get_post_meta( $id, '_yoast_wpseo_meta-robots-noindex', true );
+	}
+
+	private static function set_noindex( $id, $noindex ) {
+		if ( 'rankmath' === self::seo_plugin() ) {
+			$robots = get_post_meta( $id, 'rank_math_robots', true );
+			$robots = is_array( $robots ) ? $robots : array();
+			$robots = array_values( array_diff( $robots, array( 'index', 'noindex' ) ) );
+			if ( $noindex ) {
+				$robots[] = 'noindex';
+				update_post_meta( $id, 'rank_math_robots', $robots );
+			} elseif ( $robots ) {
+				$robots[] = 'index';
+				update_post_meta( $id, 'rank_math_robots', $robots );
+			} else {
+				delete_post_meta( $id, 'rank_math_robots' );  // vuelve a la configuración general de Rank Math
+			}
+			return;
+		}
+		if ( $noindex ) {
+			update_post_meta( $id, '_yoast_wpseo_meta-robots-noindex', '1' );
+		} else {
+			delete_post_meta( $id, '_yoast_wpseo_meta-robots-noindex' );
+		}
 	}
 
 	/** Páginas técnicas de WooCommerce (carrito, checkout, mi cuenta). */
@@ -175,6 +260,14 @@ final class GL_SEO_Connector {
 	}
 
 	/** Reconstruye el indexable de Yoast para que el cambio se vea en el front al instante. */
+	/** Rank Math guarda el sitemap en caché: se vacía para que refleje el noindex. */
+	private static function refresh_rankmath() {
+		if ( 'rankmath' === self::seo_plugin() && class_exists( 'RankMath\\Sitemap\\Cache' )
+			&& method_exists( 'RankMath\\Sitemap\\Cache', 'invalidate_storage' ) ) {
+			\RankMath\Sitemap\Cache::invalidate_storage();
+		}
+	}
+
 	private static function refresh_yoast( $id ) {
 		if ( ! function_exists( 'YoastSEO' ) ) {
 			return;

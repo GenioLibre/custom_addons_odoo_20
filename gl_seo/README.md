@@ -9,12 +9,12 @@ y propuestas de cambio que se aprueban, aplican y revierten desde Odoo.
 Alta manual de cada web (URL + plugin + Application Password) ──► gl.seo.website
                                                                 │
 Cron horario (webs con "Próxima auditoría" vencida):            ▼
-  1. Rastreo (sitemap Yoast, robots.txt, llms.txt, on-page)   sin IA
+  1. Rastreo (sitemap Yoast / Rank Math, robots.txt, llms.txt, on-page)   sin IA
   2. Google: Search Console, GA4, Tag Manager, PageSpeed       solo lectura
   3. Reglas SEO deterministas -> problemas + puntuación         sin IA
      páginas técnicas (carrito, checkout...) -> "No indexar"   sin IA
   4. IA redacta propuestas SOLO donde hay problemas            pocos tokens
-       · títulos / metas Yoast (top N páginas por impresiones)
+       · títulos / metas Yoast o Rank Math (top N páginas por impresiones)
        · alt de imágenes (con modelo de visión opcional)
        · llms.txt
      robots.txt / política de bots IA                          sin IA
@@ -37,7 +37,12 @@ Propuesta ──► Aprobar ──► Aplicar en WordPress ──► (Revertir) 
 2. Crear un usuario administrador técnico (ej. `odoo-seo`) y en su perfil una
    **Contraseña de aplicación**.
 3. En Odoo, *SEO > Webs > Nuevo*: nombre, URL (con `https://`), usuario y contraseña de aplicación.
-4. **Probar conexión WordPress**.
+4. **Probar conexión WordPress**. La pestaña WordPress muestra el **Plugin SEO** detectado.
+
+> Funciona con **Yoast SEO** o **Rank Math** (plugin GL SEO Connector 1.2.0 o superior para Rank Math).
+> Títulos, metas, keyword principal y "No indexar" se escriben en los campos del plugin activo; si están
+> los dos, se usa Yoast. En Rank Math solo se cambia la keyword principal y se conservan las secundarias.
+> Sin ninguno de los dos, la auditoría funciona pero no se crean ni aplican cambios de títulos y metas.
 
 > Si da 401 con credenciales correctas, el hosting está quitando la cabecera
 > Authorization. Añadir al `.htaccess`:
@@ -65,7 +70,7 @@ Cualquier API OpenAI-compatible. Vacío = sin IA (solo reglas).
 Dos modelos:
 | Modelo | Tareas | Ejemplo |
 |---|---|---|
-| **Potente** | Analiza y propone: títulos y metas Yoast, resumen de la auditoría | `gpt-5` |
+| **Potente** | Analiza y propone: títulos y metas, resumen de la auditoría | `gpt-5` |
 | **Económico** | Mecánicas: alt de imágenes, llms.txt | `gpt-5-mini` |
 
 Si el económico está vacío se usa el potente. *Enviar imágenes al modelo económico* hace que el alt
@@ -75,17 +80,17 @@ se escriba viendo la imagen. Con OpenAI se envía `max_completion_tokens` y `rea
 Probar con el botón **Probar IA** en Ajustes (prueba los dos modelos).
 
 ## Páginas técnicas y "No indexar"
-El módulo audita las URLs del sitemap de Yoast. Las páginas que no aportan en Google se marcan como
+El módulo audita las URLs del sitemap (Yoast o Rank Math). Las páginas que no aportan en Google se marcan como
 **técnicas** y no cuentan para la puntuación ni se mandan a la IA:
 * carrito, checkout y mi cuenta de WooCommerce (el plugin las identifica);
 * por patrón de URL: gracias / pedido recibido, acceso, búsqueda interna, URLs con parámetros
   (`add-to-cart`, `orderby`...), etiquetas, autor, archivos de fecha, feeds y adjuntos.
 
-Si una página técnica es indexable, la auditoría crea una propuesta **No indexar**: al aplicarla, Yoast
+Si una página técnica es indexable, la auditoría crea una propuesta **No indexar**: al aplicarla, Yoast o Rank Math
 le pone `noindex` y la saca del sitemap. Se revierte como cualquier propuesta. También hay un botón
 **No indexar** en la página (o en la lista, para varias a la vez). Requiere el plugin **1.1.0**.
 Los archivos (etiquetas, autor, fecha) no son páginas de WordPress: se desactivan en
-*Yoast > Ajustes > "Mostrar en los resultados de búsqueda"*.
+*Yoast > Ajustes > "Mostrar en los resultados de búsqueda"* o en *Rank Math > Títulos y metas*.
 
 En cada web, *Automatización > URLs excluidas*: una por línea; las URLs que contengan ese texto no se rastrean.
 

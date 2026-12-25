@@ -45,6 +45,9 @@ class GlSeoWebsite(models.Model):
     last_error = fields.Text(readonly=True)
     wp_version = fields.Char(readonly=True)
     yoast_version = fields.Char(readonly=True)
+    rankmath_version = fields.Char(string='Rank Math Version', readonly=True)
+    seo_plugin = fields.Selection([('yoast', 'Yoast SEO'), ('rankmath', 'Rank Math')], string='Plugin SEO',
+                                  readonly=True, help='Donde se escriben títulos, metas y "No indexar".')
     connector_version = fields.Char(readonly=True)
     search_engines_blocked = fields.Boolean(readonly=True, help='"Disuadir a los motores de búsqueda" activo.')
 
@@ -163,12 +166,25 @@ class GlSeoWebsite(models.Model):
                 'connection_state': 'ok', 'last_error': False,
                 'wp_version': st.get('wp_version'),
                 'yoast_version': st.get('yoast_version') or False,
+                'rankmath_version': st.get('rankmath_version') or False,
+                # Plugin < 1.2.0 no informa seo_plugin: solo sabía escribir en Yoast.
+                'seo_plugin': st.get('seo_plugin') or ('yoast' if st.get('yoast_version') else False),
                 'connector_version': st.get('connector_version'),
                 'search_engines_blocked': not st.get('blog_public', True),
             })
-            if not st.get('yoast_version'):
-                rec.message_post(body=self.env._('Yoast SEO no está activo: las metas no se podrán editar.'))
+            if not rec.seo_plugin:
+                rec.message_post(body=self.env._(
+                    'No hay Yoast SEO ni Rank Math activo (o el plugin GL SEO Connector es anterior a 1.2.0): '
+                    'los títulos, metas y "No indexar" no se podrán editar.'))
         return True
+
+    def _check_seo_plugin(self):
+        """Antes de escribir títulos, metas o noindex: hace falta Yoast o Rank Math y un plugin que lo soporte."""
+        self.ensure_one()
+        if not (self.seo_plugin or self.yoast_version):  # yoast_version: webs conectadas antes de 1.2.0
+            raise UserError(self.env._(
+                '"%s" no tiene Yoast SEO ni Rank Math detectado. Si usa Rank Math, instala GL SEO Connector 1.2.0 '
+                '(Ajustes > SEO > Descargar Plugin) y pulsa "Probar conexión WordPress".', self.name))
 
     def action_run_audit(self):
         for rec in self:
@@ -448,7 +464,7 @@ class GlSeoWebsite(models.Model):
                 'reason': self.env._('Página técnica (%s): no aporta en Google.', page.technical_reason),
             })
 
-        # 1) Títulos y metas (Yoast) — solo páginas editables, con issues, priorizadas por impresiones
+        # 1) Títulos y metas (Yoast o Rank Math) — solo páginas editables, con issues, priorizadas por impresiones
         meta_pages = audit.issue_ids.filtered(lambda i: i.code in META_CODES and i.page_id.wp_id).page_id
         meta_pages = meta_pages.filtered(lambda p: not self._page_in_cooldown(p, 'post_meta'))
         meta_pages = meta_pages.sorted(lambda p: (p.gsc_impressions, p.content_changed), reverse=True)
