@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': "GenioLibre - Custom Development",
-    'version': '20.0.1.6.0',
+    'version': '20.0.1.7.0',
     'author': 'GenioLibre, Cybrosys Techno Solutions',
 
     'summary': """
@@ -37,8 +37,6 @@
         'views/gl_project_task.xml',
         'views/project_marketing_views.xml',
         'views/gl_tiktok_publish_confirm_wizard.xml',
-        'views/gl_project_web_type.xml',
-        'views/gl_web_roadmap_wizard.xml',
         'views/gl_project_project.xml',
         'views/gl_project_portal.xml',
         'views/gl_project_portal_calendar.xml',

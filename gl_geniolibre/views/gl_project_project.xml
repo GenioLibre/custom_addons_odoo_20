@@ -41,8 +41,6 @@
             <field name="arch" type="xml">
                 <xpath expr="//field[@name='date_start']" position="after">
                     <field name="project_type"/>
-                    <field name="web_type_id" invisible="project_type != 'web'"/>
-                    <field name="web_roadmap_generated" invisible="1"/>
                     <field name="facebook_ad_campaigns_ids" widget="many2many_tags"
                            invisible="project_type != 'marketing'"/>
 
@@ -62,12 +60,6 @@
                             type="object"
                             icon="show_chart"
                             class="btn-success" invisible="project_type != 'marketing'"/>
-                    <button name="action_generate_web_roadmap"
-                            string="Generar Hoja de Ruta"
-                            type="object"
-                            icon="map"
-                            class="btn-primary"
-                            invisible="project_type != 'web'"/>
                 </xpath>
                 <xpath expr="//page[@name='description']" position="after">
                     <page name="marketing_plan" string="Plan de Marketing" invisible="project_type != 'marketing'">

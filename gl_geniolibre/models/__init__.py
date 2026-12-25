@@ -7,7 +7,6 @@ from . import project_task
 from . import ir_http
 from . import project_marketing
 from . import project_project
-from . import project_web_roadmap
 from . import sale_order_line
 from . import gl_social_metrics
 from . import gl_ads_metrics

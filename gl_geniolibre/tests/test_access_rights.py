@@ -32,7 +32,7 @@ class TestAccessRights(TransactionCase):
                 self.assertEqual(self._access(model, self.task_admin), {"read", "create", "write", "unlink"})
 
     def test_configuration_models(self):
-        for model in ("red.social", "red.social_reporte", "gl.project.web.type", "gl.tiktok.privacy.option",
+        for model in ("red.social", "red.social_reporte", "gl.tiktok.privacy.option",
                       "facebook.ad.account", "google.ads.account", "linkedin.organization",
                       "facebook.ad.campaigns", "google.ad.campaigns", "gl.credentials"):
             with self.subTest(model=model):
