@@ -345,7 +345,13 @@ class GlSeoWebsite(models.Model):
                          'inp_ms': psi['inp_ms'] or 0, 'cls': psi['cls'] or 0})
         except (GoogleError, requests.RequestException) as e:
             _logger.info('GL SEO: PageSpeed falló para %s: %s', self.url, e)
-        self.env['gl.seo.metric'].create(vals)
+            self.message_post(body='PageSpeed: %s' % str(e)[:500])
+        # Una foto por fecha: auditar dos veces el mismo día actualiza la misma fila.
+        metric = self.env['gl.seo.metric'].search([('website_id', '=', self.id), ('date', '=', end)], limit=1)
+        if metric:
+            metric.write(vals)
+        else:
+            self.env['gl.seo.metric'].create(vals)
         return out
 
     # ------------------------------------------------------------- rastreo
