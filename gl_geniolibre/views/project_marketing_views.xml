@@ -28,7 +28,7 @@
             <field name="name">project.marketing.form</field>
             <field name="model">project.marketing</field>
             <field name="arch" type="xml">
-                <form>
+                <form class="gl_form_ancho">
                     <header>
                         <button name="action_print_marketing_report" type="object" string="Imprimir Reporte" icon="print"
                                 class="btn-secondary"/>
@@ -249,7 +249,7 @@
             <field name="name">marketing.meta.campaign.form</field>
             <field name="model">marketing.meta.campaign</field>
             <field name="arch" type="xml">
-                <form create="false" edit="false">
+                <form create="false" edit="false" class="gl_form_ancho">
                     <header>
                         <button name="action_sync_adsets" type="object" string="Sincronizar Conjuntos" icon="refresh" class="btn-secondary"/>
                         <button name="action_open_adsets" type="object" string="Ver Conjuntos" icon="folder_open" class="btn-secondary"/>
@@ -325,7 +325,7 @@
             <field name="name">marketing.meta.adset.form</field>
             <field name="model">marketing.meta.adset</field>
             <field name="arch" type="xml">
-                <form create="false" edit="false">
+                <form create="false" edit="false" class="gl_form_ancho">
                     <header>
                         <button name="action_sync_ads" type="object" string="Sincronizar Anuncios" icon="refresh" class="btn-secondary"/>
                         <button name="action_open_ads" type="object" string="Ver Anuncios" icon="folder_open" class="btn-secondary"/>
@@ -425,7 +425,7 @@
             <field name="name">marketing.meta.ad.form</field>
             <field name="model">marketing.meta.ad</field>
             <field name="arch" type="xml">
-                <form create="false" edit="false">
+                <form create="false" edit="false" class="gl_form_ancho">
                     <sheet>
                         <group>
                             <field name="name"/>
@@ -507,7 +507,7 @@
             <field name="model">facebook.ad.account</field>
             <field name="priority">1</field>
             <field name="arch" type="xml">
-                <form create="false" edit="false">
+                <form create="false" edit="false" class="gl_form_ancho">
                     <header>
                         <button name="action_sync_campaigns" type="object" string="Sincronizar Campañas" icon="refresh" class="btn-primary"/>
                         <button name="action_open_campaigns" type="object" string="Ver Campañas" icon="folder_open" class="btn-secondary"/>

@@ -168,7 +168,7 @@
         <field name="name">gl.social.reports.form</field>
         <field name="model">gl.social.reports</field>
         <field name="arch" type="xml">
-            <form>
+            <form class="gl_form_ancho">
                 <header>
                     <button name="action_generate" type="object" string="Generar" class="btn-primary"
                             groups="gl_geniolibre.group_project_task_user,gl_geniolibre.group_project_task_admin"/>

@@ -389,7 +389,7 @@
         <field name="name">gl.contenido.propuesta.form</field>
         <field name="model">gl.contenido.propuesta</field>
         <field name="arch" type="xml">
-            <form string="Propuesta de Contenido" class="o_form_sheet">
+            <form string="Propuesta de Contenido" class="gl_form_ancho">
                 <!-- Ribbon condicional de aprobación -->
                 <widget name="web_ribbon"
                         title="Aprobado"
