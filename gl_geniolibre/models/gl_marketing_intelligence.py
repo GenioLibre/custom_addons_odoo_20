@@ -34,6 +34,11 @@ class GlMarketingIntelligence(models.Model):
     evidence_signature = fields.Char(readonly=True, copy=False)
     analyzed_at = fields.Datetime("Fecha de análisis", readonly=True, copy=False)
 
+    copiar_prompts = fields.Boolean(compute="_compute_copiar_prompts")
+
+    def _compute_copiar_prompts(self):
+        self.copiar_prompts = self.env["ir.config_parameter"].sudo().get_bool("chatgpt.copiar_prompts")
+
     @api.constrains("project_id", "partner_id", "company_id", "date_start", "date_end")
     def _check_scope(self):
         for record in self:
@@ -90,6 +95,18 @@ class GlMarketingIntelligence(models.Model):
             'debe ser {"texto": "descripción", "fuentes": [IDs numéricos existentes]}. '
             "Las listas pueden estar vacías, pero cada elemento debe citar fuentes aportadas."
         )
+
+    def action_prepare_prompt(self):
+        for record in self:
+            if record.state == "approved":
+                raise ValidationError(_("Reabre la investigación antes de actualizar el prompt."))
+            record.prompt = record._build_prompt()
+        return {
+            "type": "ir.actions.client", "tag": "display_notification",
+            "params": {"title": _("Prompt preparado"),
+                       "message": _("Cópialo, pega la respuesta JSON de la IA y aplícala."),
+                       "type": "success", "next": {"type": "ir.actions.client", "tag": "reload"}},
+        }
 
     def action_analyze_ai(self):
         for record in self:

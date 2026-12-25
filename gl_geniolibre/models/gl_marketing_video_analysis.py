@@ -70,6 +70,7 @@ class GlMarketingReferenceVideoAnalysis(models.Model):
     video_analysis_current = fields.Boolean(
         "Análisis vigente", compute="_compute_video_analysis_current"
     )
+    copiar_prompts = fields.Boolean(related="research_id.copiar_prompts")
     research_state = fields.Selection(related="research_id.state", readonly=True)
 
     @api.constrains("transcript_text", "visual_description")
@@ -153,6 +154,16 @@ class GlMarketingReferenceVideoAnalysis(models.Model):
               "y aplicable a la marca; las limitaciones deben indicar qué no se pudo "
               "verificar. Responde en español."
         )
+
+    def action_prepare_video_prompt(self):
+        self.ensure_one()
+        self.video_prompt = self._video_prompt()
+        return {
+            "type": "ir.actions.client", "tag": "display_notification",
+            "params": {"title": _("Prompt preparado"),
+                       "message": _("Cópialo, pega la respuesta JSON de la IA y aplícala."),
+                       "type": "success", "next": {"type": "ir.actions.client", "tag": "reload"}},
+        }
 
     def action_analyze_video_ai(self):
         self.ensure_one()

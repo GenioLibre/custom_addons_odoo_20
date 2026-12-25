@@ -148,6 +148,20 @@
                                 string="Volver a generar con IA" class="btn-primary"
                                 confirm="Se reemplazan las propuestas actuales por otras nuevas. ¿Continuar?"
                                 invisible="etapa != 'ideas' or not publicacion_ids"/>
+                        <button name="action_preparar_prompt" type="object" string="Preparar prompt"
+                                class="btn-secondary" invisible="etapa != 'ideas' or not copiar_prompts"/>
+                        <button name="crear_ideas" type="object" string="Crear propuestas desde JSON"
+                                class="btn-secondary"
+                                invisible="etapa != 'ideas' or publicacion_ids or not promtp_respuesta or not copiar_prompts"/>
+                        <button name="crear_ideas" type="object" string="Reemplazar propuestas desde JSON"
+                                class="btn-secondary"
+                                confirm="Se reemplazan las propuestas actuales por las del JSON. ¿Continuar?"
+                                invisible="etapa != 'ideas' or not publicacion_ids or not promtp_respuesta or not copiar_prompts"/>
+                        <button name="generate_prompt_reunion" type="object" string="Preparar prompt"
+                                class="btn-secondary" invisible="etapa != 'reunion' or not copiar_prompts"/>
+                        <button name="aceptar_refinamiento" type="object" string="Aplicar JSON pegado"
+                                class="btn-secondary"
+                                invisible="etapa != 'reunion' or not promtp_respuesta_refinamiento or not copiar_prompts"/>
                         <button name="etapa_perfeccionamiento"
                                 type="object"
                                 string="Pasar a Refinamiento"
@@ -176,6 +190,7 @@
                             <field name="project_id"/>
                             <field name="etapa" invisible="1"/>
                             <field name="publicacion_ids" invisible="1"/>
+                            <field name="copiar_prompts" invisible="1"/>
                             <field name="redes_ids" widget="many2many_tags"/>
                             <field name="user_ids" widget="many2many_tags"/>
                             <field name="fecha_presentacion"/>
@@ -233,6 +248,17 @@
 
                         </page>
 
+                        <page string="Prompt para copiar" invisible="not copiar_prompts">
+                            <group>
+                                <field name="promtp_ideas" nolabel="1" colspan="2" widget="CopyClipboardButton" string="Copiar prompt"/>
+                                <field name="promtp_ideas" nolabel="1" colspan="2" readonly="1"/>
+                            </group>
+                        </page>
+                        <page string="Pegar respuesta" invisible="not copiar_prompts">
+                            <group>
+                                <field name="promtp_respuesta" nolabel="1" colspan="2" placeholder="Pega aquí el JSON de la IA."/>
+                            </group>
+                        </page>
                     </notebook>
 
                     <!-- 🟦 Etapa: Reunión -->
@@ -253,6 +279,17 @@
                                         icon="calendar_today"/>
                                 <button colspan="2" name="action_refinar_directo_ia" type="object"
                                         string="Refinar con IA" class="btn-primary"/>
+                            </group>
+                        </page>
+                        <page string="Prompt para copiar" invisible="not copiar_prompts">
+                            <group>
+                                <field name="promtp_refinamiento" nolabel="1" colspan="2" widget="CopyClipboardButton" string="Copiar prompt"/>
+                                <field name="promtp_refinamiento" nolabel="1" colspan="2" readonly="1"/>
+                            </group>
+                        </page>
+                        <page string="Pegar respuesta" invisible="not copiar_prompts">
+                            <group>
+                                <field name="promtp_respuesta_refinamiento" nolabel="1" colspan="2" placeholder="Pega aquí el JSON de la IA."/>
                             </group>
                         </page>
                     </notebook>

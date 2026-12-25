@@ -2,6 +2,8 @@
 """Pruebas de prioridad de redes sin realizar llamadas externas."""
 import json
 
+from lxml import etree
+
 from odoo import fields
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
@@ -76,10 +78,50 @@ class TestGlMarketingSocial(TransactionCase):
         with self.assertRaises(ValidationError):
             self.research.get_strategy_context(self.partner)
 
-    def test_no_copy_and_paste_left(self):
-        for xmlid in ("view_gl_marketing_intelligence_form", "view_gl_contenido_flujo_form"):
-            arch = self.env.ref(f"gl_geniolibre.{xmlid}").arch_db
-            for name in ("prompt", "response_json", "video_prompt", "video_response_json", "promtp_ideas",
-                         "promtp_respuesta", "promtp_refinamiento", "action_apply_report", "crear_ideas",
-                         "aceptar_refinamiento", "action_prepare_prompt"):
-                self.assertNotIn(f'name="{name}"', arch)
+    def test_copy_prompts_is_a_setting(self):
+        manual = {
+            "view_gl_marketing_intelligence_form": (
+                "prompt", "response_json", "video_prompt", "video_response_json", "action_prepare_prompt",
+                "action_apply_report", "action_prepare_video_prompt", "action_apply_video_analysis"),
+            "view_gl_contenido_flujo_form": (
+                "promtp_ideas", "promtp_respuesta", "promtp_refinamiento", "promtp_respuesta_refinamiento",
+                "action_preparar_prompt", "crear_ideas", "generate_prompt_reunion", "aceptar_refinamiento"),
+        }
+        for xmlid, names in manual.items():
+            arch = etree.fromstring(self.env.ref(f"gl_geniolibre.{xmlid}").arch_db)
+            for name in names:
+                nodes = arch.xpath(f"//*[@name='{name}']")
+                self.assertTrue(nodes, name)
+                for node in nodes:
+                    self.assertTrue(node.xpath("ancestor-or-self::*[contains(@invisible, 'not copiar_prompts')]"), name)
+        flow = self.env["gl.contenido.flujo"].create({"name": "Plan", "partner_id": self.partner.id})
+        self.assertFalse(self.research.copiar_prompts or flow.copiar_prompts)
+        self.env["res.config.settings"].create({"chatgpt_copiar_prompts": True}).execute()
+        (self.research + flow.marketing_research_id).invalidate_recordset()
+        flow.invalidate_recordset()
+        self.assertTrue(self.research.copiar_prompts and flow.copiar_prompts)
+
+    def test_copy_and_paste_without_api(self):
+        reference = self.env["gl.marketing.reference"].create({
+            "research_id": self.research.id, "name": "Reel", "url": "https://www.instagram.com/", "notes": "Pregunta."})
+        self.research.action_prepare_prompt()
+        self.assertIn("Pregunta.", self.research.prompt)
+        reference.action_prepare_video_prompt()
+        self.assertIn("Pregunta.", reference.video_prompt)
+        project = self.env["project.project"].create({
+            "name": "Marketing", "partner_id": self.partner.id, "project_type": "marketing", "plan_post": 1})
+        flow = self.env["gl.contenido.flujo"].create({
+            "name": "Plan", "partner_id": self.partner.id, "industria": "Autos",
+            "date_start": "2027-01-01", "date": "2027-01-31"})
+        with self.assertRaises(ValidationError):
+            flow.action_preparar_prompt()
+        flow.project_id = project
+        flow.action_preparar_prompt()
+        self.assertIn("exactamente 1 posts", flow.promtp_ideas)
+        flow.promtp_respuesta = json.dumps([{"titulo": "Uno", "tipo": "post", "fecha_publicacion": "2027-01-05"}])
+        flow.crear_ideas()
+        flow.generate_prompt_reunion()
+        self.assertIn("Uno", flow.promtp_refinamiento)
+        flow.promtp_respuesta_refinamiento = json.dumps([{"id": flow.publicacion_ids.id, "titulo": "Dos"}])
+        flow.aceptar_refinamiento()
+        self.assertEqual(flow.publicacion_ids.titulo, "Dos")

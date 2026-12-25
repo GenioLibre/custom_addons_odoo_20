@@ -139,6 +139,8 @@ class ResConfigSettings(models.TransientModel):
         default=DEFAULT_LINKEDIN_API_VERSION,
     )
 
+    chatgpt_copiar_prompts = fields.Boolean(
+        string="Habilitar copiar prompts", config_parameter="chatgpt.copiar_prompts")
     youtube_data_api_key = fields.Char(
         "YouTube Data API Key", config_parameter="gl_marketing.youtube_api_key",
         help="Clave de YouTube Data API v3. Solo se utiliza para obtener videos y métricas públicas.",

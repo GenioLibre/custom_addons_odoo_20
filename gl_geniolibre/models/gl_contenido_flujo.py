@@ -128,6 +128,11 @@ class GeneradorContenidoFlujo(models.Model):
 
     metricas = fields.Text("Métricas (JSON)")
 
+    copiar_prompts = fields.Boolean(compute="_compute_copiar_prompts")
+
+    def _compute_copiar_prompts(self):
+        self.copiar_prompts = self.env["ir.config_parameter"].sudo().get_bool("chatgpt.copiar_prompts")
+
     _CONTENT_TYPE_ALIASES = {
         "post": "post",
         "feed": "post",
@@ -177,6 +182,13 @@ class GeneradorContenidoFlujo(models.Model):
                 apply, prompt=rec.promtp_ideas,
                 system_prompt="Eres estratega de marketing. Responde SOLO con el arreglo JSON pedido, sin markdown.")
         return {"type": "ir.actions.client", "tag": "reload"}
+
+    def action_preparar_prompt(self):
+        """Modo copiar y pegar: revisa lo mismo que la consulta directa antes de armar el prompt."""
+        for rec in self:
+            rec._check_plan()
+            rec._check_replaceable_ideas()
+        return self.generate_prompt()
 
     def _check_replaceable_ideas(self):
         self.ensure_one()

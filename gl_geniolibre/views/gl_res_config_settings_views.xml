@@ -155,7 +155,10 @@
                         </setting>
                     </block>
                     <block title="ChatGPT / OpenAI">
-                        <p class="text-muted">Obligatorio para Inteligencia de Marketing y Creador de Contenido.</p>
+                        <setting help="Muestra los prompts en Inteligencia de Marketing y Creador de Contenido, para copiarlos a otra IA y pegar su respuesta. No necesita API Key.">
+                            <field name="chatgpt_copiar_prompts"/>
+                        </setting>
+                        <p class="text-muted">La API Key es necesaria para los botones que usan la IA directamente.</p>
                         <div class="col-xs-12 row o_settings_container">
                             <label class="col-lg-3" string="API Key" for="chatgpt_api_key"/>
                             <field name="chatgpt_api_key" password="True" placeholder="sk-..." title="API Key"/>

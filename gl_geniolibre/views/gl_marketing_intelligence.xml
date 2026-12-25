@@ -41,6 +41,10 @@
           <button name="action_collect_research" type="object"
                   string="Investigar automáticamente" class="btn-primary"
                   invisible="state != 'draft'"/>
+          <button name="action_prepare_prompt" type="object" string="Preparar prompt"
+                  class="btn-secondary" invisible="state == 'approved' or not reference_ids or not copiar_prompts"/>
+          <button name="action_apply_report" type="object" string="Aplicar JSON pegado"
+                  class="btn-secondary" invisible="state == 'approved' or not response_json or not copiar_prompts"/>
           <button name="action_analyze_ai" type="object" string="Analizar con IA"
                   class="btn-primary" invisible="state == 'approved' or not reference_ids"/>
           <button name="action_approve" type="object" string="Aprobar investigación"
@@ -54,6 +58,7 @@
         </header>
         <sheet>
           <field name="content_flow_ids" invisible="1"/>
+          <field name="copiar_prompts" invisible="1"/>
           <div class="oe_button_box" name="button_box">
             <button name="action_open_content_plans" type="object" string="Planes de contenido"
                     icon="calendar_today" class="oe_stat_button" invisible="not content_flow_ids"/>
@@ -130,12 +135,18 @@
                 </list>
                 <form string="Fuente">
                   <header>
+                    <button name="action_prepare_video_prompt" type="object" string="Preparar prompt"
+                            class="btn-secondary" invisible="research_state != 'draft' or not copiar_prompts"/>
+                    <button name="action_apply_video_analysis" type="object" string="Aplicar JSON pegado"
+                            class="btn-secondary"
+                            invisible="research_state != 'draft' or not video_response_json or not copiar_prompts"/>
                     <button name="action_analyze_video_ai" type="object"
                             string="Analizar referencia con IA" class="btn-primary"
                             invisible="research_state != 'draft'"/>
                   </header>
                   <sheet>
                     <field name="research_state" invisible="1"/>
+                    <field name="copiar_prompts" invisible="1"/>
                     <group>
                     <field name="name"/>
                     <field name="kind"/>
@@ -167,10 +178,25 @@
                         </group>
                         <field name="video_analysis_report" nolabel="1" readonly="1"/>
                       </page>
+                      <page string="Prompt para copiar" invisible="not copiar_prompts">
+                        <field name="video_prompt" nolabel="1" widget="CopyClipboardButton" string="Copiar prompt"/>
+                        <field name="video_prompt" nolabel="1" readonly="1"/>
+                      </page>
+                      <page string="Pegar respuesta" invisible="not copiar_prompts">
+                        <field name="video_response_json" nolabel="1" placeholder="Pega aquí el JSON de la IA."/>
+                      </page>
                     </notebook>
                   </sheet>
                 </form>
               </field>
+            </page>
+            <page string="Prompt para copiar" invisible="not copiar_prompts">
+              <field name="prompt" nolabel="1" widget="CopyClipboardButton" string="Copiar prompt"/>
+              <field name="prompt" nolabel="1" readonly="1"/>
+            </page>
+            <page string="Pegar respuesta" invisible="not copiar_prompts">
+              <field name="response_json" nolabel="1" readonly="state == 'approved'"
+                     placeholder="Pega aquí el JSON de la IA."/>
             </page>
             <page string="Comparación de referencias">
               <field name="comparison_current" readonly="1"/>

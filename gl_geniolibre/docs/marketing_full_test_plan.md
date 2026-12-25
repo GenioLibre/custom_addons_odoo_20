@@ -73,7 +73,7 @@ No habilitar tareas programadas ni configurar producción hasta completar el rec
 - El nuevo modo **Métricas propias registradas en Odoo** es el predeterminado para nuevas investigaciones. Lee exclusivamente `gl.social.reports.data_json` del mismo cliente y extrae métricas numéricas reconocibles de Facebook, Instagram, TikTok o LinkedIn. No vuelve a consultar las APIs ni obtiene automáticamente contenido de competidores.
 - El investigador elige con casillas qué redes tiene activadas cada cliente. Esas redes se incluyen en el prompt y en la huella de aprobación; un cambio de red invalida la estrategia previamente aprobada.
 - Para cuentas de competidores se siguen introduciendo enlaces públicos, observaciones reales, videos o transcripciones aportadas.
-- Todo se consulta por API. No hay prompts ni respuestas JSON para copiar y pegar.
+- La consulta directa por API está siempre. Con **Habilitar copiar prompts** en Ajustes también aparecen los prompts y la pestaña para pegar la respuesta.
 - YouTube y Google Trends se conservan como fuentes secundarias opcionales para investigaciones existentes; no se borran configuraciones anteriores.
 - La importación se limita a 24 reportes recientes por cliente, a las redes seleccionadas y a hasta 30 métricas numéricas por sección. Si los reportes no contienen secciones por red reconocibles, no se inventarán datos y el resultado será cero.
 
