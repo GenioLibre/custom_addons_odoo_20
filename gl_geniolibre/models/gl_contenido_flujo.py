@@ -16,6 +16,15 @@ from .gl_social_metrics import NETWORKS
 # Odoo corta cada petición a los 120 segundos: la consulta y su reintento caben antes.
 AI_SECONDS = 110
 AI_RETRY_SECONDS = 30
+INSTRUCTIONS_ROLE = (
+    "Eres un analista de reuniones experto en extraer requisitos y convertirlos en "
+    "instrucciones precisas para producción de contenido. Respondes solo texto plano "
+    "con el formato solicitado."
+)
+HOLIDAYS_ROLE = (
+    "Eres un asistente de marketing experto en planificación de contenidos y efemérides. "
+    "Responde de forma breve y estructurada."
+)
 
 
 class GeneradorContenidoPropuesta(models.Model):
@@ -129,6 +138,21 @@ class GeneradorContenidoFlujo(models.Model):
     metricas = fields.Text("Métricas (JSON)")
 
     copiar_prompts = fields.Boolean(compute="_compute_copiar_prompts")
+    # Respuestas de texto simple: se pegan directo en su campo, sin paso de aplicar.
+    prompt_festivos = fields.Text(compute="_compute_prompt_festivos")
+    prompt_instrucciones = fields.Text(compute="_compute_prompt_instrucciones")
+
+    @api.depends("industria", "date_start", "date", "partner_id")
+    def _compute_prompt_festivos(self):
+        for rec in self:
+            ready = rec.industria and rec.date_start and rec.date
+            rec.prompt_festivos = ready and f"{HOLIDAYS_ROLE}\n\n{rec._holidays_prompt()}"
+
+    @api.depends("feedback_cliente", "partner_id")
+    def _compute_prompt_instrucciones(self):
+        for rec in self:
+            ready = (rec.feedback_cliente or "").strip()
+            rec.prompt_instrucciones = ready and f"{INSTRUCTIONS_ROLE}\n\n{rec._instructions_prompt()}"
 
     def _compute_copiar_prompts(self):
         self.copiar_prompts = self.env["ir.config_parameter"].sudo().get_bool("chatgpt.copiar_prompts")
@@ -557,48 +581,47 @@ class GeneradorContenidoFlujo(models.Model):
                 f"Actualmente hay {selected} seleccionadas."
             )
 
+    def _instructions_prompt(self):
+        self.ensure_one()
+        partner = self.partner_id
+        idioma = (partner.lang or "es_ES").split("_")[0]
+        pais = partner.country_id.name or "Perú"
+        ciudad = partner.city or "Lima"
+
+        prompt = (
+            "Analiza la transcripción de la reunión del cliente y conviértela en instrucciones claras, "
+            "exhaustivas y accionables para el equipo de contenido. No omitas ningún pedido, cambio, "
+            "restricción, preferencia, tono, formato, fechas o entregables.\n\n"
+            f"Idioma objetivo: {idioma}\n"
+            f"Ubicación: {ciudad}, {pais}\n\n"
+            "Devuelve SOLO texto plano con el siguiente formato exacto:\n"
+            "INSTRUCCIONES\n"
+            "- [tipo] instrucción...\n"
+            "\n"
+            "PENDIENTES\n"
+            "- pendiente...\n"
+            "\n"
+            "DUDAS\n"
+            "- duda...\n\n"
+            "Reglas:\n"
+            "- Cada instrucción debe ser una sola acción clara.\n"
+            "- Usa [tipo] como: cambio, nuevo, mantener, restriccion.\n"
+            "- Si algo no está claro, va en DUDAS.\n"
+            "- Si falta información o se requiere confirmación, va en PENDIENTES.\n"
+            "- No inventes datos.\n\n"
+            f"Transcripción:\n{self.feedback_cliente.strip()}"
+        )
+        return prompt
+
     def convertir_a_instrucciones(self):
         for record in self:
             feedback = (record.feedback_cliente or "").strip()
             if not feedback:
                 raise ValidationError("No hay feedback del cliente para analizar.")
 
-            partner = record.partner_id
-            idioma = (partner.lang or "es_ES").split("_")[0]
-            pais = partner.country_id.name or "Perú"
-            ciudad = partner.city or "Lima"
-
-            prompt = (
-                "Analiza la transcripción de la reunión del cliente y conviértela en instrucciones claras, "
-                "exhaustivas y accionables para el equipo de contenido. No omitas ningún pedido, cambio, "
-                "restricción, preferencia, tono, formato, fechas o entregables.\n\n"
-                f"Idioma objetivo: {idioma}\n"
-                f"Ubicación: {ciudad}, {pais}\n\n"
-                "Devuelve SOLO texto plano con el siguiente formato exacto:\n"
-                "INSTRUCCIONES\n"
-                "- [tipo] instrucción...\n"
-                "\n"
-                "PENDIENTES\n"
-                "- pendiente...\n"
-                "\n"
-                "DUDAS\n"
-                "- duda...\n\n"
-                "Reglas:\n"
-                "- Cada instrucción debe ser una sola acción clara.\n"
-                "- Usa [tipo] como: cambio, nuevo, mantener, restriccion.\n"
-                "- Si algo no está claro, va en DUDAS.\n"
-                "- Si falta información o se requiere confirmación, va en PENDIENTES.\n"
-                "- No inventes datos.\n\n"
-                f"Transcripción:\n{feedback}"
-            )
-
             record.anotaciones_cliente = self._call_openai_chat_completion(
-                prompt=prompt,
-                system_prompt=(
-                    "Eres un analista de reuniones experto en extraer requisitos y convertirlos en "
-                    "instrucciones precisas para producción de contenido. Respondes solo texto plano "
-                    "con el formato solicitado."
-                ),
+                prompt=record._instructions_prompt(),
+                system_prompt=INSTRUCTIONS_ROLE,
                 temperature=0.2,
                 timeout=60,
             )
@@ -1056,6 +1079,24 @@ class GeneradorContenidoFlujo(models.Model):
                 if idx > 0:
                     record.etapa = etapa_order[idx - 1]
 
+    def _holidays_prompt(self):
+        self.ensure_one()
+        partner = self.partner_id
+        idioma = (partner.lang or "es_ES").split("_")[0]
+        pais = partner.country_id.name or "Perú"
+        ciudad = partner.city or "Lima"
+
+        rango_texto = f"entre {self.date_start.strftime('%d/%m/%Y')} y {self.date.strftime('%d/%m/%Y')}"
+        prompt = (f"Industria: {self.industria}\n"
+                  f"Ubicación: {ciudad}, {pais}\n"
+                  f"Idioma: {idioma}\n\n"
+                  f"Sugiere entre 1 y 3 fechas relevantes para marketing en {pais}, {rango_texto}, "
+                  f"incluyendo:\n"
+                  f"- Días festivos o conmemorativos culturales y patrios.\n"
+                  f"- Días COMERCIALES o de marketing (como Black Friday, CyberDay, Día del Padre, etc.).\n\n"
+                  f"Devuelve una lista corta en texto, con cada día en una línea separada, incluyendo el nombre y la fecha aproximada.")
+        return prompt
+
     def sugerir_dias_festivos(self):
         for record in self:
             if not record.industria:
@@ -1064,27 +1105,9 @@ class GeneradorContenidoFlujo(models.Model):
             if not record.date_start or not record.date:
                 raise ValidationError("Por favor, define un rango de fechas antes de generar las sugerencias.")
 
-            partner = record.partner_id
-            idioma = (partner.lang or "es_ES").split("_")[0]
-            pais = partner.country_id.name or "Perú"
-            ciudad = partner.city or "Lima"
-
-            rango_texto = f"entre {record.date_start.strftime('%d/%m/%Y')} y {record.date.strftime('%d/%m/%Y')}"
-            prompt = (f"Industria: {record.industria}\n"
-                      f"Ubicación: {ciudad}, {pais}\n"
-                      f"Idioma: {idioma}\n\n"
-                      f"Sugiere entre 1 y 3 fechas relevantes para marketing en {pais}, {rango_texto}, "
-                      f"incluyendo:\n"
-                      f"- Días festivos o conmemorativos culturales y patrios.\n"
-                      f"- Días COMERCIALES o de marketing (como Black Friday, CyberDay, Día del Padre, etc.).\n\n"
-                      f"Devuelve una lista corta en texto, con cada día en una línea separada, incluyendo el nombre y la fecha aproximada.")
-
             record.dias_festivos_referencia = self._call_openai_chat_completion(
-                prompt=prompt,
-                system_prompt=(
-                    "Eres un asistente de marketing experto en planificación de contenidos y efemérides. "
-                    "Responde de forma breve y estructurada."
-                ),
+                prompt=record._holidays_prompt(),
+                system_prompt=HOLIDAYS_ROLE,
                 temperature=0.5,
                 timeout=40,
             )

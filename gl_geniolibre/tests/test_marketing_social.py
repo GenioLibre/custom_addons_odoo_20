@@ -2,6 +2,8 @@
 """Pruebas de prioridad de redes sin realizar llamadas externas."""
 import json
 
+from unittest.mock import patch
+
 from lxml import etree
 
 from odoo import fields
@@ -85,7 +87,8 @@ class TestGlMarketingSocial(TransactionCase):
                 "action_apply_report", "action_prepare_video_prompt", "action_apply_video_analysis"),
             "view_gl_contenido_flujo_form": (
                 "promtp_ideas", "promtp_respuesta", "promtp_refinamiento", "promtp_respuesta_refinamiento",
-                "action_preparar_prompt", "crear_ideas", "generate_prompt_reunion", "aceptar_refinamiento"),
+                "action_preparar_prompt", "crear_ideas", "generate_prompt_reunion", "aceptar_refinamiento",
+                "prompt_festivos", "prompt_instrucciones"),
         }
         for xmlid, names in manual.items():
             arch = etree.fromstring(self.env.ref(f"gl_geniolibre.{xmlid}").arch_db)
@@ -162,3 +165,18 @@ class TestGlMarketingSocial(TransactionCase):
         self.assertFalse(arch.xpath("//field[@name='reference_ids']/list/@editable"),
                          "Una lista editable no deja llegar al análisis de cada fuente")
         self.assertTrue(arch.xpath("//field[@name='reference_ids']/form//button[@name='action_analyze_video_ai']"))
+
+    def test_text_answers_also_have_a_prompt_to_copy(self):
+        flow = self.env["gl.contenido.flujo"].create({
+            "name": "Plan", "partner_id": self.partner.id, "date_start": "2027-02-01", "date": "2027-02-28"})
+        self.assertFalse(flow.prompt_festivos or flow.prompt_instrucciones)
+        flow.write({"industria": "Flores", "feedback_cliente": "Más rosas rojas."})
+        self.assertIn("entre 01/02/2027 y 28/02/2027", flow.prompt_festivos)
+        self.assertIn("Industria: Flores", flow.prompt_festivos)
+        self.assertTrue(flow.prompt_instrucciones.endswith("Transcripción:\nMás rosas rojas."))
+        with patch.object(type(flow), "_call_openai_chat_completion", autospec=True, return_value="Texto") as call:
+            flow.sugerir_dias_festivos()
+            flow.convertir_a_instrucciones()
+        self.assertEqual((flow.dias_festivos_referencia, flow.anotaciones_cliente), ("Texto", "Texto"))
+        for (_args, kwargs), prompt in zip(call.call_args_list, (flow.prompt_festivos, flow.prompt_instrucciones)):
+            self.assertEqual(f"{kwargs['system_prompt']}\n\n{kwargs['prompt']}", prompt)

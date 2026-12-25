@@ -230,12 +230,15 @@
                                     <field name="tendencias_urls"/>
                                     <field name="publico_objetivo"/>
                                     <field name="nivel_contenido"/>
-                                    <field name="dias_festivos_referencia" colspan="1"/>
+                                    <field name="dias_festivos_referencia" colspan="1"
+                                           placeholder="Escríbelos, sugiérelos con IA o pega aquí su respuesta."/>
                                     <button colspan="2" name="sugerir_dias_festivos"
                                             type="object"
                                             string="Sugerir Festivos"
                                             class="btn-secondary"
                                             icon="calendar_today"/>
+                                    <field name="prompt_festivos" nolabel="1" colspan="2" widget="CopyClipboardButton"
+                                           string="Copiar prompt de festivos" options="{'btn_class': 'secondary'}" invisible="not copiar_prompts"/>
                                 </group>
                                 <group>
                                     <button colspan="2" name="action_cargar_metricas" type="object"
@@ -269,7 +272,10 @@
                                 <button colspan="2" name="convertir_a_instrucciones" type="object"
                                         string="Convertir feedback en instrucciones" class="btn-secondary"
                                         icon="oi_android"/>
-                                <field name="anotaciones_cliente"/>
+                                <field name="prompt_instrucciones" nolabel="1" colspan="2" widget="CopyClipboardButton"
+                                       string="Copiar prompt de instrucciones" options="{'btn_class': 'secondary'}" invisible="not copiar_prompts"/>
+                                <field name="anotaciones_cliente"
+                                       placeholder="Escríbelas, genéralas con IA o pega aquí su respuesta."/>
                                 <separator string="Propuestas de Publicaciones"/>
                                 <field name="publicacion_ids" nolabel="1" colspan="2"/>
                                 <button colspan="2" name="ver_calendario"
