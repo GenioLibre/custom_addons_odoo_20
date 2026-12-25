@@ -33,6 +33,7 @@ class GeneradorContenidoPropuesta(models.Model):
     _rec_name = "titulo"
     _order = "fecha_publicacion asc, id asc"
 
+    mostrar_chatter = fields.Boolean(related="flujo_id.mostrar_chatter")
     flujo_id = fields.Many2one("gl.contenido.flujo", string="Flujo Relacionado", ondelete="cascade")
 
     titulo = fields.Char("Título", required=True)
@@ -137,7 +138,8 @@ class GeneradorContenidoFlujo(models.Model):
 
     metricas = fields.Text("Métricas (JSON)")
 
-    copiar_prompts = fields.Boolean(compute="_compute_copiar_prompts")
+    copiar_prompts = fields.Boolean(compute="_compute_screen_settings")
+    mostrar_chatter = fields.Boolean(compute="_compute_screen_settings")
     # Respuestas de texto simple: se pegan directo en su campo, sin paso de aplicar.
     prompt_festivos = fields.Text(compute="_compute_prompt_festivos")
     prompt_instrucciones = fields.Text(compute="_compute_prompt_instrucciones")
@@ -154,8 +156,10 @@ class GeneradorContenidoFlujo(models.Model):
             ready = (rec.feedback_cliente or "").strip()
             rec.prompt_instrucciones = ready and f"{INSTRUCTIONS_ROLE}\n\n{rec._instructions_prompt()}"
 
-    def _compute_copiar_prompts(self):
-        self.copiar_prompts = self.env["ir.config_parameter"].sudo().get_bool("chatgpt.copiar_prompts")
+    def _compute_screen_settings(self):
+        params = self.env["ir.config_parameter"].sudo()
+        self.copiar_prompts = params.get_bool("chatgpt.copiar_prompts")
+        self.mostrar_chatter = params.get_bool("gl_marketing.mostrar_chatter")
 
     _CONTENT_TYPE_ALIASES = {
         "post": "post",

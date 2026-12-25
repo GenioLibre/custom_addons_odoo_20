@@ -189,3 +189,16 @@ class TestGlMarketingSocial(TransactionCase):
         ):
             button, = arch.xpath(f"//button[@name='{name}']")
             self.assertEqual(button.xpath("ancestor::page[1]/@string"), [page])
+
+    def test_chatter_is_a_setting(self):
+        for xmlid in ("view_gl_marketing_intelligence_form", "view_gl_contenido_flujo_form",
+                      "view_gl_contenido_propuesta_form"):
+            chatter, = etree.fromstring(self.env.ref(f"gl_geniolibre.{xmlid}").arch_db).xpath("//chatter")
+            self.assertEqual(chatter.get("invisible"), "not mostrar_chatter")
+        flow = self.env["gl.contenido.flujo"].create({"name": "Plan", "partner_id": self.partner.id})
+        proposal = self.env["gl.contenido.propuesta"].create({
+            "flujo_id": flow.id, "titulo": "Uno", "tipo": "post", "fecha_publicacion": "2027-01-05 10:00:00"})
+        self.assertFalse(self.research.mostrar_chatter or flow.mostrar_chatter or proposal.mostrar_chatter)
+        self.env["res.config.settings"].create({"marketing_mostrar_chatter": True}).execute()
+        self.env.invalidate_all()
+        self.assertTrue(self.research.mostrar_chatter and flow.mostrar_chatter and proposal.mostrar_chatter)

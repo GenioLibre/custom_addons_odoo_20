@@ -191,6 +191,7 @@
                             <field name="etapa" invisible="1"/>
                             <field name="publicacion_ids" invisible="1"/>
                             <field name="copiar_prompts" invisible="1"/>
+                            <field name="mostrar_chatter" invisible="1"/>
                             <field name="redes_ids" widget="many2many_tags"/>
                             <field name="user_ids" widget="many2many_tags"/>
                             <field name="fecha_presentacion"/>
@@ -334,7 +335,7 @@
 
                 </sheet>
 
-                <chatter/>
+                <chatter invisible="not mostrar_chatter"/>
             </form>
         </field>
     </record>
@@ -400,6 +401,7 @@
                         <field name="titulo"/>
                         <field name="tipo"/>
                         <field name="fecha_publicacion"/>
+                        <field name="mostrar_chatter" invisible="1"/>
                         <field name="flujo_id" readonly="1"/>
                         <field name="aprobado" widget="boolean_toggle"/>
                         <field name="es_historia" widget="boolean_toggle"/>
@@ -422,7 +424,7 @@
                         </page>
                     </notebook>
         </sheet>
-        <chatter/>
+        <chatter invisible="not mostrar_chatter"/>
     </form>
         </field>
     </record>

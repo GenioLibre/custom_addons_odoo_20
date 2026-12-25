@@ -53,6 +53,7 @@
         <sheet>
           <field name="content_flow_ids" invisible="1"/>
           <field name="copiar_prompts" invisible="1"/>
+          <field name="mostrar_chatter" invisible="1"/>
           <div class="oe_button_box" name="button_box">
             <button name="action_open_content_plans" type="object" string="Planes de contenido"
                     icon="calendar_today" class="oe_stat_button" invisible="not content_flow_ids"/>
@@ -201,7 +202,7 @@
             </page>
           </notebook>
         </sheet>
-        <chatter/>
+        <chatter invisible="not mostrar_chatter"/>
       </form>
     </field>
   </record>

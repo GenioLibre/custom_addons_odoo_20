@@ -35,10 +35,13 @@ class GlMarketingIntelligence(models.Model):
     evidence_signature = fields.Char(readonly=True, copy=False)
     analyzed_at = fields.Datetime("Fecha de análisis", readonly=True, copy=False)
 
-    copiar_prompts = fields.Boolean(compute="_compute_copiar_prompts")
+    copiar_prompts = fields.Boolean(compute="_compute_screen_settings")
+    mostrar_chatter = fields.Boolean(compute="_compute_screen_settings")
 
-    def _compute_copiar_prompts(self):
-        self.copiar_prompts = self.env["ir.config_parameter"].sudo().get_bool("chatgpt.copiar_prompts")
+    def _compute_screen_settings(self):
+        params = self.env["ir.config_parameter"].sudo()
+        self.copiar_prompts = params.get_bool("chatgpt.copiar_prompts")
+        self.mostrar_chatter = params.get_bool("gl_marketing.mostrar_chatter")
 
     @api.constrains("project_id", "partner_id", "company_id", "date_start", "date_end")
     def _check_scope(self):

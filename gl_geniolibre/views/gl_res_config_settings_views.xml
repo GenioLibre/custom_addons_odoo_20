@@ -148,6 +148,9 @@
                         </div>
                     </block>
                     <block title="Inteligencia de Marketing">
+                        <setting help="Muestra el panel de mensajes, notas e historial en Inteligencia de Marketing y Creador de Contenido. Apagado, el historial se sigue guardando.">
+                            <field name="marketing_mostrar_chatter"/>
+                        </setting>
                         <setting string="YouTube Data API v3"
                                  help="Habilita la búsqueda de videos cortos con métricas públicas. Google Trends RSS no requiere clave.">
                             <label for="youtube_data_api_key" string="API Key"/>
