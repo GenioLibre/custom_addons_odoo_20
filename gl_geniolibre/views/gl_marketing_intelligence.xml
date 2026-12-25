@@ -33,7 +33,7 @@
     <field name="name">gl.marketing.intelligence.form</field>
     <field name="model">gl.marketing.intelligence</field>
     <field name="arch" type="xml">
-      <form string="Inteligencia de Marketing">
+      <form string="Inteligencia de Marketing" class="gl_form_ancho">
         <header>
           <button name="action_collect_research" type="object"
                   string="Investigar automáticamente" class="btn-primary"
@@ -201,8 +201,9 @@
               <field name="report" nolabel="1" readonly="1"/>
             </page>
           </notebook>
+            <!-- Dentro de la hoja queda siempre abajo; fuera, Odoo lo pone al costado. -->
+            <chatter invisible="not mostrar_chatter"/>
         </sheet>
-        <chatter invisible="not mostrar_chatter"/>
       </form>
     </field>
   </record>

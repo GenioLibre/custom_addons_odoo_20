@@ -129,7 +129,7 @@
         <field name="name">gl.contenido.flujo.form</field>
         <field name="model">gl.contenido.flujo</field>
         <field name="arch" type="xml">
-            <form string="Flujo del Generador de Contenido">
+            <form string="Flujo del Generador de Contenido" class="gl_form_ancho">
                 <header>
                     <field name="etapa" widget="statusbar"
                            statusbar_visible="ideas,reunion,refinar,publicaciones"/>
@@ -333,9 +333,9 @@
                         </div>
                     </group>
 
+                    <!-- Dentro de la hoja queda siempre abajo; fuera, Odoo lo pone al costado. -->
+                    <chatter invisible="not mostrar_chatter"/>
                 </sheet>
-
-                <chatter invisible="not mostrar_chatter"/>
             </form>
         </field>
     </record>
@@ -423,8 +423,9 @@
                             </group>
                         </page>
                     </notebook>
+            <!-- Dentro de la hoja queda siempre abajo; fuera, Odoo lo pone al costado. -->
+            <chatter invisible="not mostrar_chatter"/>
         </sheet>
-        <chatter invisible="not mostrar_chatter"/>
     </form>
         </field>
     </record>

@@ -195,6 +195,7 @@ class TestGlMarketingSocial(TransactionCase):
                       "view_gl_contenido_propuesta_form"):
             chatter, = etree.fromstring(self.env.ref(f"gl_geniolibre.{xmlid}").arch_db).xpath("//chatter")
             self.assertEqual(chatter.get("invisible"), "not mostrar_chatter")
+            self.assertEqual(chatter.getparent().tag, "sheet", "Fuera de la hoja se va al costado")
         flow = self.env["gl.contenido.flujo"].create({"name": "Plan", "partner_id": self.partner.id})
         proposal = self.env["gl.contenido.propuesta"].create({
             "flujo_id": flow.id, "titulo": "Uno", "tipo": "post", "fecha_publicacion": "2027-01-05 10:00:00"})
