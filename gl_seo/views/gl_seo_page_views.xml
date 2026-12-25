@@ -126,8 +126,10 @@
                                 </group>
                             </group>
                         </page>
-                        <page string="IA manual (temporal)" name="manual_ai" invisible="is_technical"
+                        <page string="IA manual (temporal)" name="manual_ai"
+                              invisible="is_technical or not manual_ai_enabled"
                               groups="gl_seo.group_gl_seo_manager">
+                            <field name="manual_ai_enabled" invisible="1"/>
                             <div class="text-muted mb-2">
                                 1. Pulsa "Generar prompt". 2. Copia el prompt y pégalo en ChatGPT, DeepSeek u otro chat.
                                 3. Pega la respuesta (el JSON) abajo y pulsa "Procesar respuesta".

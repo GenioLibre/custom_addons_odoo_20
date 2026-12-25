@@ -49,6 +49,10 @@
                             <button name="action_gl_seo_test_ai" type="object" string="Probar IA" class="btn-link"
                                     icon="arrow_forward"/>
                         </setting>
+                        <setting string="Habilitar copiar prompts"
+                                 help="Muestra en cada página la pestaña &quot;IA manual&quot;: copias el prompt a un chat (ChatGPT, DeepSeek...) y pegas la respuesta. Sin API ni coste.">
+                            <field name="gl_seo_manual_ai"/>
+                        </setting>
                     </block>
                     <block title="Google (solo lectura)" name="gl_seo_google">
                         <setting string="Cuenta de servicio"

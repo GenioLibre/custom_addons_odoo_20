@@ -156,7 +156,7 @@ desde entonces, con la parte de `gl_seo` que hay que revisar. Para actualizar:
 Los umbrales son criterio de ese proyecto, no de Google: sirven para priorizar.
 
 ## IA manual (temporal, sin API)
-Para probar sin pagar API: en la página, pestaña **IA manual (temporal)** > **Generar prompt**. Se copia el
+Para probar sin pagar API: activar *Ajustes > SEO > Habilitar copiar prompts* y en la página, pestaña **IA manual (temporal)** > **Generar prompt**. Se copia el
 prompt a ChatGPT, DeepSeek u otro chat, se pega la respuesta (JSON) y **Procesar respuesta**. Guarda lo mismo que
 el análisis IA (nota, resumen, problemas, encabezados recomendados) y crea la propuesta de título/meta.
 

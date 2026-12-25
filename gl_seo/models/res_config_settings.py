@@ -25,6 +25,10 @@ class ResConfigSettings(models.TransientModel):
         string='Enviar imágenes al modelo económico', config_parameter='gl_seo.ai_send_images',
         help='El alt se escribe viendo la imagen (el modelo debe aceptar imágenes). '
              'Si no, se deduce del nombre del archivo y la página.', groups=MANAGER)
+    gl_seo_manual_ai = fields.Boolean(
+        string='Habilitar copiar prompts', config_parameter='gl_seo.manual_ai', groups=MANAGER,
+        help='Muestra en cada página la pestaña "IA manual": genera el prompt para pegarlo en un chat '
+             '(ChatGPT, DeepSeek...) y procesa la respuesta, sin usar la API.')
     gl_seo_ai_api_key = fields.Char(string='API key IA', config_parameter='gl_seo.ai_api_key', groups=MANAGER)
     gl_seo_google_sa_json = fields.Char(
         string='JSON cuenta de servicio Google', config_parameter='gl_seo.google_sa_json', groups=MANAGER,

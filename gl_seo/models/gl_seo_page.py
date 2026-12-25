@@ -53,6 +53,7 @@ class GlSeoPage(models.Model):
                               help='Estructura que recomienda la IA. Se aplica a mano en WordPress.')
     headings_display = fields.Text(string='Encabezados actuales', compute='_compute_headings_display')
     # IA manual (temporal): el prompt se pega en un chat y la respuesta se procesa como si viniera de la API.
+    manual_ai_enabled = fields.Boolean(compute='_compute_manual_ai_enabled')
     manual_prompt = fields.Text(string='Prompt', readonly=True, copy=False)
     manual_response = fields.Text(string='Respuesta', copy=False,
                                   help='Pega aquí el JSON que devolvió el chat y pulsa "Procesar respuesta".')
@@ -82,6 +83,11 @@ class GlSeoPage(models.Model):
             rec.gsc_queries_display = '\n'.join(
                 '%s — %s impr., %s clics, pos. %s' % (q['query'], int(q['impressions']), int(q['clicks']),
                                                        q['position']) for q in rec._get_queries()) or False
+
+    def _compute_manual_ai_enabled(self):
+        enabled = (self.env['ir.config_parameter'].sudo().get_str('gl_seo.manual_ai') or '').lower() in ('true', '1')
+        for rec in self:
+            rec.manual_ai_enabled = enabled
 
     def _compute_headings_display(self):
         for rec in self:
