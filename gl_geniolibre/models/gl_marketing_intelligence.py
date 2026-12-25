@@ -33,12 +33,6 @@ class GlMarketingIntelligence(models.Model):
     report = fields.Text("Informe estratégico", copy=False, readonly=True)
     evidence_signature = fields.Char(readonly=True, copy=False)
     analyzed_at = fields.Datetime("Fecha de análisis", readonly=True, copy=False)
-    direct_ai = fields.Boolean(compute="_compute_direct_ai")
-
-    def _compute_direct_ai(self):
-        enabled = self.env["ir.config_parameter"].sudo().get_bool("chatgpt.conexion_directa")
-        for record in self:
-            record.direct_ai = enabled
 
     @api.constrains("project_id", "partner_id", "company_id", "date_start", "date_end")
     def _check_scope(self):
@@ -97,31 +91,21 @@ class GlMarketingIntelligence(models.Model):
             "Las listas pueden estar vacías, pero cada elemento debe citar fuentes aportadas."
         )
 
-    def action_prepare_prompt(self):
-        for record in self:
-            if record.state == "approved":
-                raise ValidationError(_("Reabre la investigación antes de actualizar el prompt."))
-            record.prompt = record._build_prompt()
-        return {
-            "type": "ir.actions.client", "tag": "display_notification",
-            "params": {"title": _("Prompt preparado"), "message": _("Copia el prompt y pega la respuesta JSON."),
-                       "type": "success", "next": {"type": "ir.actions.client", "tag": "reload"}},
-        }
-
     def action_analyze_ai(self):
         for record in self:
-            if not record.direct_ai:
-                raise ValidationError(_("Activa Conexión directa con IA en Ajustes de GenioLibre."))
             if record.state == "approved":
                 raise ValidationError(_("Reabre la investigación antes de volver a analizarla."))
             prompt = record._build_prompt()
-            answer = self.env["gl.contenido.flujo"]._call_openai_chat_completion(
-                prompt=prompt,
+            record.prompt = prompt
+
+            def apply(answer, record=record):
+                record.response_json = answer
+                record.action_apply_report()
+
+            self.env["gl.contenido.flujo"]._ask_ai(
+                apply, prompt=prompt,
                 system_prompt="Eres analista de marketing. No tienes acceso web. Usa solo las fuentes aportadas; devuelve solo JSON.",
-                temperature=0.2, timeout=120,
             )
-            record.write({"prompt": prompt, "response_json": answer})
-            record.action_apply_report()
         return {
             "type": "ir.actions.client", "tag": "display_notification",
             "params": {"title": _("Investigación analizada"), "message": _("Revisa el informe antes de aprobarlo."),

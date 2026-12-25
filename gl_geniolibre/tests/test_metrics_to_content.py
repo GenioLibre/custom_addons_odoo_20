@@ -4,6 +4,8 @@ import json
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
+import requests
+
 from odoo.exceptions import ValidationError
 from odoo.tests import Form, tagged
 from odoo.tests.common import TransactionCase, new_test_user
@@ -137,10 +139,11 @@ class TestMetricsToContent(TransactionCase):
         self.assertIn('"origen":"metricas_sociales"', self.flow.promtp_ideas)
         self.assertIn("mejores_publicaciones", self.flow.promtp_ideas)
         self.assertIn(self._day(89).isoformat(), self.flow.metricas)
-        # Lo automático se rehace al cambiar el cliente; lo escrito a mano no se toca.
+        # Se rehace al cambiar el cliente. Lo escrito a mano en planes viejos solo vale sin datos.
         self.flow.write({"partner_id": self.other.id, "project_id": False})
         self.flow.generate_prompt()
         self.assertNotIn("Texto 11", self.flow.promtp_ideas)
+        self.Daily.search([("partner_id", "=", self.other.id)]).unlink()
         self.flow.metricas = '{"ventas": 3}'
         self.flow.generate_prompt()
         self.assertIn('"referencias_metricas":{"ventas":3}', self.flow.promtp_ideas)
@@ -175,13 +178,68 @@ class TestMetricsToContent(TransactionCase):
         context = self.flow.action_open_marketing_research()["context"]
         self.assertEqual(context["default_date_end"], self.last)
 
-    def test_wrong_ai_answer_is_kept(self):
-        self.env["ir.config_parameter"].sudo().set_bool("chatgpt.conexion_directa", True)
-        with patch.object(type(self.flow), "_call_openai_chat_completion", return_value=self._answer("post")):
-            action = self.flow.action_generar_directo_ia()
-        self.assertIn("reel: esperado 1", action["params"]["message"])
-        self.assertTrue(self.flow.promtp_respuesta)
-        self.assertEqual((self.flow.etapa, len(self.flow.publicacion_ids)), ("ideas", 0))
+    def _ai(self, *answers):
+        return patch.object(type(self.flow), "_call_openai_chat_completion", side_effect=answers)
+
+    def test_wrong_ai_answer_is_corrected_by_the_ai(self):
+        with self._ai(self._answer("post"), self._answer("post", "reel")) as ai:
+            self.flow.action_generar_directo_ia()
+        self.assertIn("reel: esperado 1", ai.call_args.kwargs["prompt"])
+        self.assertEqual((self.flow.etapa, len(self.flow.publicacion_ids)), ("reunion", 2))
+
+    def test_two_wrong_answers_keep_the_plan(self):
+        with self._ai(self._answer("post", "reel")):
+            self.flow.action_generar_directo_ia()
+        ideas = self.flow.publicacion_ids
+        self.flow.previous_stage()
+        with self._ai("x", "y") as ai, self.assertRaisesRegex(ValidationError, "no se puede usar"):
+            self.flow.action_generar_directo_ia()
+        self.assertEqual(ai.call_count, 2)
+        self.assertEqual(self.flow.publicacion_ids, ideas)
+        # Sin aprobadas se puede volver a generar; con aprobadas ni se consulta.
+        with self._ai(self._answer("post", "reel")):
+            self.flow.action_generar_directo_ia()
+        self.flow.previous_stage()
+        self.flow.publicacion_ids[0].aprobado = True
+        with self._ai() as ai, self.assertRaisesRegex(ValidationError, "aprobadas"):
+            self.flow.action_generar_directo_ia()
+        ai.assert_not_called()
+
+    def test_refine_with_ai(self):
+        with self._ai(self._answer("post", "reel")):
+            self.flow.action_generar_directo_ia()
+        answer = json.dumps({"publicaciones": [
+            {"id": idea.id, "titulo": "Mejor", "copy": "Nuevo"} for idea in self.flow.publicacion_ids]})
+        with self._ai(answer):
+            self.flow.action_refinar_directo_ia()
+        self.assertEqual(set(self.flow.publicacion_ids.mapped("copy")), {"Nuevo"})
+
+    def test_ai_connection(self):
+        params = self.env["ir.config_parameter"].sudo()
+        params.set_str("chatgpt.api_key", "")
+        call = lambda: self.flow._call_openai_chat_completion(prompt="p", system_prompt="s")
+        with self.assertRaisesRegex(ValidationError, "Falta la API Key"):
+            call()
+        params.set_str("chatgpt.api_key", "sk-x")
+
+        def response(status, payload):
+            result = requests.Response()
+            result.status_code, result._content = status, json.dumps(payload).encode()
+            return result
+
+        ok = {"choices": [{"message": {"content": "hola"}, "finish_reason": "stop"}]}
+        cut = {"choices": [{"message": {"content": "ho"}, "finish_reason": "length"}]}
+        no_temperature = {"error": {"message": "Unsupported value: 'temperature'"}}
+        for answers, expected in (
+            ([response(401, {"error": {"message": "Clave mala"}})], "código 401.*Clave mala"),
+            ([requests.exceptions.ReadTimeout()], "tardó demasiado"),
+            ([response(200, cut)], "cortada"),
+        ):
+            with patch("requests.post", side_effect=answers), self.assertRaisesRegex(ValidationError, expected):
+                call()
+        with patch("requests.post", side_effect=[response(400, no_temperature), response(200, ok)]) as post:
+            self.assertEqual(call(), "hola")
+        self.assertNotIn("temperature", post.call_args.kwargs["json"])
 
     def test_plan_needs_project_with_numbers(self):
         self.flow.promtp_respuesta = "[]"

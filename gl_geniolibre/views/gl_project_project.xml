@@ -62,11 +62,6 @@
                             type="object"
                             icon="show_chart"
                             class="btn-success" invisible="project_type != 'marketing'"/>
-                    <button name="action_generate_iareport"
-                            string="Json para IA"
-                            type="object"
-                            icon="oi_android"
-                            class="btn-secondary" invisible="project_type != 'marketing'"/>
                     <button name="action_generate_web_roadmap"
                             string="Generar Hoja de Ruta"
                             type="object"

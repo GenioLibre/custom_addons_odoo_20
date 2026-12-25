@@ -143,12 +143,11 @@
                                 invisible="etapa == 'ideas'"/>
                         <button name="action_generar_directo_ia" type="object"
                                 string="Generar con IA" class="btn-primary"
-                                invisible="etapa != 'ideas' or not conexion_directa_ia"/>
-                        <button name="crear_ideas"
-                                type="object"
-                                string="Crear propuestas desde JSON"
-                                class="btn-primary"
-                                invisible="etapa != 'ideas'"/>
+                                invisible="etapa != 'ideas' or publicacion_ids"/>
+                        <button name="action_generar_directo_ia" type="object"
+                                string="Volver a generar con IA" class="btn-primary"
+                                confirm="Se reemplazan las propuestas actuales por otras nuevas. ¿Continuar?"
+                                invisible="etapa != 'ideas' or not publicacion_ids"/>
                         <button name="etapa_perfeccionamiento"
                                 type="object"
                                 string="Pasar a Refinamiento"
@@ -176,7 +175,7 @@
                             <field name="partner_id"/>
                             <field name="project_id"/>
                             <field name="etapa" invisible="1"/>
-                            <field name="conexion_directa_ia" invisible="1"/>
+                            <field name="publicacion_ids" invisible="1"/>
                             <field name="redes_ids" widget="many2many_tags"/>
                             <field name="user_ids" widget="many2many_tags"/>
                             <field name="fecha_presentacion"/>
@@ -222,36 +221,18 @@
                                             string="Sugerir Festivos"
                                             class="btn-secondary"
                                             icon="calendar_today"/>
-
-                                    <button colspan="2" name="generate_prompt"
-                                            type="object"
-                                            string="Generar Prompt"
-                                            class="btn-primary"
-                                            icon="oi_android"/>
                                 </group>
                                 <group>
                                     <button colspan="2" name="action_cargar_metricas" type="object"
                                             string="Traer Métricas Sociales" class="btn-secondary"
                                             icon="show_chart"/>
-                                    <field name="metricas" nolabel="1" colspan="2"
-                                           placeholder="Vacío: al generar el prompt se usan las Métricas Sociales de los 90 días anteriores al plan."/>
+                                    <field name="metricas" nolabel="1" colspan="2" readonly="1"
+                                           placeholder="Al generar se usan solas las Métricas Sociales de los 90 días anteriores al plan."/>
                                 </group>
                             </group>
 
                         </page>
 
-                        <page string="Prompt para IA">
-                            <group>
-                                <field name="promtp_ideas"/>
-
-                            </group>
-                        </page>
-                        <page string="Propuestas de IA">
-                            <group>
-                                <field name="promtp_respuesta"/>
-
-                            </group>
-                        </page>
                     </notebook>
 
                     <!-- 🟦 Etapa: Reunión -->
@@ -261,7 +242,7 @@
                                 <field name="feedback_cliente"/>
                                 <button colspan="2" name="convertir_a_instrucciones" type="object"
                                         string="Convertir feedback en instrucciones" class="btn-secondary"
-                                        icon="oi_android" invisible="not conexion_directa_ia"/>
+                                        icon="oi_android"/>
                                 <field name="anotaciones_cliente"/>
                                 <separator string="Propuestas de Publicaciones"/>
                                 <field name="publicacion_ids" nolabel="1" colspan="2"/>
@@ -271,34 +252,9 @@
                                         class="btn-secondary"
                                         icon="calendar_today"/>
                                 <button colspan="2" name="action_refinar_directo_ia" type="object"
-                                        string="Refinar con IA" class="btn-primary"
-                                        invisible="not conexion_directa_ia"/>
-                                <button colspan="2" name="generate_prompt_reunion"
-                                        type="object"
-                                        string="Generar Prompt"
-                                        class="btn-primary"
-                                        icon="build"/>
-                                <button colspan="2" name="aceptar_refinamiento"
-                                        type="object"
-                                        string="Aplicar Cambios"
-                                        class="btn-success"
-                                        icon="check"/>
-
+                                        string="Refinar con IA" class="btn-primary"/>
                             </group>
                         </page>
-                        <page string="Prompt de Refinamiento">
-                            <group>
-                                <field name="promtp_refinamiento"/>
-
-                            </group>
-                        </page>
-                        <page string="Respuesta IA de Refinamiento">
-                            <group>
-                                <field name="promtp_respuesta_refinamiento"/>
-
-                            </group>
-                        </page>
-
                     </notebook>
                     <!-- 🟧 Etapa: Refinamiento -->
                     <group string="Refinamiento" invisible="etapa != 'refinar'">

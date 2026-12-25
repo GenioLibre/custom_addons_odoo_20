@@ -174,7 +174,7 @@
                             groups="gl_geniolibre.group_project_task_user,gl_geniolibre.group_project_task_admin"/>
                     <button name="action_print_report" type="object" string="PDF" class="btn-secondary"
                             invisible="not report_json"/>
-                    <button name="action_report_json" type="object" string="JSON para IA" class="btn-secondary"
+                    <button name="action_open_research" type="object" string="Analizar con IA" class="btn-secondary"
                             invisible="not report_json"
                             groups="gl_geniolibre.group_project_task_user,gl_geniolibre.group_project_task_admin"/>
                     <field name="report_json" invisible="1"/>

@@ -8,7 +8,6 @@ from odoo import fields, models, _
 from odoo.exceptions import ValidationError
 
 from .gl_social_metrics import NETWORKS
-from .project_project import resumir_reporte
 
 TOP_POSTS = 5
 
@@ -181,12 +180,17 @@ class GlSocialReportPdf(models.Model):
         self._saved_report()
         return self.env.ref("gl_geniolibre.gl_social_report_pdf").report_action(self)
 
-    def action_report_json(self):
-        wizard = self.env["gl.json.viewer.wizard"].create({
-            "json_content": json.dumps(resumir_reporte(self._saved_report()), indent=2, ensure_ascii=False)})
+    def action_open_research(self):
+        """Lleva este cliente y período a Inteligencia de Marketing, que consulta a la IA."""
+        self.ensure_one()
         return {
-            "type": "ir.actions.act_window", "name": _("Resultado JSON"), "res_model": wizard._name,
-            "view_mode": "form", "res_id": wizard.id, "target": "new",
+            "type": "ir.actions.act_window", "name": _("Nueva investigación"),
+            "res_model": "gl.marketing.intelligence", "view_mode": "form",
+            "context": {
+                "default_name": "%s, %s a %s" % (self.partner_id.name, self.date_start, self.date_end),
+                "default_partner_id": self.partner_id.id, "default_discovery_sources": "owned",
+                "default_date_start": self.date_start, "default_date_end": self.date_end,
+            },
         }
 
     def _printable_report(self):

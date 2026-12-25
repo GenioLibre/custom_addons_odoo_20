@@ -41,12 +41,8 @@
           <button name="action_collect_research" type="object"
                   string="Investigar automáticamente" class="btn-primary"
                   invisible="state != 'draft'"/>
-          <button name="action_prepare_prompt" type="object" string="Preparar prompt para copiar"
-                  class="btn-secondary" invisible="state == 'approved'"/>
           <button name="action_analyze_ai" type="object" string="Analizar con IA"
-                  class="btn-primary" invisible="not direct_ai or state == 'approved'"/>
-          <button name="action_apply_report" type="object" string="Aplicar JSON pegado"
-                  class="btn-secondary" invisible="state == 'approved'"/>
+                  class="btn-primary" invisible="state == 'approved' or not reference_ids"/>
           <button name="action_approve" type="object" string="Aprobar investigación"
                   class="btn-primary" invisible="state != 'analyzed'"/>
           <button name="action_create_content_plan" type="object" string="Crear plan de contenido"
@@ -57,7 +53,6 @@
           <field name="state" widget="statusbar" statusbar_visible="draft,analyzed,approved"/>
         </header>
         <sheet>
-          <field name="direct_ai" invisible="1"/>
           <field name="content_flow_ids" invisible="1"/>
           <div class="oe_button_box" name="button_box">
             <button name="action_open_content_plans" type="object" string="Planes de contenido"
@@ -130,19 +125,12 @@
                 </list>
                 <form string="Fuente">
                   <header>
-                    <button name="action_prepare_video_prompt" type="object"
-                            string="Preparar prompt para copiar" class="btn-secondary"
-                            invisible="research_state != 'draft'"/>
                     <button name="action_analyze_video_ai" type="object"
                             string="Analizar referencia con IA" class="btn-primary"
-                            invisible="research_state != 'draft' or not direct_ai"/>
-                    <button name="action_apply_video_analysis" type="object"
-                            string="Aplicar análisis JSON" class="btn-secondary"
                             invisible="research_state != 'draft'"/>
                   </header>
                   <sheet>
                     <field name="research_state" invisible="1"/>
-                    <field name="direct_ai" invisible="1"/>
                     <group>
                     <field name="name"/>
                     <field name="kind"/>
@@ -161,7 +149,7 @@
                         <group>
                           <field name="transcript_origin"/>
                           <field name="transcript_text"
-                                 placeholder="Pega aquí una transcripción proporcionada con autorización."/>
+                                 placeholder="Opcional. Solo texto obtenido con autorización."/>
                           <field name="visual_description"
                                  placeholder="Describe solo lo que realmente observaste en el material."/>
                         </group>
@@ -174,22 +162,10 @@
                         </group>
                         <field name="video_analysis_report" nolabel="1" readonly="1"/>
                       </page>
-                      <page string="Prompt manual (copiar y pegar)">
-                        <field name="video_prompt" nolabel="1" readonly="1"/>
-                      </page>
-                      <page string="Respuesta JSON manual (pegar)">
-                        <field name="video_response_json" nolabel="1"/>
-                      </page>
                     </notebook>
                   </sheet>
                 </form>
               </field>
-            </page>
-            <page string="Prompt manual (copiar y pegar)">
-              <field name="prompt" nolabel="1"/>
-            </page>
-            <page string="Respuesta JSON manual (pegar)">
-              <field name="response_json" nolabel="1"/>
             </page>
             <page string="Comparación de referencias">
               <field name="comparison_current" readonly="1"/>

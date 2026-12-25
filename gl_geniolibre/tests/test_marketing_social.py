@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Pruebas de prioridad de redes y prompts copiables sin realizar llamadas externas."""
+"""Pruebas de prioridad de redes sin realizar llamadas externas."""
 import json
 
 from odoo import fields
@@ -54,7 +54,7 @@ class TestGlMarketingSocial(TransactionCase):
         self.assertIn("2 actualizadas", second)
         self.assertEqual(len(self.research.reference_ids), 2)
 
-    def test_manual_prompt_and_social_scope_approval(self):
+    def test_prompt_and_social_scope_approval(self):
         reference = self.env["gl.marketing.reference"].create({
             "research_id": self.research.id,
             "name": "Reel Instagram",
@@ -63,8 +63,7 @@ class TestGlMarketingSocial(TransactionCase):
             "url": "https://www.instagram.com/",
             "notes": "Portada con pregunta, observada por el equipo.",
         })
-        self.research.action_prepare_prompt()
-        self.assertIn("facebook, instagram, tiktok, linkedin", self.research.prompt)
+        self.assertIn("facebook, instagram, tiktok, linkedin", self.research._build_prompt())
         self.research.response_json = json.dumps({
             "resumen": "Una sola referencia; evidencia insuficiente para generalizar.",
             "hallazgos": [{"texto": "Referencia con pregunta en portada.", "fuentes": [reference.id]}],
@@ -77,12 +76,10 @@ class TestGlMarketingSocial(TransactionCase):
         with self.assertRaises(ValidationError):
             self.research.get_strategy_context(self.partner)
 
-    def test_manual_prompts_remain_visible_in_both_modes(self):
-        ResearchView = self.env.ref("gl_geniolibre.view_gl_marketing_intelligence_form")
-        content = ResearchView.arch_db
-        self.assertIn('name="action_prepare_prompt"', content)
-        self.assertIn('name="action_apply_report"', content)
-        self.assertIn('name="action_prepare_video_prompt"', content)
-        self.assertIn('name="action_apply_video_analysis"', content)
-        self.assertNotIn('invisible="direct_ai or state', content)
-        self.assertNotIn('invisible="research_state != \'draft\' or direct_ai"', content)
+    def test_no_copy_and_paste_left(self):
+        for xmlid in ("view_gl_marketing_intelligence_form", "view_gl_contenido_flujo_form"):
+            arch = self.env.ref(f"gl_geniolibre.{xmlid}").arch_db
+            for name in ("prompt", "response_json", "video_prompt", "video_response_json", "promtp_ideas",
+                         "promtp_respuesta", "promtp_refinamiento", "action_apply_report", "crear_ideas",
+                         "aceptar_refinamiento", "action_prepare_prompt"):
+                self.assertNotIn(f'name="{name}"', arch)

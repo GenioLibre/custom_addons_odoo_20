@@ -28,13 +28,6 @@ if Image is None:
     _logger.warning("Pillow no está instalado; la conversión WEBP->JPEG para TikTok no estará disponible.")
 
 
-class GlJsonViewerWizard(models.TransientModel):
-    _name = 'gl.json.viewer.wizard'
-    _description = 'JSON Viewer'
-
-    json_content = fields.Text(string="Resultado", readonly=True)
-
-
 class red_social_reporte(models.Model):
     _name = 'red.social_reporte'
     _description = 'Redes Sociales para reporte'
@@ -1645,51 +1638,6 @@ class project_project(models.Model):
         }
         return linkedin_data
 
-    def action_generate_iareport(self):
-        self.ensure_one()
-
-        try:
-            # ⚡ Llamar a la función normal de reporte pero en modo JSON
-            result = self.with_context(raw_json=True).action_generate_report()
-            data = {}
-            if isinstance(result, dict) and "data" in result:
-                data = result["data"]
-
-            if not data:
-                raise ValidationError("No se generaron datos en el reporte IA.")
-
-            # 🔎 Resumir usando la función estática
-            resumen = resumir_reporte(data)
-
-            json_text = json.dumps(resumen, indent=2, ensure_ascii=False)
-
-            # 📋 Acción cliente → copiar al portapapeles
-            wizard = self.env['gl.json.viewer.wizard'].create({
-                'json_content': json_text
-            })
-
-            return {
-                'type': 'ir.actions.act_window',
-                'name': 'Resultado JSON',
-                'res_model': 'gl.json.viewer.wizard',
-                'view_mode': 'form',
-                'res_id': wizard.id,
-                'target': 'new',  # 👈 modal
-            }
-
-        except ValidationError:
-            # ⛔ errores funcionales conocidos → se relanzan tal cual
-            raise
-
-        except (requests.exceptions.RequestException, ValueError, TypeError, KeyError) as e:
-            # 🧨 cualquier otro error inesperado
-            error_detalle = str(e)
-
-            # (opcional) si quieres ver el traceback completo en el error
-            # error_detalle = traceback.format_exc()
-
-            raise ValidationError(f"Error al generar el reporte IA:\n\n{error_detalle}")
-
     def action_generate_report(self):
         self.ensure_one()
         # Redes desde contexto (flujo) o desde el propio proyecto
@@ -1894,9 +1842,6 @@ class project_project(models.Model):
 
             if has_errors:
                 if has_errors:
-                    if self.env.context.get("raw_json"):
-                        raise ValidationError("\n".join(messages))
-                    else:
                         return {
                             'type': 'ir.actions.client',
                             'tag': 'display_notification',
@@ -1907,19 +1852,12 @@ class project_project(models.Model):
                                 'sticky': True,
                             },
                         }
-            if self.env.context.get("raw_json"):
-                return {
-                    "data": data
-                }
             return self.env.ref('gl_geniolibre.gl_print_marketing_report').report_action(self, data={
                 'data': data
             })
 
 
         except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as e:
-            if self.env.context.get("raw_json"):
-                raise
-
             return {
                 "type": "ir.actions.client",
                 "tag": "display_notification",
@@ -1930,166 +1868,6 @@ class project_project(models.Model):
                     "sticky": True,
                 },
             }
-
-
-def resumir_reporte(data: dict) -> dict:
-
-    resumen = {
-        "Cliente": data.get("partner_name"),
-        "Periodo": data.get("report_period"),
-    }
-
-    # =========================
-    # 📘 FACEBOOK
-    # =========================
-    fb = data.get("facebook_data", {})
-    if fb:
-        totals = fb.get("totals", {})
-
-        resumen["Facebook"] = {
-            "Views": totals.get("page_media_view", 0),
-            "Engagements": totals.get("page_post_engagements", 0),
-            "Followers": totals.get("page_follows", 0),
-            "Followers Diff": totals.get("followers_diff", 0),
-            "Engagement Rate (%)": totals.get("engagement_rate", 0),
-            "Posts": sum(v.get("posts", 0) for v in fb.get("post_type_summary", {}).values()),
-        }
-
-        resumen["Facebook"]["Top Posts"] = [{
-            "Tipo": p.get("type"),
-            "Views": p.get("views"),
-            "Reacciones": p.get("reactions"),
-            "Comentarios": p.get("comments"),
-            "Shares": p.get("shares"),
-            "Texto": (p.get("message") or "")[:80],
-            "URL": p.get("permalink"),
-        } for p in fb.get("top_posts", [])[:5]]
-
-    # =========================
-    # 📸 INSTAGRAM
-    # =========================
-    ig = data.get("instagram_data", {})
-    if ig:
-        totals = ig.get("totals", {})
-        account = ig.get("account_metrics", {})
-
-        resumen["Instagram"] = {
-            "Reach": totals.get("reach", 0),
-            "Interacciones": totals.get("total_interactions", 0),
-            "Cuentas Comprometidas": totals.get("accounts_engaged", 0),
-            "Followers": account.get("followers_count", 0),
-            "Posts": account.get("media_count", 0),
-        }
-
-        if ig.get("tramos"):
-            # Personas únicas: no hay total del período y los tramos no se suman.
-            del resumen["Instagram"]["Reach"], resumen["Instagram"]["Cuentas Comprometidas"]
-            resumen["Instagram"]["Personas únicas por tramo (no sumar)"] = [{
-                "Desde": t["desde"], "Hasta": t["hasta"], "Reach": t["reach"],
-                "Cuentas Comprometidas": t["accounts_engaged"],
-            } for t in ig["tramos"]]
-
-        resumen["Instagram"]["Top Posts"] = [{
-            "Tipo": p.get("media_type"),
-            "Reach": p.get("reach"),
-            "Interacciones": p.get("total_interactions"),
-            "Likes": p.get("likes"),
-            "Texto": (p.get("caption") or "")[:80],
-            "URL": p.get("permalink"),
-        } for p in ig.get("top_posts", [])[:5]]
-
-    tk = data.get("tiktok_data") or {}
-    if tk.get("resumen"):
-        resumen["TikTok"] = {
-            "Seguidores": (tk.get("user") or {}).get("follower_count"),
-            **{label: tk["resumen"].get(key) for label, key in (
-                ("Videos", "total_videos"), ("Views", "total_views"), ("Likes", "total_likes"),
-                ("Comentarios", "total_comments"), ("Shares", "total_shares"))},
-            "Top Posts": [{
-                "Views": p.get("views"), "Likes": p.get("likes"), "Comentarios": p.get("comments"),
-                "Shares": p.get("shares"), "Texto": (p.get("message") or "")[:80], "URL": p.get("post_url"),
-            } for p in (tk.get("top_posts") or [])[:5]],
-        }
-
-    li = data.get("linkedin_data") or {}
-    if li.get("totals"):
-        resumen["LinkedIn"] = {
-            **{label: li["totals"].get(key) for label, key in (
-                ("Vistas de contenido", "page_impressions"), ("Visitas a la página", "page_views_total"),
-                ("Seguidores", "page_followers"), ("Seguidores nuevos", "page_new_followers"),
-                ("Clics", "page_clicks_total_from_shares"), ("Engagement Rate (%)", "page_post_engagements"))},
-            "Top Posts": [{
-                "Tipo": p.get("type"), "Views": p.get("views"), "Reacciones": p.get("reactions"),
-                "Comentarios": p.get("comments"), "Shares": p.get("shares"),
-                "Texto": (p.get("message") or "")[:80], "URL": p.get("permalink"),
-            } for p in (li.get("top_posts") or [])[:5]],
-        }
-
-    # Solo lo trae Métricas Sociales: cuánto vino de anuncios.
-    for name, section in (("Facebook", data.get("facebook_data")), ("Instagram", data.get("instagram_data"))):
-        totals = (section or {}).get("totals") or {}
-        if name in resumen and "views_paid" in totals:
-            resumen[name].update({
-                "Views Orgánicas": totals["views_organic"], "Views Pagadas": totals["views_paid"]})
-
-    # =========================
-    # 📢 META ADS
-    # =========================
-    meta = data.get("meta_ads_data", {})
-    if meta:
-        summary = meta.get("summary", {})
-
-        resumen["Meta Ads"] = {
-            "Campañas": summary.get("total_campaigns", 0),
-            "Impresiones": summary.get("impressions", 0),
-            "Clicks": summary.get("clicks", 0),
-            "Reach": summary.get("reach", 0),
-            "Gasto": summary.get("spend", 0),
-            "CTR (%)": summary.get("ctr", 0),
-            "CPC": summary.get("cpc", 0),
-            "CPM": summary.get("cpm", 0),
-            "Conversaciones": summary.get("total_conversaciones", 0),
-        }
-
-        resumen["Meta Ads"]["Top Campaigns"] = [{
-            "Nombre": c.get("name"),
-            "Estado": c.get("status"),
-            "Impresiones": c.get("impressions"),
-            "Clicks": c.get("clicks"),
-            "Reach": c.get("reach"),
-            "Gasto": c.get("spend"),
-            "CTR (%)": c.get("ctr"),
-            "CPC": c.get("cpc"),
-        } for c in meta.get("campaigns", [])[:5]]
-
-    # =========================
-    # 🔍 GOOGLE ADS
-    # =========================
-    ga = data.get("google_ads_data", {})
-    if ga:
-        summary = ga.get("summary", {})
-
-        resumen["Google Ads"] = {
-            "Campañas": summary.get("total_campaigns", 0),
-            "Impresiones": summary.get("impressions", 0),
-            "Clicks": summary.get("clicks", 0),
-            "Gasto": summary.get("spend", 0),
-            "CTR (%)": summary.get("ctr", 0),
-            "CPC": summary.get("cpc", 0),
-            "Conversiones": summary.get("conversions", 0),
-            "Costo por Conversión": summary.get("cost_per_conversion", 0),
-        }
-
-        resumen["Google Ads"]["Top Keywords"] = [{
-            "Keyword": k.get("keyword"),
-            "Clicks": k.get("clicks"),
-            "Impresiones": k.get("impressions"),
-            "Conversiones": k.get("conversions"),
-            "Costo": k.get("cost"),
-            "Costo/Conv": k.get("cost_per_conversion"),
-        } for k in ga.get("keywords_summary", [])[:5]]
-
-    return resumen
 
 
 def merge_final_google_ads_data(data_list):

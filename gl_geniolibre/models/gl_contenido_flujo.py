@@ -1,5 +1,7 @@
 import json
 import re
+import time
+
 import requests
 import pytz
 from odoo import models, fields, api
@@ -7,8 +9,13 @@ from odoo.exceptions import ValidationError
 from datetime import datetime
 from datetime import timedelta
 
+from ..services.social_http import response_error_message, sanitize_error_message
 from .gl_social_ai import AI_DAYS, AI_ORIGIN
 from .gl_social_metrics import NETWORKS
+
+# Odoo corta cada petición a los 120 segundos: la consulta y su reintento caben antes.
+AI_SECONDS = 110
+AI_RETRY_SECONDS = 30
 
 
 class GeneradorContenidoPropuesta(models.Model):
@@ -120,7 +127,6 @@ class GeneradorContenidoFlujo(models.Model):
     user_ids = fields.Many2many("res.users", string="Responsables")
 
     metricas = fields.Text("Métricas (JSON)")
-    conexion_directa_ia = fields.Boolean(compute="_compute_conexion_directa_ia")
 
     _CONTENT_TYPE_ALIASES = {
         "post": "post",
@@ -134,43 +140,51 @@ class GeneradorContenidoFlujo(models.Model):
         "carousel": "carrusel",
     }
 
-    def _conexion_directa_habilitada(self):
-        return self.env["ir.config_parameter"].sudo().get_bool("chatgpt.conexion_directa")
-
-    def _compute_conexion_directa_ia(self):
-        active = self._conexion_directa_habilitada()
-        for rec in self:
-            rec.conexion_directa_ia = active
-
-    def action_generar_directo_ia(self):
-        if not self._conexion_directa_habilitada():
-            raise ValidationError("Activa Conexión directa con IA en Ajustes.")
-        for rec in self:
-            if rec.etapa != "ideas" or rec.publicacion_ids:
-                raise ValidationError("Genera solo en un flujo de ideas sin propuestas existentes.")
-            rec._check_plan()
-            rec.generate_prompt()
-            rec.promtp_respuesta = rec._call_openai_chat_completion(
-                prompt=rec.promtp_ideas,
-                system_prompt="Eres estratega de marketing. Responde SOLO con el arreglo JSON pedido, sin markdown.",
-                timeout=120,
-            )
+    @api.model
+    def _ask_ai(self, apply, *, prompt, system_prompt):
+        """Consulta a la IA y aplica su respuesta con `apply(texto)`. Si la respuesta no
+        sirve, se la devuelve una vez con el motivo para que la corrija."""
+        deadline = time.monotonic() + AI_SECONDS
+        question = prompt
+        while True:
+            answer = self._call_openai_chat_completion(
+                prompt=question, system_prompt=system_prompt, timeout=deadline - time.monotonic())
             try:
                 with self.env.cr.savepoint():
-                    rec.crear_ideas()
+                    return apply(answer)
             except ValidationError as exc:
-                # La respuesta ya se pagó: queda guardada para corregirla a mano.
-                return {
-                    "type": "ir.actions.client", "tag": "display_notification",
-                    "params": {
-                        "title": "La respuesta de la IA necesita un arreglo",
-                        "message": f"{exc} Quedó guardada en 'Propuestas de IA': corrígela y toca "
-                                   "'Crear propuestas desde JSON'.",
-                        "type": "warning", "sticky": True,
-                        "next": {"type": "ir.actions.client", "tag": "reload"},
-                    },
-                }
+                if question != prompt or deadline - time.monotonic() < AI_RETRY_SECONDS:
+                    raise ValidationError(
+                        f"La IA respondió algo que no se puede usar: {exc}\nVuelve a intentarlo.") from exc
+                question = (
+                    f"{prompt}\n\nTu respuesta anterior fue:\n{answer}\n\nNo sirve por este motivo: {exc}\n"
+                    "Corrígela y devuelve la respuesta completa, solo el JSON.")
+
+    def action_generar_directo_ia(self):
+        for rec in self:
+            if rec.etapa != "ideas":
+                raise ValidationError("Las ideas se generan en la etapa Creación de Ideas.")
+            # Todo lo que puede fallar se revisa antes de pagar la consulta.
+            rec._check_plan()
+            rec._check_replaceable_ideas()
+            rec.generate_prompt()
+
+            def apply(answer, rec=rec):
+                rec.promtp_respuesta = answer
+                rec.crear_ideas()
+
+            rec._ask_ai(
+                apply, prompt=rec.promtp_ideas,
+                system_prompt="Eres estratega de marketing. Responde SOLO con el arreglo JSON pedido, sin markdown.")
         return {"type": "ir.actions.client", "tag": "reload"}
+
+    def _check_replaceable_ideas(self):
+        self.ensure_one()
+        aprobadas = self.publicacion_ids.filtered(lambda p: p.aprobado or p.tarea_id)
+        if aprobadas:
+            raise ValidationError(
+                f"Hay {len(aprobadas)} propuestas aprobadas o con tarea: crear de nuevo las borraría. "
+                "Quítales la aprobación o usa otro plan.")
 
     def _check_plan(self):
         self.ensure_one()
@@ -194,25 +208,26 @@ class GeneradorContenidoFlujo(models.Model):
         return chosen or None
 
     def _fill_metrics(self):
-        """Pone en `metricas` lo guardado en Métricas Sociales. Devuelve si había datos."""
+        """Pone en `metricas` lo guardado en Métricas Sociales. Devuelve si había datos.
+        Sin datos solo borra lo automático: lo escrito a mano en planes viejos se conserva."""
         self.ensure_one()
         data = self.env["gl.social.daily"]._ai_context(
             self.partner_id, *self._metrics_period(), self._metrics_networks())
-        self.metricas = json.dumps(data, ensure_ascii=False, indent=2) if data else False
+        if data:
+            self.metricas = json.dumps(data, ensure_ascii=False, indent=2)
+        elif f'"origen": "{AI_ORIGIN}"' in (self.metricas or ""):
+            self.metricas = False
         return bool(data)
 
     def _metrics_for_prompt(self):
-        """Lo escrito a mano se respeta; lo automático se rehace, para no usar números
-        de otro cliente o de otras fechas."""
+        """Se rehace siempre, para no usar números de otro cliente o de otras fechas."""
         self.ensure_one()
+        self._fill_metrics()
         text = (self.metricas or "").strip()
         try:
-            data = json.loads(text) if text else {}
+            return json.loads(text) if text else {}
         except ValueError:
             return {"texto": text}
-        if not data or (isinstance(data, dict) and data.get("origen") == AI_ORIGIN):
-            data = json.loads(self.metricas) if self._fill_metrics() else {}
-        return data
 
     def action_cargar_metricas(self):
         self.ensure_one()
@@ -248,18 +263,19 @@ class GeneradorContenidoFlujo(models.Model):
                 ], order="analyzed_at desc, id desc", limit=1)
 
     def action_refinar_directo_ia(self):
-        if not self._conexion_directa_habilitada():
-            raise ValidationError("Activa Conexión directa con IA en Ajustes.")
         for rec in self:
             if rec.etapa != "reunion":
                 raise ValidationError("El refinamiento se ejecuta en la etapa reunión.")
             rec.generate_prompt_reunion()
-            rec.promtp_respuesta_refinamiento = rec._call_openai_chat_completion(
-                prompt=rec.promtp_refinamiento,
-                system_prompt="Eres editor de contenido. Devuelve solamente un arreglo JSON válido y conserva todos los IDs indicados.",
-                timeout=120,
-            )
-            rec.aceptar_refinamiento()
+
+            def apply(answer, rec=rec):
+                rec.promtp_respuesta_refinamiento = answer
+                rec.aceptar_refinamiento()
+
+            rec._ask_ai(
+                apply, prompt=rec.promtp_refinamiento,
+                system_prompt="Eres editor de contenido. Devuelve solamente un arreglo JSON válido y conserva "
+                              "todos los IDs indicados.")
         return {"type": "ir.actions.client", "tag": "reload"}
 
     @api.constrains("marketing_research_id", "partner_id", "project_id")
@@ -339,7 +355,7 @@ class GeneradorContenidoFlujo(models.Model):
         model = icp.get_str("chatgpt.model", "gpt-4.1-mini")
 
         if not api_key:
-            raise ValidationError("No se ha configurado la API Key de ChatGPT en Ajustes del sistema.")
+            raise ValidationError("Falta la API Key de la IA. Ponla en Ajustes → GenioLibre → ChatGPT / OpenAI.")
 
         return api_key, base_url.rstrip("/"), model
 
@@ -360,19 +376,27 @@ class GeneradorContenidoFlujo(models.Model):
 
         try:
             response = requests.post(
-                f"{base_url}/chat/completions",
-                headers=headers,
-                json=payload,
-                timeout=timeout,
-            )
-            response.raise_for_status()
-            data = response.json()
-            raw = (data.get("choices", [{}])[0].get("message", {}).get("content") or "").strip()
+                f"{base_url}/chat/completions", headers=headers, json=payload, timeout=timeout)
+            if response.status_code == 400 and "temperature" in response.text:
+                # Los modelos de razonamiento solo aceptan su temperatura por defecto.
+                payload.pop("temperature")
+                response = requests.post(
+                    f"{base_url}/chat/completions", headers=headers, json=payload, timeout=timeout)
+            if response.status_code != 200:
+                raise ValidationError(
+                    f"La IA rechazó la consulta (código {response.status_code}): {response_error_message(response)}")
+            choice = response.json()["choices"][0]
+            raw = (choice["message"].get("content") or "").strip()
+        except requests.exceptions.Timeout as e:
+            raise ValidationError(
+                "La IA tardó demasiado. Vuelve a intentarlo, o usa un período más corto o menos contenido.") from e
         except (requests.exceptions.RequestException, ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
-            raise ValidationError(f"Error al consultar ChatGPT: {e}") from e
+            raise ValidationError(f"Error al consultar la IA: {sanitize_error_message(e)}") from e
 
+        if choice.get("finish_reason") == "length":
+            raise ValidationError("La respuesta de la IA llegó cortada. Usa un período más corto o menos contenido.")
         if not raw:
-            raise ValidationError("ChatGPT no devolvió contenido.")
+            raise ValidationError("La IA no devolvió contenido.")
 
         return raw
 
@@ -388,7 +412,7 @@ class GeneradorContenidoFlujo(models.Model):
 
     def _parse_json_list_field(self, raw_value, *, field_name):
         if not raw_value:
-            raise ValidationError(f"El campo '{field_name}' está vacío. Debes pegar un JSON válido.")
+            raise ValidationError(f"El campo '{field_name}' está vacío.")
 
         raw_value = raw_value.strip()
         if raw_value.startswith("```"):
@@ -398,6 +422,10 @@ class GeneradorContenidoFlujo(models.Model):
         except json.JSONDecodeError as e:
             raise ValidationError(f"El campo '{field_name}' no contiene un JSON válido:\n{e}")
 
+        if isinstance(data, dict):
+            # Algunos modelos envuelven la lista: {"publicaciones": [...]}.
+            lists = [value for value in data.values() if isinstance(value, list)]
+            data = lists[0] if len(lists) == 1 else data
         if not isinstance(data, list):
             raise ValidationError(f"El campo '{field_name}' debe contener una lista JSON de objetos.")
 
@@ -579,11 +607,7 @@ class GeneradorContenidoFlujo(models.Model):
 
         for record in self:
             record._check_plan()
-            aprobadas = record.publicacion_ids.filtered(lambda p: p.aprobado or p.tarea_id)
-            if aprobadas:
-                raise ValidationError(
-                    f"Hay {len(aprobadas)} propuestas aprobadas o con tarea: crear de nuevo las borraría. "
-                    "Quítales la aprobación o usa otro plan.")
+            record._check_replaceable_ideas()
             user_tz_name = self.env.user.tz or "UTC"
             try:
                 tz = pytz.timezone(user_tz_name)
@@ -720,7 +744,7 @@ class GeneradorContenidoFlujo(models.Model):
 
                 for text_field in ("descripcion", "texto_en_diseno", "copy", "recomendaciones"):
                     value = valores_reemplazo[text_field]
-                    if value is not None and not isinstance(value, str):
+                    if value and not isinstance(value, str):
                         raise ValidationError(
                             f"El campo '{text_field}' en el refinamiento #{item_index} debe ser texto."
                         )

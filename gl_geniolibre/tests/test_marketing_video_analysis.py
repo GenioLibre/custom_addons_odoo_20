@@ -42,8 +42,7 @@ class TestGlMarketingVideoAnalysis(TransactionCase):
         }
 
     def _analyze_manually(self):
-        self.ref.action_prepare_video_prompt()
-        self.assertIn("No accediste al enlace", self.ref.video_prompt)
+        self.assertIn("No accediste al enlace", self.ref._video_prompt())
         self.ref.video_response_json = json.dumps(self.valid_analysis, ensure_ascii=False)
         self.ref.action_apply_video_analysis()
 
@@ -65,24 +64,24 @@ class TestGlMarketingVideoAnalysis(TransactionCase):
         self.competitor.notes = "Nueva información observada"
         self.assertFalse(self.research.comparison_current)
 
-    def test_direct_ai_mode_with_mocked_api(self):
-        params = self.env["ir.config_parameter"].sudo()
-        previous = params.get_str("chatgpt.conexion_directa", "False")
-        params.set_str("chatgpt.conexion_directa", "True")
-        self.research.invalidate_recordset(["direct_ai"])
-        try:
-            assistant = type(self.env["gl.contenido.flujo"])
-            with patch.object(
-                assistant, "_call_openai_chat_completion",
-                return_value=json.dumps(self.valid_analysis, ensure_ascii=False),
-            ) as mocked:
-                self.ref.action_analyze_video_ai()
-                mocked.assert_called_once()
-            self.assertTrue(self.ref.video_analysis_current)
-            self.assertIn("Oportunidad original", self.ref.video_analysis_report)
-        finally:
-            params.set_str("chatgpt.conexion_directa", previous)
-            self.research.invalidate_recordset(["direct_ai"])
+    def test_analyze_with_mocked_api(self):
+        with patch.object(
+            type(self.env["gl.contenido.flujo"]), "_call_openai_chat_completion",
+            return_value=json.dumps(self.valid_analysis, ensure_ascii=False),
+        ) as mocked:
+            self.ref.action_analyze_video_ai()
+            mocked.assert_called_once()
+        self.assertTrue(self.ref.video_analysis_current)
+        self.assertIn("Oportunidad original", self.ref.video_analysis_report)
+
+    def test_research_analysis_retries_with_the_reason(self):
+        good = json.dumps({"resumen": "Poca evidencia.", "oportunidades": [], "recomendaciones": [],
+                           "hallazgos": [{"texto": "Pregunta", "fuentes": [self.ref.id]}]})
+        with patch.object(type(self.env["gl.contenido.flujo"]), "_call_openai_chat_completion",
+                          side_effect=["no es json", good]) as mocked:
+            self.research.action_analyze_ai()
+        self.assertIn("no es json", mocked.call_args.kwargs["prompt"])
+        self.assertEqual((self.research.state, self.research.response_json), ("analyzed", good))
 
     def test_invalid_json_rejected(self):
         missing_key = dict(self.valid_analysis)
@@ -116,4 +115,4 @@ class TestGlMarketingVideoAnalysis(TransactionCase):
         self.research.action_apply_report()
         self.research.action_approve()
         with self.assertRaises(ValidationError):
-            self.ref.action_prepare_video_prompt()
+            self.ref.action_analyze_video_ai()

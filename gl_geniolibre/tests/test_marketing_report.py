@@ -283,11 +283,10 @@ class TestMarketingReport(TransactionCase):
         # El PDF es la copia guardada: no cambia si después cambian los datos.
         self.env["gl.social.daily"].search([("partner_id", "=", self.partner.id)]).unlink()
         self.assertEqual(report._saved_report()["facebook_data"]["totals"]["page_media_view"], 200)
-        # JSON para IA con todas las redes.
-        action = report.action_report_json()
-        summary = json.loads(self.env[action["res_model"]].browse(action["res_id"]).json_content)
-        self.assertLessEqual({"Facebook", "Instagram", "TikTok", "LinkedIn", "Meta Ads"}, set(summary))
-        self.assertEqual(summary["Facebook"]["Views Pagadas"], 80)
+        # El período pasa a Inteligencia, que consulta a la IA.
+        context = report.action_open_research()["context"]
+        self.assertEqual((context["default_partner_id"], context["default_date_end"]),
+                         (self.partner.id, report.date_end))
 
     def test_instagram_reach_ranges_are_not_added(self):
         self.partner.sudo().write({"instagram_page_id": "2", "facebook_page_access_token": "P"})
@@ -326,10 +325,6 @@ class TestMarketingReport(TransactionCase):
             "gl_geniolibre.gl_social_report_template", report.ids)[0].decode()
         self.assertIn("Personas únicas por tramo", html)
         self.assertNotIn("1240", html)
-        summary = json.loads(self.env["gl.json.viewer.wizard"].browse(
-            report.action_report_json()["res_id"]).json_content)["Instagram"]
-        self.assertNotIn("Reach", summary)
-        self.assertEqual(len(summary["Personas únicas por tramo (no sumar)"]), 3)
 
     def test_past_period_explains_missing_followers(self):
         self._all_networks()
