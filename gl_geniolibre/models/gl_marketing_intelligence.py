@@ -22,8 +22,8 @@ class GlMarketingIntelligence(models.Model):
     industry = fields.Char("Sector")
     audience = fields.Text("Público objetivo")
     goal = fields.Text("Objetivo")
-    date_start = fields.Date("Desde")
-    date_end = fields.Date("Hasta")
+    date_start = fields.Date("Desde", help="Sin fechas usa los últimos 90 días.")
+    date_end = fields.Date("Hasta", help="Sin fechas usa los últimos 90 días.")
     reference_ids = fields.One2many("gl.marketing.reference", "research_id", string="Fuentes y referencias")
     state = fields.Selection(
         [("draft", "Recopilando"), ("analyzed", "Analizado"), ("approved", "Aprobado")],
@@ -113,7 +113,8 @@ class GlMarketingIntelligence(models.Model):
             "type": "ir.actions.client", "tag": "display_notification",
             "params": {"title": _("Prompt preparado"),
                        "message": _("Cópialo, pega la respuesta JSON de la IA y aplícala."),
-                       "type": "success", "next": {"type": "ir.actions.client", "tag": "reload"}},
+                       # Refresca sin recargar la página: así no se pierde la pestaña abierta.
+                       "type": "success", "next": {"type": "ir.actions.act_window_close"}},
         }
 
     def action_analyze_ai(self):

@@ -180,3 +180,12 @@ class TestGlMarketingSocial(TransactionCase):
         self.assertEqual((flow.dias_festivos_referencia, flow.anotaciones_cliente), ("Texto", "Texto"))
         for (_args, kwargs), prompt in zip(call.call_args_list, (flow.prompt_festivos, flow.prompt_instrucciones)):
             self.assertEqual(f"{kwargs['system_prompt']}\n\n{kwargs['prompt']}", prompt)
+
+    def test_copy_buttons_live_in_their_tab(self):
+        arch = etree.fromstring(self.env.ref("gl_geniolibre.view_gl_marketing_intelligence_form").arch_db)
+        for name, page in (
+            ("action_prepare_prompt", "Prompt para copiar"), ("action_apply_report", "Pegar respuesta"),
+            ("action_prepare_video_prompt", "Prompt para copiar"), ("action_apply_video_analysis", "Pegar respuesta"),
+        ):
+            button, = arch.xpath(f"//button[@name='{name}']")
+            self.assertEqual(button.xpath("ancestor::page[1]/@string"), [page])

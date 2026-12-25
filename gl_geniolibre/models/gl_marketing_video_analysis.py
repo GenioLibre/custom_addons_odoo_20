@@ -162,7 +162,8 @@ class GlMarketingReferenceVideoAnalysis(models.Model):
             "type": "ir.actions.client", "tag": "display_notification",
             "params": {"title": _("Prompt preparado"),
                        "message": _("Cópialo, pega la respuesta JSON de la IA y aplícala."),
-                       "type": "success", "next": {"type": "ir.actions.client", "tag": "reload"}},
+                       # Refresca sin recargar la página: así no se pierde la pestaña abierta.
+                       "type": "success", "next": {"type": "ir.actions.act_window_close"}},
         }
 
     def action_analyze_video_ai(self):

@@ -40,15 +40,12 @@
                   invisible="state != 'draft'"/>
           <button name="action_collect_research" type="object"
                   string="Investigar automáticamente" class="btn-primary"
+                  help="Trae los datos, sin usar IA: métricas y anuncios del cliente, y los competidores de Instagram que escribiste. Pide solo los días que faltan. Los guarda en la tabla de Competencia, videos y tendencias. Sin fechas usa los últimos 90 días. Puedes repetirlo: actualiza y no toca lo que escribiste a mano."
                   invisible="state != 'draft'"/>
-          <button name="action_prepare_prompt" type="object" string="Preparar prompt"
-                  class="btn-secondary" invisible="state == 'approved' or not reference_ids or not copiar_prompts"/>
-          <button name="action_apply_report" type="object" string="Aplicar JSON pegado"
-                  class="btn-secondary" invisible="state == 'approved' or not response_json or not copiar_prompts"/>
           <button name="action_analyze_ai" type="object" string="Analizar con IA"
                   class="btn-primary" invisible="state == 'approved' or not reference_ids"/>
           <button name="action_approve" type="object" string="Aprobar investigación"
-                  class="btn-primary" invisible="state != 'analyzed'"/>
+                  class="btn-success" invisible="state != 'analyzed'"/>
           <button name="action_create_content_plan" type="object" string="Crear plan de contenido"
                   class="btn-primary" invisible="state != 'approved'"
                   groups="gl_geniolibre.group_project_task_user,gl_geniolibre.group_project_task_admin"/>
@@ -134,11 +131,6 @@
                 </list>
                 <form string="Fuente">
                   <header>
-                    <button name="action_prepare_video_prompt" type="object" string="Preparar prompt"
-                            class="btn-secondary" invisible="research_state != 'draft' or not copiar_prompts"/>
-                    <button name="action_apply_video_analysis" type="object" string="Aplicar JSON pegado"
-                            class="btn-secondary"
-                            invisible="research_state != 'draft' or not video_response_json or not copiar_prompts"/>
                     <button name="action_analyze_video_ai" type="object"
                             string="Analizar referencia con IA" class="btn-primary"
                             invisible="research_state != 'draft'"/>
@@ -178,11 +170,15 @@
                         <field name="video_analysis_report" nolabel="1" readonly="1"/>
                       </page>
                       <page string="Prompt para copiar" invisible="not copiar_prompts">
-                        <field name="video_prompt" nolabel="1" widget="CopyClipboardButton" string="Copiar prompt"/>
+                        <button name="action_prepare_video_prompt" type="object" string="Preparar prompt"
+                                class="btn-primary me-2" invisible="research_state != 'draft'"/>
+                        <field name="video_prompt" nolabel="1" widget="CopyClipboardButton" string="Copiar prompt" options="{'btn_class': 'secondary'}"/>
                         <field name="video_prompt" nolabel="1" readonly="1"/>
                       </page>
                       <page string="Pegar respuesta" invisible="not copiar_prompts">
                         <field name="video_response_json" nolabel="1" placeholder="Pega aquí el JSON de la IA."/>
+                        <button name="action_apply_video_analysis" type="object" string="Aplicar JSON pegado"
+                                class="btn-primary" invisible="research_state != 'draft' or not video_response_json"/>
                       </page>
                     </notebook>
                   </sheet>
@@ -190,12 +186,17 @@
               </field>
             </page>
             <page string="Prompt para copiar" invisible="not copiar_prompts">
-              <field name="prompt" nolabel="1" widget="CopyClipboardButton" string="Copiar prompt"/>
+              <p class="text-muted" invisible="reference_ids">Primero toca «Investigar automáticamente» o agrega una fuente.</p>
+              <button name="action_prepare_prompt" type="object" string="Preparar prompt"
+                      class="btn-primary me-2" invisible="state == 'approved' or not reference_ids"/>
+              <field name="prompt" nolabel="1" widget="CopyClipboardButton" string="Copiar prompt" options="{'btn_class': 'secondary'}"/>
               <field name="prompt" nolabel="1" readonly="1"/>
             </page>
             <page string="Pegar respuesta" invisible="not copiar_prompts">
               <field name="response_json" nolabel="1" readonly="state == 'approved'"
                      placeholder="Pega aquí el JSON de la IA."/>
+              <button name="action_apply_report" type="object" string="Aplicar JSON pegado"
+                      class="btn-primary" invisible="state == 'approved' or not response_json"/>
             </page>
             <page string="Comparación de referencias">
               <field name="comparison_current" readonly="1"/>
