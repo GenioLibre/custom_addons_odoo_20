@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- La ven los mismos usuarios que antes veían estos menús dentro de Proyecto. -->
+    <menuitem id="menu_gl_marketing_root" name="Marketing" sequence="69"
+              web_icon="gl_geniolibre,static/description/icon_marketing.png"
+              groups="project.group_project_manager,project.group_project_user"/>
+</odoo>

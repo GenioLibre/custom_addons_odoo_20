@@ -762,7 +762,7 @@
 
         <menuitem id="menu_project_marketing_root"
                   name="Publicaciones Paga"
-                  parent="project.menu_main_pm"
+                  parent="menu_gl_marketing_root"
                   sequence="51"
                   action="action_gl_paid_marketing_dashboard"/>
 

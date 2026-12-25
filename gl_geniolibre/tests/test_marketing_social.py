@@ -125,3 +125,14 @@ class TestGlMarketingSocial(TransactionCase):
         flow.promtp_respuesta_refinamiento = json.dumps([{"id": flow.publicacion_ids.id, "titulo": "Dos"}])
         flow.aceptar_refinamiento()
         self.assertEqual(flow.publicacion_ids.titulo, "Dos")
+
+    def test_marketing_has_its_own_app(self):
+        root = self.env.ref("gl_geniolibre.menu_gl_marketing_root")
+        project = self.env.ref("project.menu_main_pm")
+        self.assertTrue(root.web_icon_data)
+        self.assertFalse(root.parent_id)
+        self.assertEqual(root.group_ids, project.group_ids)
+        self.assertEqual(root.child_id, self.env["ir.ui.menu"].union(*(
+            self.env.ref(f"gl_geniolibre.{name}") for name in (
+                "menu_gl_social_root", "menu_gl_marketing_intelligence", "menu_gl_contenido_flujo",
+                "menu_project_marketing_root"))))

@@ -219,6 +219,6 @@
     <field name="search_view_id" ref="view_gl_marketing_intelligence_search"/>
   </record>
   <menuitem id="menu_gl_marketing_intelligence" name="Inteligencia de Marketing"
-            parent="project.menu_main_pm" sequence="48"
+            parent="menu_gl_marketing_root" sequence="48"
             action="action_gl_marketing_intelligence" groups="base.group_user"/>
 </odoo>

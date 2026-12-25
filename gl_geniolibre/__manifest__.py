@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': "GenioLibre - Custom Development",
-    'version': '20.0.1.5.0',
+    'version': '20.0.1.6.0',
     'author': 'GenioLibre, Cybrosys Techno Solutions',
 
     'summary': """
@@ -31,6 +31,7 @@
         'security/ir.access.csv',
         'views/res_users_access.xml',
 
+        'views/gl_marketing_menu.xml',
         'views/gl_res_config_settings_views.xml',
         'views/gl_res_partner.xml',
         'views/gl_project_task.xml',

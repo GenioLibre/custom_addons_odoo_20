@@ -217,7 +217,7 @@
         <field name="view_mode">list,form</field>
     </record>
 
-    <menuitem id="menu_gl_social_root" name="Métricas Sociales" parent="project.menu_main_pm" sequence="47"
+    <menuitem id="menu_gl_social_root" name="Métricas Sociales" parent="menu_gl_marketing_root" sequence="47"
               groups="base.group_user"/>
     <menuitem id="menu_gl_social_reports" name="Resúmenes" parent="menu_gl_social_root" sequence="1"
               action="action_gl_social_reports"/>

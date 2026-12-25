@@ -355,7 +355,7 @@
     <!-- Menú dentro de Project -->
     <menuitem id="menu_gl_contenido_flujo"
               name="Creador de Contenido"
-              parent="project.menu_main_pm"
+              parent="menu_gl_marketing_root"
               sequence="50"
               action="action_gl_contenido_flujo"/>
     <!-- ====================================================== -->
