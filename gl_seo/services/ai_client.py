@@ -194,12 +194,20 @@ class AiClient:
             "Comprueba que el primer párrafo responda a la búsqueda principal. "
             "Señala el texto genérico de relleno si lo hay. %s "
             "score: 0-100, calidad SEO global de la página. summary: 2-3 frases.\n"
+            "headings: estructura de encabezados recomendada para el CONTENIDO de la página (ignora los marcados "
+            "como tema: cabecera, pie, menú). Reglas: un solo H1 con la búsqueda principal; H2 para las secciones "
+            "principales y H3 dentro de ellas, sin saltos de nivel; textos descriptivos que usen las palabras de "
+            "las búsquedas reales sin repetirlas forzadas; respeta las secciones que ya existen y su orden. "
+            "Para cada uno indica 'current' = texto del encabezado actual que reemplaza, igual si no cambia, "
+            "o vacío si propones una sección nueva (solo si el contenido actual la justifica). "
+            "Si la estructura actual ya es buena, devuélvela igual. Máximo 20.\n"
             'Formato: {"score": 0, "summary": "", "issues": [{"severity": "high|medium|low", '
             '"category": "intencion|contenido|eeat|estructura|enlaces|conversion", '
-            '"message": "", "recommendation": ""}]}\n'
+            '"message": "", "recommendation": ""}], '
+            '"headings": [{"level": 1, "text": "", "current": ""}]}\n'
             "Contexto:\n%s" % (DEPRECATED_SIGNALS, json.dumps(ctx, ensure_ascii=False))
         )
-        return self._chat([{'role': 'user', 'content': prompt}], tier='strong', max_tokens=1800)
+        return self._chat([{'role': 'user', 'content': prompt}], tier='strong', max_tokens=2600)
 
     def image_alt(self, ctx, image_bytes=None):
         """Modelo económico. Con imagen (y envío de imágenes activo) la describe; si no, deduce del contexto."""

@@ -185,6 +185,11 @@ class Crawler:
         link_text = ' '.join('%s %s' % (a.get('href') or '', a.text_content()) for a in doc.xpath('//a'))
         trust = sorted(k for k, rx in TRUST_LINKS.items() if re.search(rx, link_text, re.I))
         h1_list = [re.sub(r'\s+', ' ', h.text_content()).strip() for h in doc.xpath('//h1')][:5]
+        # Estructura de encabezados en orden. "tpl" = dentro de cabecera, pie, menú o barra lateral del tema.
+        headings = []
+        for h in doc.xpath('//h1|//h2|//h3|//h4|//h5|//h6')[:80]:
+            tpl = bool(h.xpath('ancestor::header|ancestor::footer|ancestor::nav|ancestor::aside'))
+            headings.append([int(h.tag[1]), re.sub(r'\s+', ' ', h.text_content()).strip()[:120], tpl])
         lead = ''
         for p in doc.xpath('//main//p|//article//p') or doc.xpath('//body//p'):
             ptxt = re.sub(r'\s+', ' ', p.text_content()).strip()
@@ -202,6 +207,7 @@ class Crawler:
             'canonical': first('//link[@rel="canonical"]/@href'),
             'viewport': first('//meta[@name="viewport"]/@content'),
             'h1': h1_list,
+            'headings': headings,
             'lead': lead,
             'h2_count': len(doc.xpath('//h2')),
             'h2': [re.sub(r'\s+', ' ', h.text_content()).strip()[:120] for h in doc.xpath('//h2')][:20],

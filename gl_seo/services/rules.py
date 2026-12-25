@@ -206,6 +206,28 @@ def _noindexed(d):
     return 'noindex' in ('%s %s' % (d.get('meta_robots') or '', d.get('x_robots_tag') or '')).lower()
 
 
+def heading_rules(headings):
+    """Saltos de nivel (H2 -> H4) y encabezados vacíos, solo en el contenido (no cabecera/pie del tema)."""
+    if not headings:
+        return []
+    issues, prev, skips, empty = [], 0, [], 0
+    for level, text, tpl in headings:
+        if tpl:
+            continue
+        if not text:
+            empty += 1
+        if prev and level > prev + 1:
+            skips.append('H%s → H%s ("%s")' % (prev, level, text[:40]))
+        prev = level
+    if skips:
+        issues.append(_issue('heading_skip', 'low', 'Saltos de nivel en encabezados: %s' % '; '.join(skips[:3]),
+                             'Usar los niveles en orden (H2, luego H3...). Ver pestaña Encabezados de la página.'))
+    if empty:
+        issues.append(_issue('heading_empty', 'low', '%s encabezado(s) vacío(s).' % empty,
+                             'Quitar el encabezado o darle texto: suele ser un elemento del maquetador sin rellenar.'))
+    return issues
+
+
 def page_rules(page):
     issues = []
     status = page.get('status_code')
@@ -252,6 +274,7 @@ def page_rules(page):
     elif len(desc) < DESC_MIN or len(desc) > DESC_MAX:
         issues.append(_issue('desc_length', 'low', 'Meta description de %s caracteres.' % len(desc),
                              'Entre %s y %s caracteres.' % (DESC_MIN, DESC_MAX), True))
+    issues += heading_rules(page.get('headings'))
     h1 = page.get('h1') or []
     if not h1:
         issues.append(_issue('h1_missing', 'medium', 'Sin H1.', 'Añadir un H1 descriptivo en el contenido.'))
@@ -307,6 +330,7 @@ LABELS = {
     'dup_title': 'Títulos repetidos', 'dup_desc': 'Meta descriptions repetidas', 'dup_h1': 'H1 repetidos',
     'canonical_to_noindex': 'Canonical hacia páginas con noindex',
     'hidden_ai_instructions': 'Texto oculto con órdenes para IA',
+    'heading_skip': 'Saltos de nivel en encabezados', 'heading_empty': 'Encabezados vacíos',
 }
 
 

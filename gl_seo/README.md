@@ -101,6 +101,10 @@ búsquedas reales de Search Console. Evalúa lo que las reglas no pueden: intenc
 contenido, E-E-A-T, estructura, enlaces internos y conversión. Deja una **nota IA** (0-100), un resumen y
 problemas con origen *IA*. No cambia la puntuación de la web, que sigue siendo de las reglas.
 
+La pestaña **Encabezados** de cada página muestra la estructura actual (H1 → H6, marcando los de cabecera y
+pie del tema) y, tras el análisis IA, la **estructura recomendada** con lo que cambia ("antes: …" o "nuevo").
+Se aplica a mano en WordPress. Las reglas avisan de saltos de nivel (H2 → H4) y encabezados vacíos.
+
 Una página no se vuelve a analizar hasta que cambie su contenido o pasen los *días sin tocar*.
 Botón **Analizar con IA** en la página (o en la lista, hasta 20) para hacerlo al momento.
 

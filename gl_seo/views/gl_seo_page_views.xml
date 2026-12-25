@@ -113,6 +113,19 @@
                             </group>
                             <field name="ai_summary" nolabel="1" readonly="1"/>
                         </page>
+                        <page string="Encabezados" name="headings" invisible="is_technical">
+                            <group>
+                                <group string="Actuales">
+                                    <field name="headings_display" nolabel="1" readonly="1" colspan="2"
+                                           class="font-monospace" placeholder="Sin datos: audita la web."/>
+                                </group>
+                                <group string="Recomendados por la IA">
+                                    <field name="ai_headings" nolabel="1" readonly="1" colspan="2"
+                                           class="font-monospace"
+                                           placeholder="Pulsa &quot;Analizar con IA&quot; para recibir una recomendación."/>
+                                </group>
+                            </group>
+                        </page>
                         <page string="Búsquedas" name="gsc" invisible="is_technical">
                             <group>
                                 <field name="gsc_clicks_prev"/>

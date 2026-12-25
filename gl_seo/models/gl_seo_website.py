@@ -618,6 +618,8 @@ class GlSeoWebsite(models.Model):
             queries = page._get_queries()
             ctx = dict(biz, url=page.url, titulo=page.title, meta_description=page.meta_description,
                        h1=raw.get('h1'), h2=raw.get('h2') or [], palabras=page.word_count,
+                       encabezados=[{'nivel': lv, 'texto': tx, 'tema': tpl}
+                                    for lv, tx, tpl in (raw.get('headings') or [])][:60],
                        enlaces_internos=raw.get('internal_links'), imagenes_sin_alt=page.img_missing_alt_count,
                        schema=raw.get('schema_types') or [],
                        texto=(raw.get('text_sample') or raw.get('excerpt') or '')[:4000],
@@ -648,6 +650,7 @@ class GlSeoWebsite(models.Model):
             except (TypeError, ValueError):
                 score = 0
             page.write({'ai_score': score, 'ai_summary': res.get('summary') or '',
+                        'ai_headings': self._format_ai_headings(res.get('headings')),
                         'ai_audit_date': fields.Datetime.now(), 'ai_audited_hash': page.content_hash})
             done += 1
         if done:
@@ -677,6 +680,26 @@ class GlSeoWebsite(models.Model):
                 for i in found:
                     i['fixable'] = i['fixable'] and bool(page.wp_id)
                 audit._add_issues(found, page=page, source='gsc')
+
+    def _format_ai_headings(self, headings):
+        """Lista de la IA -> texto con sangría, marcando qué cambia respecto a lo actual."""
+        lines = []
+        for h in (headings or [])[:20]:
+            if not isinstance(h, dict) or not h.get('text'):
+                continue
+            try:
+                level = min(6, max(1, int(h.get('level') or 2)))
+            except (TypeError, ValueError):
+                level = 2
+            text, current = str(h['text'])[:150], str(h.get('current') or '')[:150]
+            if not current:
+                note = self.env._('   ← nuevo')
+            elif current.strip().lower() != text.strip().lower():
+                note = self.env._('   ← antes: "%s"', current)
+            else:
+                note = ''
+            lines.append('%sH%s  %s%s' % ('    ' * (level - 1), level, text, note))
+        return '\n'.join(lines) or False
 
     def _auto_apply(self, audit):
         props = audit.proposal_ids.filtered(lambda p: p.state == 'proposed' and (

@@ -47,6 +47,9 @@ class GlSeoPage(models.Model):
     yoast_noindex = fields.Boolean(string='Noindex en plugin SEO')
     ai_score = fields.Integer(string='Nota IA', help='0-100, del análisis página a página con IA.')
     ai_summary = fields.Text(string='Análisis IA')
+    ai_headings = fields.Text(string='Encabezados recomendados (IA)', readonly=True,
+                              help='Estructura que recomienda la IA. Se aplica a mano en WordPress.')
+    headings_display = fields.Text(string='Encabezados actuales', compute='_compute_headings_display')
     ai_audit_date = fields.Datetime(string='Fecha análisis IA', readonly=True)
     ai_audited_hash = fields.Char(readonly=True)
     issue_ids = fields.One2many('gl.seo.issue', 'page_id', string='Problemas')
@@ -73,6 +76,17 @@ class GlSeoPage(models.Model):
             rec.gsc_queries_display = '\n'.join(
                 '%s — %s impr., %s clics, pos. %s' % (q['query'], int(q['impressions']), int(q['clicks']),
                                                        q['position']) for q in rec._get_queries()) or False
+
+    def _compute_headings_display(self):
+        for rec in self:
+            try:
+                heads = json.loads(rec.raw_data or '{}').get('headings') or []
+            except ValueError:
+                heads = []
+            rec.headings_display = '\n'.join(
+                '%sH%s  %s%s' % ('    ' * (level - 1), level, text or self.env._('(vacío)'),
+                                 self.env._('   [tema: cabecera/pie]') if tpl else '')
+                for level, text, tpl in heads) or False
 
     def _compute_issue_count(self):
         for rec in self:
