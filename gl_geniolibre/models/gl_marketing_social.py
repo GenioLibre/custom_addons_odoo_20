@@ -179,8 +179,7 @@ class GlMarketingIntelligenceSocial(models.Model):
                 })
         created, refreshed = self._save_discovery(discovered)
         summary = (
-            "Métricas Sociales: %s referencias nuevas, %s actualizadas (%s). "
-            "Las cuentas de competidores se documentan mediante enlaces y observaciones."
+            "Métricas Sociales: %s referencias nuevas, %s actualizadas (%s)."
         ) % (created, refreshed, ", ".join(sorted({v["platform"] for v in discovered})) or "sin datos del cliente")
         self.write({
             "imported_social_at": fields.Datetime.now(),

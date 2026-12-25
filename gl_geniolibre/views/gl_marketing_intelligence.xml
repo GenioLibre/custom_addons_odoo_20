@@ -101,13 +101,18 @@
               <div class="alert alert-info" role="alert">
                 Fuente principal: Métricas Sociales del cliente (Facebook, Instagram, TikTok, LinkedIn,
                 Meta Ads y Google Ads). Pide solo los días que faltan. Sin fechas, o con fechas
-                futuras, usa los últimos 90 días. No consulta automáticamente datos de competencia.
-                Enlaces de competidores y sus observaciones se agregan en la siguiente pestaña.
+                futuras, usa los últimos 90 días.
+                En la siguiente pestaña escribe los usuarios de Instagram de los competidores: sus
+                datos públicos llegan solos. Los de otras redes se agregan como enlaces.
                 YouTube y Google Trends siguen disponibles como fuentes complementarias.
                 La actualización semanal se activa por separado desde Acciones planificadas.
               </div>
             </page>
             <page string="Competencia, videos y tendencias">
+              <group>
+                <field name="competitor_accounts" readonly="state != 'draft'"
+                       placeholder="@competidor, uno por línea. Luego toca «Investigar automáticamente»."/>
+              </group>
               <field name="reference_ids">
                 <list editable="bottom">
                   <field name="name"/>

@@ -16,3 +16,4 @@ from . import test_upload_and_post_fixes
 from . import test_social_metrics
 from . import test_marketing_report
 from . import test_metrics_to_content
+from . import test_marketing_competitors

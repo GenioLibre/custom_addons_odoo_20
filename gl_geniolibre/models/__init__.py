@@ -19,6 +19,7 @@ from . import gl_marketing_intelligence
 from . import gl_marketing_discovery
 from . import gl_marketing_video_analysis
 from . import gl_marketing_social
+from . import gl_marketing_competitors
 from . import tiktok_publish_confirm_wizard
 
 from . import user_access
