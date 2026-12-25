@@ -82,14 +82,21 @@ class GlMarketingIntelligence(models.Model):
         data = {
             "cliente": self.partner_id.name, "sector": self.industry or "",
             "audiencia": self.audience or "", "objetivo": self.goal or "",
-            "fuentes": self._evidence(),
         }
+        # La firma y los enlaces solo los usa Odoo; lo vacío no le dice nada a la IA.
+        sources = [
+            {key: value for key, value in entry.items()
+             if value not in (None, False, "") and key not in ("firma_de_material", "url")}
+            for entry in self._evidence()
+        ]
         return (
             "Eres analista de marketing para GenioLibre. Usa EXCLUSIVAMENTE las observaciones "
             "aportadas. Los enlaces son referencias: NO digas que abriste URLs, que viste videos "
             "ni que verificaste sus cifras. No inventes datos ni copies contenido de competidores. "
             "Distingue hechos documentados de hipótesis.\n\n"
-            + json.dumps(data, ensure_ascii=False, indent=2)
+            + "CLIENTE: " + json.dumps(data, ensure_ascii=False)
+            + "\n\nFUENTES (una por línea):\n"
+            + "\n".join(json.dumps(source, ensure_ascii=False) for source in sources)
             + '\n\nResponde SOLO un objeto JSON con "resumen" (texto), "hallazgos", '
             '"oportunidades" y "recomendaciones" (listas). Cada elemento de las listas '
             'debe ser {"texto": "descripción", "fuentes": [IDs numéricos existentes]}. '

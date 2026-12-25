@@ -136,3 +136,23 @@ class TestGlMarketingSocial(TransactionCase):
             self.env.ref(f"gl_geniolibre.{name}") for name in (
                 "menu_gl_social_root", "menu_gl_marketing_intelligence", "menu_gl_contenido_flujo",
                 "menu_project_marketing_root"))))
+
+    def test_prompt_only_has_what_the_ai_needs(self):
+        reference = self.env["gl.marketing.reference"].create({
+            "research_id": self.research.id, "name": "Rival", "url": "https://www.instagram.com/rival/",
+            "notes": "Publica ofertas.", "engagement_count": 7})
+        prompt = self.research._build_prompt()
+        for useless in ("firma_de_material", "instagram.com/rival", "null", "false"):
+            self.assertNotIn(useless, prompt)
+        for useful in (f'"id": {reference.id}', "Publica ofertas.", '"interacciones_reportadas": 7',
+                       "No deduzcas que un contenido es viral", "Cada conclusión debe citar"):
+            self.assertIn(useful, prompt)
+        # Odoo sigue notando los cambios y poniendo el enlace en el informe.
+        before = self.research._fingerprint()
+        reference.url = "https://www.instagram.com/otro/"
+        self.assertNotEqual(self.research._fingerprint(), before)
+        self.research.response_json = json.dumps({
+            "resumen": "R", "hallazgos": [{"texto": "H", "fuentes": [reference.id]}],
+            "oportunidades": [], "recomendaciones": []})
+        self.research.action_apply_report()
+        self.assertIn("instagram.com/otro", self.research.report)
