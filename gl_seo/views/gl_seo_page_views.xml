@@ -126,6 +126,22 @@
                                 </group>
                             </group>
                         </page>
+                        <page string="IA manual (temporal)" name="manual_ai" invisible="is_technical"
+                              groups="gl_seo.group_gl_seo_manager">
+                            <div class="text-muted mb-2">
+                                1. Pulsa "Generar prompt". 2. Copia el prompt y pégalo en ChatGPT, DeepSeek u otro chat.
+                                3. Pega la respuesta (el JSON) abajo y pulsa "Procesar respuesta".
+                            </div>
+                            <button name="action_manual_prompt" type="object" string="Generar prompt"
+                                    class="btn-secondary" icon="auto_awesome"/>
+                            <group invisible="not manual_prompt">
+                                <field name="manual_prompt" readonly="1" class="font-monospace"/>
+                                <field name="manual_response" class="font-monospace"
+                                       placeholder="{&quot;score&quot;: ..., &quot;summary&quot;: ..., ...}"/>
+                            </group>
+                            <button name="action_manual_apply" type="object" string="Procesar respuesta"
+                                    class="btn-primary" icon="check" invisible="not manual_prompt"/>
+                        </page>
                         <page string="Búsquedas" name="gsc" invisible="is_technical">
                             <group>
                                 <field name="gsc_clicks_prev"/>

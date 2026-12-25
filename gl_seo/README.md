@@ -155,6 +155,11 @@ desde entonces, con la parte de `gl_seo` que hay que revisar. Para actualizar:
 
 Los umbrales son criterio de ese proyecto, no de Google: sirven para priorizar.
 
+## IA manual (temporal, sin API)
+Para probar sin pagar API: en la página, pestaña **IA manual (temporal)** > **Generar prompt**. Se copia el
+prompt a ChatGPT, DeepSeek u otro chat, se pega la respuesta (JSON) y **Procesar respuesta**. Guarda lo mismo que
+el análisis IA (nota, resumen, problemas, encabezados recomendados) y crea la propuesta de título/meta.
+
 ## Control de consumo de tokens
 * La IA nunca recibe HTML: solo JSON resumido (título, meta, H1, primer párrafo, búsquedas reales de GSC,
   problemas). Las búsquedas se descargan una vez por auditoría para todo el sitio, no página a página.

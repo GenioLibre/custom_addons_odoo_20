@@ -487,27 +487,8 @@ class GlSeoWebsite(models.Model):
             except AiError as e:
                 _logger.warning('GL SEO: IA falló en %s: %s', page.url, e)
                 continue
-            new_title = (res.get('seo_title') or '').strip()
-            new_desc = (res.get('meta_description') or '').strip()
-            if not new_title and not new_desc:
-                continue
-            if new_title == (page.title or '') and new_desc == (page.meta_description or ''):
-                continue
-            if new_title and new_title != (page.title or '') and new_title.lower() in used_titles:
-                _logger.info('GL SEO: título duplicado descartado para %s: %s', page.url, new_title)
-                continue
-            used_titles.add(new_title.lower())
-            Proposal.create({
-                'website_id': self.id, 'audit_id': audit.id, 'page_id': page.id,
-                'proposal_type': 'post_meta', 'wp_object_id': page.wp_id,
-                'old_seo_title': page.title, 'new_seo_title': new_title or page.title,
-                'old_meta_description': page.meta_description,
-                'new_meta_description': new_desc or page.meta_description,
-                'old_focus_keyword': page.focus_keyword, 'new_focus_keyword': res.get('focus_keyword'),
-                'reason': self._meta_reason(res.get('reason'), new_title, new_desc),
-                'clicks_before': page.gsc_clicks, 'impressions_before': page.gsc_impressions,
-                'position_before': page.gsc_position,
-            })
+            if self._create_meta_proposal(page, audit, res, used_titles):
+                used_titles.add((res.get('seo_title') or '').strip().lower())
 
         # 2) Alt de imágenes (biblioteca de medios)
         if ai and audit.issue_ids.filtered(lambda i: i.code == 'img_alt') and self.connection_state == 'ok':
@@ -579,6 +560,31 @@ class GlSeoWebsite(models.Model):
                     'new_content': res['content'],
                 })
 
+    def _create_meta_proposal(self, page, audit, res, used_titles=None):
+        """Propuesta de título/meta a partir de la respuesta de la IA. Devuelve la propuesta o False."""
+        new_title = (res.get('seo_title') or '').strip()
+        new_desc = (res.get('meta_description') or '').strip()
+        if not page.wp_id or (not new_title and not new_desc):
+            return False
+        if new_title == (page.title or '') and new_desc == (page.meta_description or ''):
+            return False
+        if used_titles is None:
+            used_titles = {(t or '').lower() for t in self.page_ids.filtered(lambda p: p != page).mapped('title') if t}
+        if new_title and new_title != (page.title or '') and new_title.lower() in used_titles:
+            _logger.info('GL SEO: título duplicado descartado para %s: %s', page.url, new_title)
+            return False
+        return self.env['gl.seo.proposal'].create({
+            'website_id': self.id, 'audit_id': audit.id, 'page_id': page.id,
+            'proposal_type': 'post_meta', 'wp_object_id': page.wp_id,
+            'old_seo_title': page.title, 'new_seo_title': new_title or page.title,
+            'old_meta_description': page.meta_description,
+            'new_meta_description': new_desc or page.meta_description,
+            'old_focus_keyword': page.focus_keyword, 'new_focus_keyword': res.get('focus_keyword'),
+            'reason': self._meta_reason(res.get('reason') or res.get('meta_reason'), new_title, new_desc),
+            'clicks_before': page.gsc_clicks, 'impressions_before': page.gsc_impressions,
+            'position_before': page.gsc_position,
+        })
+
     def _meta_reason(self, reason, title, desc):
         hits = slop_hits('%s %s' % (title or '', desc or ''))
         if hits:
@@ -609,49 +615,17 @@ class GlSeoWebsite(models.Model):
             except AiError as e:
                 raise UserError(str(e))
         biz = self._business_ctx()
-        Issue = self.env['gl.seo.issue']
         done = 0
         for page in pages:
             if page.is_technical:
                 continue
-            raw = json.loads(page.raw_data or '{}')
-            queries = page._get_queries()
-            ctx = dict(biz, url=page.url, titulo=page.title, meta_description=page.meta_description,
-                       h1=raw.get('h1'), h2=raw.get('h2') or [], palabras=page.word_count,
-                       encabezados=[{'nivel': lv, 'texto': tx, 'tema': tpl}
-                                    for lv, tx, tpl in (raw.get('headings') or [])][:60],
-                       enlaces_internos=raw.get('internal_links'), imagenes_sin_alt=page.img_missing_alt_count,
-                       schema=raw.get('schema_types') or [],
-                       texto=(raw.get('text_sample') or raw.get('excerpt') or '')[:4000],
-                       search_console={'clics': page.gsc_clicks, 'impresiones': page.gsc_impressions,
-                                       'ctr': page.gsc_ctr, 'posicion': page.gsc_position, 'busquedas': queries},
-                       primer_parrafo=raw.get('lead') or '',
-                       problemas_detectados_por_reglas=[i.message for i in audit.issue_ids
-                                                        if i.page_id == page and i.source in ('rules', 'gsc')])
+            ctx = self._page_audit_ctx(page, audit, biz)
             try:
                 res = ai.page_audit(ctx)
             except AiError as e:
                 _logger.warning('GL SEO: análisis IA falló en %s: %s', page.url, e)
                 continue
-            Issue.search([('audit_id', '=', audit.id), ('page_id', '=', page.id), ('source', '=', 'ai')]).unlink()
-            issues = []
-            for it in (res.get('issues') or [])[:8]:
-                if not isinstance(it, dict) or not it.get('message'):
-                    continue
-                severity = it.get('severity') if it.get('severity') in ('critical', 'high', 'medium', 'low') \
-                    else 'medium'
-                category = re.sub(r'[^a-z_]', '', str(it.get('category') or 'general').lower())[:30] or 'general'
-                issues.append({'code': 'ai_%s' % category, 'severity': severity,
-                               'message': str(it['message'])[:250],
-                               'recommendation': str(it.get('recommendation') or '')[:500]})
-            audit._add_issues(issues, page=page, source='ai')
-            try:
-                score = max(0, min(100, int(res.get('score') or 0)))
-            except (TypeError, ValueError):
-                score = 0
-            page.write({'ai_score': score, 'ai_summary': res.get('summary') or '',
-                        'ai_headings': self._format_ai_headings(res.get('headings')),
-                        'ai_audit_date': fields.Datetime.now(), 'ai_audited_hash': page.content_hash})
+            self._apply_page_audit(page, audit, res)
             done += 1
         if done:
             audit.message_post(body=self.env._('Análisis IA de %s página(s).', done))
@@ -680,6 +654,52 @@ class GlSeoWebsite(models.Model):
                 for i in found:
                     i['fixable'] = i['fixable'] and bool(page.wp_id)
                 audit._add_issues(found, page=page, source='gsc')
+
+    def _page_audit_ctx(self, page, audit, biz=None, with_meta=False):
+        """Contexto que recibe la IA para analizar una página (API o modo manual)."""
+        biz = biz if biz is not None else self._business_ctx()
+        raw = json.loads(page.raw_data or '{}')
+        queries = page._get_queries()
+        ctx = dict(biz, url=page.url, titulo=page.title, meta_description=page.meta_description,
+                   h1=raw.get('h1'), h2=raw.get('h2') or [], palabras=page.word_count,
+                   encabezados=[{'nivel': lv, 'texto': tx, 'tema': tpl}
+                                for lv, tx, tpl in (raw.get('headings') or [])][:60],
+                   enlaces_internos=raw.get('internal_links'), imagenes_sin_alt=page.img_missing_alt_count,
+                   schema=raw.get('schema_types') or [],
+                   texto=(raw.get('text_sample') or raw.get('excerpt') or '')[:4000],
+                   search_console={'clics': page.gsc_clicks, 'impresiones': page.gsc_impressions,
+                                   'ctr': page.gsc_ctr, 'posicion': page.gsc_position, 'busquedas': queries},
+                   primer_parrafo=raw.get('lead') or '',
+                   problemas_detectados_por_reglas=[i.message for i in audit.issue_ids
+                                                    if i.page_id == page and i.source in ('rules', 'gsc')])
+        if with_meta:
+            ctx.update(focus_keyword=page.focus_keyword, titulos_de_otras_paginas=[
+                t for t in self.page_ids.filtered(lambda p: p != page and not p.is_technical).sorted(
+                    'gsc_impressions', reverse=True).mapped('title') if t][:15])
+        return ctx
+
+    def _apply_page_audit(self, page, audit, res):
+        """Guarda el análisis IA de una página: problemas, nota, resumen y encabezados recomendados."""
+        Issue = self.env['gl.seo.issue']
+        Issue.search([('audit_id', '=', audit.id), ('page_id', '=', page.id), ('source', '=', 'ai')]).unlink()
+        issues = []
+        for it in (res.get('issues') or [])[:8]:
+            if not isinstance(it, dict) or not it.get('message'):
+                continue
+            severity = it.get('severity') if it.get('severity') in ('critical', 'high', 'medium', 'low') \
+                else 'medium'
+            category = re.sub(r'[^a-z_]', '', str(it.get('category') or 'general').lower())[:30] or 'general'
+            issues.append({'code': 'ai_%s' % category, 'severity': severity,
+                           'message': str(it['message'])[:250],
+                           'recommendation': str(it.get('recommendation') or '')[:500]})
+        audit._add_issues(issues, page=page, source='ai')
+        try:
+            score = max(0, min(100, int(res.get('score') or 0)))
+        except (TypeError, ValueError):
+            score = 0
+        page.write({'ai_score': score, 'ai_summary': res.get('summary') or '',
+                    'ai_headings': self._format_ai_headings(res.get('headings')),
+                    'ai_audit_date': fields.Datetime.now(), 'ai_audited_hash': page.content_hash})
 
     def _format_ai_headings(self, headings):
         """Lista de la IA -> texto con sangría, marcando qué cambia respecto a lo actual."""

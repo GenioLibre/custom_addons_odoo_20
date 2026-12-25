@@ -4,6 +4,8 @@ import json
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
+from ..services.ai_client import AiError, manual_page_prompt, parse_json
+
 
 class GlSeoPage(models.Model):
     _name = 'gl.seo.page'
@@ -50,6 +52,10 @@ class GlSeoPage(models.Model):
     ai_headings = fields.Text(string='Encabezados recomendados (IA)', readonly=True,
                               help='Estructura que recomienda la IA. Se aplica a mano en WordPress.')
     headings_display = fields.Text(string='Encabezados actuales', compute='_compute_headings_display')
+    # IA manual (temporal): el prompt se pega en un chat y la respuesta se procesa como si viniera de la API.
+    manual_prompt = fields.Text(string='Prompt', readonly=True, copy=False)
+    manual_response = fields.Text(string='Respuesta', copy=False,
+                                  help='Pega aquí el JSON que devolvió el chat y pulsa "Procesar respuesta".')
     ai_audit_date = fields.Datetime(string='Fecha análisis IA', readonly=True)
     ai_audited_hash = fields.Char(readonly=True)
     issue_ids = fields.One2many('gl.seo.issue', 'page_id', string='Problemas')
@@ -127,6 +133,48 @@ class GlSeoPage(models.Model):
                        'message': self.env._('%s página(s) marcadas como "No indexar" en el plugin SEO. '
                                              'Se puede revertir desde Propuestas.', len(proposals))},
         }
+
+    def _last_done_audit(self):
+        self.ensure_one()
+        audit = self.website_id.audit_ids.filtered(lambda a: a.state == 'done').sorted('date', reverse=True)[:1]
+        if not audit:
+            raise UserError(self.env._('Audita la web antes de usar la IA manual.'))
+        return audit
+
+    def action_manual_prompt(self):
+        """Genera el prompt completo (análisis, encabezados, título y meta) para pegarlo en un chat."""
+        for page in self:
+            if page.is_technical or page.status_code != 200:
+                raise UserError(self.env._('Solo páginas de contenido que respondan bien (HTTP 200).'))
+            ctx = page.website_id._page_audit_ctx(page, page._last_done_audit(), with_meta=True)
+            page.write({'manual_prompt': manual_page_prompt(ctx), 'manual_response': False})
+        return True
+
+    def action_manual_apply(self):
+        """Procesa la respuesta pegada: problemas IA, nota, encabezados y propuesta de título/meta."""
+        self.ensure_one()
+        if not (self.manual_response or '').strip():
+            raise UserError(self.env._('Pega primero la respuesta del chat en el campo "Respuesta".'))
+        try:
+            res = parse_json(self.manual_response)
+        except AiError as e:
+            raise UserError(self.env._('La respuesta no es un JSON válido. Copia solo el objeto { ... }.\n%s', e))
+        if not isinstance(res, dict):
+            raise UserError(self.env._('La respuesta debe ser un objeto JSON { ... }.'))
+        audit = self._last_done_audit()
+        website = self.website_id
+        website._apply_page_audit(self, audit, res)
+        proposal = False
+        if res.get('seo_title') or res.get('meta_description'):
+            self.env['gl.seo.proposal'].search([('page_id', '=', self.id), ('proposal_type', '=', 'post_meta'),
+                                                ('state', '=', 'proposed')]).write({'state': 'rejected'})
+            proposal = website._create_meta_proposal(self, audit, res)
+        self.write({'manual_prompt': False, 'manual_response': False})
+        msg = self.env._('Respuesta procesada: análisis y encabezados guardados.')
+        if proposal:
+            msg += ' ' + self.env._('Se creó una propuesta de título/meta para aprobar.')
+        return {'type': 'ir.actions.client', 'tag': 'display_notification',
+                'params': {'type': 'success', 'message': msg, 'next': {'type': 'ir.actions.client', 'tag': 'reload'}}}
 
     def action_ai_audit(self):
         """Analiza ahora con IA las páginas seleccionadas."""

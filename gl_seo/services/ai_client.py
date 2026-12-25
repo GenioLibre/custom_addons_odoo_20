@@ -155,59 +155,11 @@ class AiClient:
     # ------------------------------------------------------------------ tareas
     def page_meta(self, ctx):
         """ctx: business, keywords, url, title, meta_description, h1, excerpt, queries, issues."""
-        prompt = (
-            "Propón título SEO y meta description para esta página.\n"
-            "Reglas:\n"
-            "- Título de 45-60 caracteres. Usa las palabras exactas de la búsqueda principal de Search Console "
-            "(queries) al inicio, de forma natural; la marca al final si cabe. Debe ser distinto de los títulos de "
-            "otras páginas del sitio (titulos_de_otras_paginas).\n"
-            "- Meta description de 120-155 caracteres: datos concretos de ESTA página (qué ofrece, para quién, "
-            "precio, plazo, ubicación, número de opciones... solo si están en el contexto), las palabras con que "
-            "buscan los usuarios y una llamada a la acción. Nada de frases genéricas ('líder del sector', "
-            "'soluciones integrales', 'calidad inigualable').\n"
-            "- El primer párrafo de la página debe responder a lo mismo que promete el título: si no lo hace, "
-            "dilo en reason.\n"
-            "- Si el título o la descripción actuales ya son buenos, devuélvelos igual.\n"
-            "- Google suele reescribir títulos y descripciones: optimiza para el clic, no para un número exacto "
-            "de caracteres.\n"
-            "reason: 1-2 frases, en qué búsqueda o problema te basas.\n"
-            'Formato: {"seo_title": "", "meta_description": "", "focus_keyword": "", "reason": ""}\n'
-            "Contexto:\n%s" % json.dumps(ctx, ensure_ascii=False)
-        )
-        return self._chat([{'role': 'user', 'content': prompt}], tier='strong', max_tokens=400)
+        return self._chat([{'role': 'user', 'content': page_meta_prompt(ctx)}], tier='strong', max_tokens=400)
 
     def page_audit(self, ctx):
         """Modelo potente. Auditoría cualitativa de una página: lo que las reglas no pueden juzgar."""
-        prompt = (
-            "Audita esta página como consultor SEO senior. Las reglas automáticas ya revisaron longitudes, "
-            "H1, canonical, alt e indexación: NO repitas esos problemas. Evalúa lo que requiere criterio:\n"
-            "- intencion: ¿la página responde a lo que buscan las búsquedas reales de Search Console? "
-            "(ej. aparece por 'precio' y no muestra precios). Explica un CTR bajo si lo hay.\n"
-            "- contenido: profundidad, datos concretos, originalidad, texto genérico o desactualizado.\n"
-            "- eeat: señales de experiencia, autoría, confianza (contacto, reseñas, garantías).\n"
-            "- estructura: orden de los encabezados, respuesta clara al inicio, legibilidad.\n"
-            "- enlaces: enlaces internos que faltan o textos de enlace pobres.\n"
-            "- conversion: llamada a la acción clara y coherente con la intención.\n"
-            "Máximo 6 hallazgos, solo los que valgan la pena, ordenados por impacto, cada uno concreto "
-            "y aplicable a ESTA página (cita el texto o la búsqueda). No inventes datos que no estén en el contexto. "
-            "Si la página es buena, devuelve pocos hallazgos o ninguno: no rellenes. "
-            "Comprueba que el primer párrafo responda a la búsqueda principal. "
-            "Señala el texto genérico de relleno si lo hay. %s "
-            "score: 0-100, calidad SEO global de la página. summary: 2-3 frases.\n"
-            "headings: estructura de encabezados recomendada para el CONTENIDO de la página (ignora los marcados "
-            "como tema: cabecera, pie, menú). Reglas: un solo H1 con la búsqueda principal; H2 para las secciones "
-            "principales y H3 dentro de ellas, sin saltos de nivel; textos descriptivos que usen las palabras de "
-            "las búsquedas reales sin repetirlas forzadas; respeta las secciones que ya existen y su orden. "
-            "Para cada uno indica 'current' = texto del encabezado actual que reemplaza, igual si no cambia, "
-            "o vacío si propones una sección nueva (solo si el contenido actual la justifica). "
-            "Si la estructura actual ya es buena, devuélvela igual. Máximo 20.\n"
-            'Formato: {"score": 0, "summary": "", "issues": [{"severity": "high|medium|low", '
-            '"category": "intencion|contenido|eeat|estructura|enlaces|conversion", '
-            '"message": "", "recommendation": ""}], '
-            '"headings": [{"level": 1, "text": "", "current": ""}]}\n'
-            "Contexto:\n%s" % (DEPRECATED_SIGNALS, json.dumps(ctx, ensure_ascii=False))
-        )
-        return self._chat([{'role': 'user', 'content': prompt}], tier='strong', max_tokens=2600)
+        return self._chat([{'role': 'user', 'content': page_audit_prompt(ctx)}], tier='strong', max_tokens=2600)
 
     def image_alt(self, ctx, image_bytes=None):
         """Modelo económico. Con imagen (y envío de imágenes activo) la describe; si no, deduce del contexto."""
@@ -243,10 +195,87 @@ class AiClient:
         return self._chat([{'role': 'user', 'content': prompt}], tier='strong', max_tokens=700)
 
 
+META_RULES = (
+    "- Título de 45-60 caracteres. Usa las palabras exactas de la búsqueda principal de Search Console "
+    "(queries) al inicio, de forma natural; la marca al final si cabe. Debe ser distinto de los títulos de "
+    "otras páginas del sitio (titulos_de_otras_paginas).\n"
+    "- Meta description de 120-155 caracteres: datos concretos de ESTA página (qué ofrece, para quién, "
+    "precio, plazo, ubicación, número de opciones... solo si están en el contexto), las palabras con que "
+    "buscan los usuarios y una llamada a la acción. Nada de frases genéricas ('líder del sector', "
+    "'soluciones integrales', 'calidad inigualable').\n"
+    "- El primer párrafo de la página debe responder a lo mismo que promete el título: si no lo hace, "
+    "dilo en reason.\n"
+    "- Si el título o la descripción actuales ya son buenos, devuélvelos igual.\n"
+    "- Google suele reescribir títulos y descripciones: optimiza para el clic, no para un número exacto "
+    "de caracteres.\n"
+)
+
+
+def page_meta_prompt(ctx):
+    return (
+        "Propón título SEO y meta description para esta página.\nReglas:\n" + META_RULES +
+        "reason: 1-2 frases, en qué búsqueda o problema te basas.\n"
+        'Formato: {"seo_title": "", "meta_description": "", "focus_keyword": "", "reason": ""}\n'
+        "Contexto:\n%s" % json.dumps(ctx, ensure_ascii=False)
+    )
+
+
+def page_audit_prompt(ctx, with_meta=False):
+    """Prompt del análisis por página. with_meta: pide también título y meta (modo manual, una sola respuesta)."""
+    prompt = (
+        "Audita esta página como consultor SEO senior. Las reglas automáticas ya revisaron longitudes, "
+        "H1, canonical, alt e indexación: NO repitas esos problemas. Evalúa lo que requiere criterio:\n"
+        "- intencion: ¿la página responde a lo que buscan las búsquedas reales de Search Console? "
+        "(ej. aparece por 'precio' y no muestra precios). Explica un CTR bajo si lo hay.\n"
+        "- contenido: profundidad, datos concretos, originalidad, texto genérico o desactualizado.\n"
+        "- eeat: señales de experiencia, autoría, confianza (contacto, reseñas, garantías).\n"
+        "- estructura: orden de los encabezados, respuesta clara al inicio, legibilidad.\n"
+        "- enlaces: enlaces internos que faltan o textos de enlace pobres.\n"
+        "- conversion: llamada a la acción clara y coherente con la intención.\n"
+        "Máximo 6 hallazgos, solo los que valgan la pena, ordenados por impacto, cada uno concreto "
+        "y aplicable a ESTA página (cita el texto o la búsqueda). No inventes datos que no estén en el contexto. "
+        "Si la página es buena, devuelve pocos hallazgos o ninguno: no rellenes. "
+        "Comprueba que el primer párrafo responda a la búsqueda principal. "
+        "Señala el texto genérico de relleno si lo hay. %s "
+        "score: 0-100, calidad SEO global de la página. summary: 2-3 frases.\n"
+        "headings: estructura de encabezados recomendada para el CONTENIDO de la página (ignora los marcados "
+        "como tema: cabecera, pie, menú). Reglas: un solo H1 con la búsqueda principal; H2 para las secciones "
+        "principales y H3 dentro de ellas, sin saltos de nivel; textos descriptivos que usen las palabras de "
+        "las búsquedas reales sin repetirlas forzadas; respeta las secciones que ya existen y su orden. "
+        "Para cada uno indica 'current' = texto del encabezado actual que reemplaza, igual si no cambia, "
+        "o vacío si propones una sección nueva (solo si el contenido actual la justifica). "
+        "Si la estructura actual ya es buena, devuélvela igual. Máximo 20.\n"
+        'Formato: {"score": 0, "summary": "", "issues": [{"severity": "high|medium|low", '
+        '"category": "intencion|contenido|eeat|estructura|enlaces|conversion", '
+        '"message": "", "recommendation": ""}], '
+        '"headings": [{"level": 1, "text": "", "current": ""}]}\n'
+        "Contexto:\n%s" % (DEPRECATED_SIGNALS, json.dumps(ctx, ensure_ascii=False))
+    )
+    if with_meta:
+        extra = (
+            "\nAdemás propón título SEO y meta description para la página, con estas reglas:\n" + META_RULES +
+            "Añade al JSON las claves: \"seo_title\", \"meta_description\", \"focus_keyword\" y \"meta_reason\" "
+            "(1-2 frases: en qué búsqueda o problema te basas).\n"
+        )
+        prompt = prompt.replace("Contexto:\n", extra + "Contexto:\n", 1)
+    return prompt
+
+
+def manual_page_prompt(ctx):
+    """Prompt completo para pegar en un chat (ChatGPT, DeepSeek...) sin usar la API."""
+    return (SYSTEM + "\n\n" + page_audit_prompt(ctx, with_meta=True) +
+            "\n\nResponde SOLO con el objeto JSON, sin explicaciones ni bloques de código.")
+
+
+def parse_json(text):
+    return _parse_json(text)
+
+
 def _parse_json(text):
     text = text.strip()
     # Modelos "thinking" pueden incluir <think>...</think>
     text = re.sub(r'<think>[\s\S]*?</think>', '', text).strip()
+    text = re.sub(r'^```(?:json)?\s*|\s*```$', '', text).strip()  # respuestas pegadas desde un chat
     try:
         return json.loads(text)
     except ValueError:
