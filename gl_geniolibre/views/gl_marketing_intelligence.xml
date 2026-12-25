@@ -119,19 +119,18 @@
                        placeholder="@competidor, uno por línea. Luego toca «Investigar automáticamente»."/>
               </group>
               <field name="reference_ids">
-                <list editable="bottom">
-                  <field name="name"/>
+                <list>
+                  <field name="name" width="260px"/>
                   <field name="kind"/>
                   <field name="platform"/>
-                  <field name="url" widget="url"/>
-                  <field name="observed_on"/>
-                  <field name="views_count"/>
-                  <field name="engagement_count"/>
-                  <field name="notes"/>
-                  <field name="source_origin" readonly="1"/>
-                  <field name="video_analysis_state" readonly="1"/>
-                  <field name="video_analysis_current" readonly="1"/>
-                  <field name="synced_at" readonly="1"/>
+                  <field name="notes_short"/>
+                  <field name="views_count" optional="hide"/>
+                  <field name="engagement_count" string="Interacciones" optional="show"/>
+                  <field name="source_origin"/>
+                  <field name="url" widget="url" optional="hide"/>
+                  <field name="observed_on" optional="hide"/>
+                  <field name="video_analysis_state" optional="hide"/>
+                  <field name="synced_at" optional="hide"/>
                 </list>
                 <form string="Fuente">
                   <header>

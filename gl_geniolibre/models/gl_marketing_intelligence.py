@@ -2,6 +2,7 @@
 """Investigación de marketing sustentada en referencias aportadas por el equipo."""
 import hashlib
 import json
+from textwrap import shorten
 from urllib.parse import urlparse
 
 from odoo import api, fields, models, _
@@ -226,8 +227,14 @@ class GlMarketingReference(models.Model):
     url = fields.Char("URL de referencia")
     observed_on = fields.Date("Fecha observada", default=fields.Date.context_today)
     notes = fields.Text("Observación comprobable", required=True)
+    notes_short = fields.Char("Observación", compute="_compute_notes_short")
     views_count = fields.Integer("Visualizaciones reportadas")
     engagement_count = fields.Integer("Interacciones reportadas")
+
+    @api.depends("notes")
+    def _compute_notes_short(self):
+        for ref in self:
+            ref.notes_short = shorten(ref.notes or "", 110, placeholder="…")
 
     @api.constrains("url", "kind", "views_count", "engagement_count")
     def _check_reference(self):

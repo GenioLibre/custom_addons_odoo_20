@@ -156,3 +156,9 @@ class TestGlMarketingSocial(TransactionCase):
             "oportunidades": [], "recomendaciones": []})
         self.research.action_apply_report()
         self.assertIn("instagram.com/otro", self.research.report)
+
+    def test_sources_open_their_own_form(self):
+        arch = etree.fromstring(self.env.ref("gl_geniolibre.view_gl_marketing_intelligence_form").arch_db)
+        self.assertFalse(arch.xpath("//field[@name='reference_ids']/list/@editable"),
+                         "Una lista editable no deja llegar al análisis de cada fuente")
+        self.assertTrue(arch.xpath("//field[@name='reference_ids']/form//button[@name='action_analyze_video_ai']"))
