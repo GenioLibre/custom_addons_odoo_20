@@ -6,7 +6,7 @@ La investigación funciona en tres niveles:
 
 1. **Fase 1:** reunir referencias, producir informe en modo manual o por API de OpenAI, validar citas por ID y aprobarlo para el Creador de Contenido.
 2. **Fase 2:** descubrir referencias en YouTube Data API v3 o Google Trends RSS por tema y país, sin descargar medios ni consultar cuentas privadas. El cron semanal inicia desactivado.
-3. **Fase 3:** analizar individualmente referencias de videos y competidores usando transcripciones **aportadas** o notas visuales **aportadas**, identificar hooks/estructura/CTA y generar comparación documental. Los análisis vigentes alimentan el informe estratégico de la fase 1.
+3. **Fase 3:** analizar individualmente referencias de videos y competidores usando transcripciones **aportadas** o notas visuales **aportadas** e identificar hooks/estructura/CTA. Los análisis vigentes alimentan el informe estratégico de la fase 1.
 
 ### Limitaciones expresas
 
@@ -44,8 +44,7 @@ Las pruebas de `gl_geniolibre/tests` se etiquetan para ejecutarse después de in
 
 - Abrir una referencia existente. En la pestaña **Material del video**, incluir una transcripción facilitada por el equipo o la fuente autorizada y, si la hay, una descripción de recursos visuales observados.
 - Con la API Key de la IA puesta en Ajustes, pulsar **Analizar referencia con IA**. Comprobar que los campos de hook, estructura, CTA, formato, oportunidad y limitaciones **no inventen escenas ni datos**.
-- Usar **Comparar referencias** con al menos dos competidores/videos y revisar la comparación. El resultado es descriptivo, no un ranking.
-- Cambiar las notas o transcripción de una referencia para verificar que el análisis y la comparación queden marcados como **desactualizados**.
+- Cambiar las notas o transcripción de una referencia para verificar que el análisis quede marcado como **desactualizado**.
 
 ### C. Informe y uso en la parrilla (fase 1)
 
@@ -59,7 +58,6 @@ Las pruebas de `gl_geniolibre/tests` se etiquetan para ejecutarse después de in
 
 - JSON completo y validación de estructura.
 - Propagación del análisis de referencia al prompt general.
-- Comparación y detección de desactualización.
 - Rechazo de modificaciones de análisis tras aprobación.
 - Invalidación de informe aprobado cuando cambia material de referencia.
 - Filtrado de tendencias RSS por palabra clave y deduplicación por identificador externo.

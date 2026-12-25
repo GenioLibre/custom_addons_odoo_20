@@ -73,8 +73,6 @@ class TestMarketingCompetitors(TransactionCase):
         self.assertNotIn("99999", ref.notes, "Fuera del período")
         self.assertNotIn("PAGE-TOKEN", ref.notes)
         self.assertIn("Reel ganador", self.research._build_prompt())
-        self.research.action_compare_references()
-        self.assertIn("@tulipan_pe", self.research.comparison_report)
 
     def test_repeat_updates_and_removed_competitor_leaves(self):
         self.research._run_collection()

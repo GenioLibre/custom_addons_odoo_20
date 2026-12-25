@@ -35,9 +35,6 @@
     <field name="arch" type="xml">
       <form string="Inteligencia de Marketing">
         <header>
-          <button name="action_compare_references" type="object"
-                  string="Comparar referencias" class="btn-secondary"
-                  invisible="state != 'draft'"/>
           <button name="action_collect_research" type="object"
                   string="Investigar automáticamente" class="btn-primary"
                   help="Trae los datos, sin usar IA: métricas y anuncios del cliente, y los competidores de Instagram que escribiste. Pide solo los días que faltan. Los guarda en la tabla de Competencia, videos y tendencias. Sin fechas usa los últimos 90 días. Puedes repetirlo: actualiza y no toca lo que escribiste a mano."
@@ -197,10 +194,6 @@
                      placeholder="Pega aquí el JSON de la IA."/>
               <button name="action_apply_report" type="object" string="Aplicar JSON pegado"
                       class="btn-primary" invisible="state == 'approved' or not response_json"/>
-            </page>
-            <page string="Comparación de referencias">
-              <field name="comparison_current" readonly="1"/>
-              <field name="comparison_report" nolabel="1" readonly="1"/>
             </page>
             <page string="Informe estratégico">
               <field name="analyzed_at" readonly="1"/>

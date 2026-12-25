@@ -207,12 +207,6 @@ class GlMarketingReferenceVideoAnalysis(models.Model):
 class GlMarketingIntelligenceVideoAnalysis(models.Model):
     _inherit = "gl.marketing.intelligence"
 
-    comparison_report = fields.Text(
-        "Comparación de referencias", readonly=True, copy=False
-    )
-    comparison_fingerprint = fields.Char(readonly=True, copy=False)
-    comparison_current = fields.Boolean(compute="_compute_comparison_current")
-
     def _evidence(self):
         self.ensure_one()
         entries = super()._evidence()
@@ -241,74 +235,3 @@ class GlMarketingIntelligenceVideoAnalysis(models.Model):
             "No utilices análisis desactualizados. Cada conclusión debe citar los IDs "
             "de las fuentes correspondientes."
         )
-
-    def _comparison_hash(self):
-        self.ensure_one()
-        entries = [
-            item for item in self._evidence()
-            if item["tipo"] in ("competitor", "viral")
-        ]
-        return hashlib.sha256(
-            json.dumps(entries, ensure_ascii=False, sort_keys=True).encode("utf-8")
-        ).hexdigest()
-
-    @api.depends(
-        "comparison_fingerprint", "reference_ids", "reference_ids.video_input_fingerprint",
-        "reference_ids.video_result_json", "reference_ids.video_analysis_state",
-        "reference_ids.transcript_text", "reference_ids.transcript_origin",
-        "reference_ids.visual_description", "reference_ids.name", "reference_ids.kind",
-        "reference_ids.platform", "reference_ids.url", "reference_ids.observed_on",
-        "reference_ids.notes", "reference_ids.views_count",
-        "reference_ids.engagement_count",
-    )
-    def _compute_comparison_current(self):
-        for record in self:
-            record.comparison_current = (
-                bool(record.comparison_fingerprint)
-                and record.comparison_fingerprint == record._comparison_hash()
-            )
-
-    def action_compare_references(self):
-        self.ensure_one()
-        if self.state != "draft":
-            raise ValidationError(_("Reabre la investigación para comparar referencias."))
-        references = self.reference_ids.filtered(
-            lambda ref: ref.kind in ("competitor", "viral")
-        )
-        if len(references) < 2:
-            raise ValidationError(_("Agrega al menos dos referencias de competidores o videos."))
-        lines = [
-            "COMPARACIÓN DOCUMENTAL DE REFERENCIAS",
-            "Los datos no están normalizados entre plataformas. "
-            "No se interpreta volumen de vistas como viralidad, impacto o conversión.",
-        ]
-        for ref in references.sorted("id"):
-            lines.extend(["", "%s [%s] — %s" % (ref.name, ref.platform, ref.url or "Sin URL")])
-            lines.append("Observación: %s" % (ref.notes or "Sin observaciones"))
-            if ref.views_count:
-                lines.append("Visualizaciones reportadas: %s" % ref.views_count)
-            if ref.engagement_count:
-                lines.append("Interacciones reportadas: %s" % ref.engagement_count)
-            if ref.views_count and ref.engagement_count:
-                lines.append(
-                    "Interacciones/vistas (solo indicador descriptivo): %.2f%%" %
-                    (100.0 * ref.engagement_count / ref.views_count)
-                )
-            if ref.video_analysis_current and ref.video_result_json:
-                data = _parse_analysis_json(self.env, ref.video_result_json)
-                lines.append("Hook: %s" % data["hook"])
-                lines.append("Formato: %s" % data["formato"])
-                lines.append("CTA: %s" % data["cta"])
-                lines.append("Oportunidad: %s" % data["oportunidad"])
-            else:
-                lines.append("Análisis estructural: pendiente o desactualizado")
-        self.write({
-            "comparison_report": "\n".join(lines),
-            "comparison_fingerprint": self._comparison_hash(),
-        })
-        return {
-            "type": "ir.actions.client", "tag": "display_notification",
-            "params": {"title": _("Comparación preparada"),
-                       "message": _("Revisa las referencias y analiza la investigación con IA."),
-                       "type": "success", "next": {"type": "ir.actions.client", "tag": "reload"}},
-        }

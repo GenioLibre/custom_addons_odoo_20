@@ -54,15 +54,11 @@ class TestGlMarketingVideoAnalysis(TransactionCase):
         self.assertIn("analisis_estructurado", prompt)
         self.assertIn("Probar un video original", prompt)
 
-    def test_comparison_keeps_source_links_and_limitations(self):
+    def test_new_notes_make_the_analysis_stale(self):
         self._analyze_manually()
-        self.research.action_compare_references()
-        self.assertTrue(self.research.comparison_current)
-        self.assertIn(self.ref.url, self.research.comparison_report)
-        self.assertIn(self.competitor.url, self.research.comparison_report)
-        self.assertIn("indicador descriptivo", self.research.comparison_report)
-        self.competitor.notes = "Nueva información observada"
-        self.assertFalse(self.research.comparison_current)
+        self.ref.notes = "Nueva información observada"
+        self.assertFalse(self.ref.video_analysis_current)
+        self.assertIn('"analisis_estado": "desactualizado"', self.research._build_prompt())
 
     def test_analyze_with_mocked_api(self):
         with patch.object(
