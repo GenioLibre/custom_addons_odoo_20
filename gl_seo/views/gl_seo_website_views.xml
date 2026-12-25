@@ -35,7 +35,7 @@
         <field name="name">gl.seo.website.form</field>
         <field name="model">gl.seo.website</field>
         <field name="arch" type="xml">
-            <form>
+            <form class="gl_seo_form">
                 <header>
                     <button name="action_test_connection" type="object" string="Probar conexión WordPress"
                             class="btn-secondary" groups="gl_seo.group_gl_seo_manager"/>

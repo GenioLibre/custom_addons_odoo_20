@@ -60,7 +60,7 @@
         <field name="name">gl.seo.page.form</field>
         <field name="model">gl.seo.page</field>
         <field name="arch" type="xml">
-            <form create="false">
+            <form create="false" class="gl_seo_form">
                 <header>
                     <button name="action_ai_audit" type="object" string="Analizar con IA" class="btn-primary"
                             icon="auto_awesome" groups="gl_seo.group_gl_seo_manager"

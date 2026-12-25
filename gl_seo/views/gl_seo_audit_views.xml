@@ -23,7 +23,7 @@
         <field name="name">gl.seo.audit.form</field>
         <field name="model">gl.seo.audit</field>
         <field name="arch" type="xml">
-            <form create="false" edit="false">
+            <form create="false" edit="false" class="gl_seo_form">
                 <header>
                     <field name="state" widget="statusbar"/>
                 </header>

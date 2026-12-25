@@ -44,7 +44,7 @@
         <field name="name">gl.seo.proposal.form</field>
         <field name="model">gl.seo.proposal</field>
         <field name="arch" type="xml">
-            <form create="false">
+            <form create="false" class="gl_seo_form">
                 <header>
                     <button name="action_approve_and_apply" type="object" string="Aprobar y aplicar" class="btn-primary"
                             invisible="state != 'proposed'"/>

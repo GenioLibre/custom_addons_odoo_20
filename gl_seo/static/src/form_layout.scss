@@ -1,0 +1,7 @@
+// Formularios de GL SEO a todo el ancho (Odoo limita la hoja a ~1400px).
+.gl_seo_form .o_form_sheet_bg {
+    max-width: none;
+}
+.gl_seo_form .o_form_sheet_bg > .o_form_sheet {
+    max-width: none;
+}
