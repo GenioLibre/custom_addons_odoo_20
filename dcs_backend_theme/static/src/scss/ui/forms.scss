@@ -15,6 +15,17 @@
         background-color: var(--cbt-surface);
     }
 
+    // In a dialog the dialog is the card, and Odoo removes the sheet padding:
+    // a second card would stick to the labels and cut the notebook.
+    .modal & .o_form_sheet_bg,
+    .modal & .o_form_sheet_bg > .o_form_sheet,
+    .modal & .o_form_sheet_bg > div > .o_form_sheet {
+        border: 0 !important;
+        border-radius: 0;
+        box-shadow: none;
+        background-color: transparent;
+    }
+
     // Header bar with action buttons and the statusbar
     .o_form_statusbar {
         gap: .5rem;

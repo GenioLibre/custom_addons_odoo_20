@@ -13,7 +13,7 @@ services, registries and isolated patches. Per-user preferences are stored on
 ``res.users.settings`` and shipped with the session, so the theme costs no
 extra RPC at start-up.
 """,
-    "version": "20.0.1.0.0",
+    "version": "20.0.1.0.1",
     "category": "Themes/Backend",
     "author": "Ankit",
     "maintainer": "DevsCodespace",
