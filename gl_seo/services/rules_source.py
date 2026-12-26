@@ -56,9 +56,10 @@ def version_label():
                                               RULES_REVIEWED)
 
 
-def _get(url, params=None, timeout=20):
+def _get(url, params=None, timeout=20, token=None):
+    headers = dict(HEADERS, Authorization='Bearer %s' % token) if token else HEADERS
     try:
-        resp = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
+        resp = requests.get(url, params=params, headers=headers, timeout=timeout)
     except requests.RequestException as e:
         raise RulesSourceError('No se pudo conectar con GitHub: %s' % e)
     if resp.status_code in (403, 429) and resp.headers.get('X-RateLimit-Remaining') == '0':
@@ -68,7 +69,10 @@ def _get(url, params=None, timeout=20):
             mins = max(1, int((int(reset) - datetime.now().timestamp()) // 60) + 1)
             when = ' Vuelve a intentarlo en unos %s min.' % mins
         raise RulesSourceError('GitHub limitó las consultas desde la IP de este servidor (60 por hora sin '
-                               'cuenta, compartidas con otros programas del servidor).%s' % when)
+                               'cuenta, compartidas con otros programas del servidor).%s Para evitarlo, pon un token de GitHub '
+                               'en Ajustes > SEO > Reglas SEO (5000 por hora).' % when)
+    if resp.status_code == 401:
+        raise RulesSourceError('El token de GitHub no es válido o caducó. Revísalo en Ajustes > SEO > Reglas SEO.')
     if resp.status_code >= 400:
         try:
             msg = resp.json().get('message') or resp.text[:200]
@@ -78,13 +82,13 @@ def _get(url, params=None, timeout=20):
     return resp.json()
 
 
-def check_updates():
+def check_updates(token=None):
     """Compara la versión usada con la rama principal del proyecto original, en UNA sola consulta.
 
     Devuelve {'latest_date', 'latest_sha', 'ahead', 'changed': [{'path', 'review', 'status', 'url'}],
               'compare_url'}.
     """
-    data = _get('%s/compare/%s...%s' % (API, UPSTREAM_COMMIT, UPSTREAM_BRANCH))
+    data = _get('%s/compare/%s...%s' % (API, UPSTREAM_COMMIT, UPSTREAM_BRANCH), token=token)
     commits = data.get('commits') or []
     if commits:
         last = commits[-1]

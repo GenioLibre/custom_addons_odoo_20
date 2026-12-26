@@ -36,6 +36,10 @@ class ResConfigSettings(models.TransientModel):
     gl_seo_psi_api_key = fields.Char(string='API key PageSpeed Insights', config_parameter='gl_seo.psi_api_key',
                                      groups=MANAGER)
 
+    gl_seo_github_token = fields.Char(
+        string='Token de GitHub', config_parameter='gl_seo.github_token', groups=MANAGER,
+        help='Opcional. Sin token GitHub permite 60 consultas por hora por IP; con token, 5000. '
+             'Basta un token fine-grained sin permisos (solo lectura de repos públicos).')
     gl_seo_rules_version = fields.Char(string='Versión de las reglas', compute='_compute_gl_seo_rules',
                                        groups=MANAGER)
     gl_seo_rules_check_date = fields.Char(string='Última comprobación', compute='_compute_gl_seo_rules',
@@ -51,6 +55,10 @@ class ResConfigSettings(models.TransientModel):
 
     def action_gl_seo_check_rules(self):
         self.ensure_one()
+        # El botón no guarda los ajustes: el token escrito se usa igual.
+        icp = self.env['ir.config_parameter'].sudo()
+        if (self.gl_seo_github_token or '') != (icp.get_str('gl_seo.github_token') or ''):
+            icp.set_str('gl_seo.github_token', self.gl_seo_github_token or '')
         changed = self.env['gl.seo.website']._check_rules_source(raise_errors=True)
         return {
             'type': 'ir.actions.client', 'tag': 'display_notification',

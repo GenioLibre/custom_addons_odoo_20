@@ -23,6 +23,9 @@
                                     <field name="gl_seo_rules_version"/></div>
                                 <div class="row"><label for="gl_seo_rules_check_date" class="col-lg-4 o_light_label"/>
                                     <field name="gl_seo_rules_check_date"/></div>
+                                <div class="row"><label for="gl_seo_github_token" class="col-lg-4 o_light_label"/>
+                                    <field name="gl_seo_github_token" password="True"
+                                           placeholder="Opcional: github_pat_..."/></div>
                                 <div class="row mt8" invisible="not gl_seo_rules_check_result">
                                     <field name="gl_seo_rules_check_result" nolabel="1" class="text-break"/></div>
                             </div>

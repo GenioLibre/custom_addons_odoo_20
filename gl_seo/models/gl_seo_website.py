@@ -257,7 +257,7 @@ class GlSeoWebsite(models.Model):
         """
         icp = self.env['ir.config_parameter'].sudo()
         try:
-            res = rules_source.check_updates()
+            res = rules_source.check_updates(token=(icp.get_str('gl_seo.github_token') or '').strip() or None)
         except rules_source.RulesSourceError as e:
             if raise_errors:
                 raise UserError(str(e))
