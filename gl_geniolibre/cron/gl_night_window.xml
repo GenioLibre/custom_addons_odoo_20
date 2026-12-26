@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Se revisa en cada actualización: así también entran las tareas de módulos nuevos. -->
+    <function model="ir.cron" name="_gl_move_to_night"/>
+</odoo>

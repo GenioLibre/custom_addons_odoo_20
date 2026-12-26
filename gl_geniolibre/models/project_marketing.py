@@ -2159,14 +2159,18 @@ class ProjectMarketing(models.Model):
         return True
 
     @api.model
+    def _paid_refresh_timezone(self):
+        """La del administrador; sin zona configurada, la de la empresa o la de Perú."""
+        admin = self.env.ref("base.user_admin", raise_if_not_found=False)
+        try:
+            return ZoneInfo((admin and admin.tz) or self.env.company.partner_id.tz or "America/Lima")
+        except (ZoneInfoNotFoundError, ValueError):
+            return timezone.utc
+
+    @api.model
     def _paid_refresh_next_call(self, hour=23):
         """Próxima vez que sea esa hora en la zona horaria del administrador, en UTC."""
-        tz_name = self.env.ref("base.user_admin", raise_if_not_found=False).tz or self.env.company.partner_id.tz or "UTC"
-        try:
-            tz = ZoneInfo(tz_name)
-        except (ZoneInfoNotFoundError, ValueError):
-            tz = timezone.utc
-        local_now = datetime.now(tz)
+        local_now = datetime.now(self._paid_refresh_timezone())
         target = local_now.replace(hour=hour, minute=0, second=0, microsecond=0)
         if target <= local_now:
             target += timedelta(days=1)

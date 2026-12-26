@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': "GenioLibre - Custom Development",
-    'version': '20.0.1.8.2',
+    'version': '20.0.1.8.3',
     'author': 'GenioLibre, Cybrosys Techno Solutions',
 
     'summary': """
@@ -58,6 +58,7 @@
         'report/subscription_contract_templates.xml',
         'cron/gl_cron_jobs.xml',
         'cron/gl_marketing_discovery_cron.xml',
+        'cron/gl_night_window.xml',
     ],
     "assets": {
         "web.assets_backend": [

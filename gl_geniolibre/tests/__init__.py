@@ -17,3 +17,4 @@ from . import test_social_metrics
 from . import test_marketing_report
 from . import test_metrics_to_content
 from . import test_marketing_competitors
+from . import test_night_crons

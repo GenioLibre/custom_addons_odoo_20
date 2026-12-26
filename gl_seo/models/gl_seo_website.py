@@ -216,7 +216,9 @@ class GlSeoWebsite(models.Model):
     # ================================================================ cron
     @api.model
     def _cron_run_audits(self):
-        due = self.search([('connection_state', '=', 'ok'), ('next_audit_date', '<=', fields.Datetime.now())])
+        # Corre una vez al día: lo que vence en las próximas horas entra hoy, no mañana.
+        due = self.search([('connection_state', '=', 'ok'),
+                           ('next_audit_date', '<=', fields.Datetime.now() + timedelta(hours=12))])
         Cron = self.env['ir.cron']
         Cron._commit_progress(remaining=len(due))
         for site in due:
