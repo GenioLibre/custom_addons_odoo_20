@@ -8,7 +8,7 @@ cambiaron desde la versión que se usó (UPSTREAM_COMMIT).
 
 Al revisar y actualizar las reglas: cambiar UPSTREAM_COMMIT y UPSTREAM_DATE por la versión revisada.
 """
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import requests
 
@@ -44,6 +44,9 @@ API = 'https://api.github.com/repos/%s' % UPSTREAM_REPO
 HEADERS = {'Accept': 'application/vnd.github+json', 'User-Agent': 'gl-seo-odoo'}
 
 
+STATUS = {'modified': 'modificado', 'removed': 'eliminado', 'renamed': 'renombrado', 'added': 'nuevo'}
+
+
 class RulesSourceError(Exception):
     pass
 
@@ -58,37 +61,49 @@ def _get(url, params=None, timeout=20):
         resp = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
     except requests.RequestException as e:
         raise RulesSourceError('No se pudo conectar con GitHub: %s' % e)
-    if resp.status_code in (403, 429):
-        raise RulesSourceError('GitHub limitó las consultas (60 por hora sin cuenta). Inténtalo más tarde.')
+    if resp.status_code in (403, 429) and resp.headers.get('X-RateLimit-Remaining') == '0':
+        reset = resp.headers.get('X-RateLimit-Reset')
+        when = ''
+        if reset and reset.isdigit():
+            mins = max(1, int((int(reset) - datetime.now().timestamp()) // 60) + 1)
+            when = ' Vuelve a intentarlo en unos %s min.' % mins
+        raise RulesSourceError('GitHub limitó las consultas desde la IP de este servidor (60 por hora sin '
+                               'cuenta, compartidas con otros programas del servidor).%s' % when)
     if resp.status_code >= 400:
-        raise RulesSourceError('GitHub HTTP %s: %s' % (resp.status_code, resp.text[:200]))
+        try:
+            msg = resp.json().get('message') or resp.text[:200]
+        except ValueError:
+            msg = resp.text[:200]
+        raise RulesSourceError('GitHub HTTP %s: %s' % (resp.status_code, msg))
     return resp.json()
 
 
 def check_updates():
-    """Compara la versión usada con la rama principal del proyecto original.
+    """Compara la versión usada con la rama principal del proyecto original, en UNA sola consulta.
 
-    Devuelve {'latest_date', 'latest_sha', 'changed': [{'path', 'review', 'date', 'message', 'url'}],
+    Devuelve {'latest_date', 'latest_sha', 'ahead', 'changed': [{'path', 'review', 'status', 'url'}],
               'compare_url'}.
     """
-    head = _get('%s/commits/%s' % (API, UPSTREAM_BRANCH))
-    since = (datetime.fromisoformat(UPSTREAM_DATE) + timedelta(seconds=1)).strftime('%Y-%m-%dT%H:%M:%SZ')
-    changed = []
-    for path, review in TRACKED.items():
-        commits = _get('%s/commits' % API, params={'path': path, 'since': since, 'sha': UPSTREAM_BRANCH,
-                                                   'per_page': 5})
-        commits = [c for c in commits if c.get('sha') != UPSTREAM_COMMIT]
-        if commits:
-            last = commits[0]
-            changed.append({
-                'path': path, 'review': review, 'count': len(commits),
-                'date': ((last.get('commit') or {}).get('committer') or {}).get('date', '')[:10],
-                'message': ((last.get('commit') or {}).get('message') or '').splitlines()[0][:120],
-                'url': 'https://github.com/%s/commits/%s/%s' % (UPSTREAM_REPO, UPSTREAM_BRANCH, path),
-            })
+    data = _get('%s/compare/%s...%s' % (API, UPSTREAM_COMMIT, UPSTREAM_BRANCH))
+    commits = data.get('commits') or []
+    if commits:
+        last = commits[-1]
+        latest_sha = last.get('sha') or ''
+        latest_date = ((last.get('commit') or {}).get('committer') or {}).get('date', '')
+    else:
+        latest_sha, latest_date = UPSTREAM_COMMIT, UPSTREAM_DATE
+    files = {}
+    for f in data.get('files') or []:
+        files[f.get('filename')] = f.get('status') or 'modified'
+        if f.get('previous_filename'):
+            files[f['previous_filename']] = 'renamed'
+    changed = [{'path': path, 'review': review, 'status': files[path],
+                'url': 'https://github.com/%s/commits/%s/%s' % (UPSTREAM_REPO, UPSTREAM_BRANCH, path)}
+               for path, review in TRACKED.items() if path in files]
     return {
-        'latest_sha': (head.get('sha') or '')[:7],
-        'latest_date': ((head.get('commit') or {}).get('committer') or {}).get('date', '')[:10],
+        'latest_sha': latest_sha[:7],
+        'latest_date': latest_date[:10],
+        'ahead': data.get('ahead_by') or 0,
         'changed': changed,
         'compare_url': 'https://github.com/%s/compare/%s...%s' % (UPSTREAM_REPO, UPSTREAM_COMMIT[:12],
                                                                   UPSTREAM_BRANCH),
@@ -96,13 +111,14 @@ def check_updates():
 
 
 def format_report(res):
-    lines = ['Proyecto original: última versión %s (%s).' % (res['latest_sha'], res['latest_date'])]
+    lines = ['Proyecto original: última versión %s (%s), %s cambio(s) desde la nuestra.' % (
+        res['latest_sha'], res['latest_date'], res.get('ahead', 0))]
     if not res['changed']:
         lines.append('Ningún archivo de los que salen nuestras reglas cambió: no hay nada que revisar.')
     else:
         lines.append('Cambiaron %d archivo(s) de los que salen nuestras reglas:' % len(res['changed']))
         for c in res['changed']:
-            lines.append('- %s (%s, %d cambio(s): "%s")\n  Revisar en gl_seo: %s\n  %s' % (
-                c['path'].split('/')[-1], c['date'], c['count'], c['message'], c['review'], c['url']))
+            lines.append('- %s (%s)\n  Revisar en gl_seo: %s\n  %s' % (
+                c['path'].split('/')[-1], STATUS.get(c['status'], c['status']), c['review'], c['url']))
         lines.append('Comparación completa: %s' % res['compare_url'])
     return '\n'.join(lines)
