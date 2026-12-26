@@ -3,9 +3,12 @@
 import json
 from unittest.mock import patch
 
+from lxml import etree
+
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
+from odoo.tools.safe_eval import safe_eval
 
 
 @tagged("post_install", "-at_install")
@@ -59,6 +62,22 @@ class TestGlMarketingVideoAnalysis(TransactionCase):
         self.ref.notes = "Nueva información observada"
         self.assertFalse(self.ref.video_analysis_current)
         self.assertIn('"analisis_estado": "desactualizado"', self.research._build_prompt())
+
+    def test_video_tabs_only_for_videos(self):
+        arch = etree.fromstring(self.env.ref("gl_geniolibre.view_gl_marketing_intelligence_form").arch_db)
+        form, = arch.xpath("//field[@name='reference_ids']/form")
+        rule = form.find(".//notebook").get("invisible")
+        self.assertIn(f"({rule})", form.xpath(".//button[@name='action_analyze_video_ai']/@invisible")[0])
+
+        def hidden(**values):
+            return bool(safe_eval(rule, {
+                "kind": "competitor", "video_analysis_state": "pending", "transcript_text": False,
+                "visual_description": False, **values}))
+        self.assertTrue(hidden())
+        self.assertTrue(hidden(kind="trend"))
+        self.assertFalse(hidden(kind="viral"))
+        self.assertFalse(hidden(transcript_text="Hola"), "Lo ya cargado no se esconde")
+        self.assertFalse(hidden(video_analysis_state="analyzed"))
 
     def test_analyze_with_mocked_api(self):
         with patch.object(

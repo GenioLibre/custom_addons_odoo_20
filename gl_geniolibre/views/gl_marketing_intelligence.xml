@@ -131,7 +131,7 @@
                   <header>
                     <button name="action_analyze_video_ai" type="object"
                             string="Analizar referencia con IA" class="btn-primary"
-                            invisible="research_state != 'draft'"/>
+                            invisible="research_state != 'draft' or (kind != 'viral' and video_analysis_state != 'analyzed' and not transcript_text and not visual_description)"/>
                   </header>
                   <sheet>
                     <field name="research_state" invisible="1"/>
@@ -149,7 +149,8 @@
                     <field name="external_id" readonly="1"/>
                     <field name="synced_at" readonly="1"/>
                     </group>
-                    <notebook>
+                    <!-- Solo para videos; si otra fuente ya tenía material o análisis, se sigue viendo. -->
+                    <notebook invisible="kind != 'viral' and video_analysis_state != 'analyzed' and not transcript_text and not visual_description">
                       <page string="Material del video">
                         <group>
                           <field name="transcript_origin"/>

@@ -221,6 +221,7 @@ class GlMarketingReference(models.Model):
         [("competitor", "Competidor"), ("viral", "Video destacado"), ("trend", "Tendencia"),
          ("audience", "Pregunta o comentario"), ("internal", "Métrica propia")],
         required=True, default="competitor", string="Tipo",
+        help="Video destacado: un video concreto, tuyo o de un competidor. Muestra las pestañas para analizarlo.",
     )
     platform = fields.Selection(
         [("instagram", "Instagram"), ("tiktok", "TikTok"), ("youtube", "YouTube"),
