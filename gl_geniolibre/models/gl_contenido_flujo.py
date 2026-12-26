@@ -79,7 +79,7 @@ class GeneradorContenidoFlujo(models.Model):
     etapa = fields.Selection([
         ("ideas", "Creación de Ideas"),
         ("reunion", "Reunión con Cliente"),
-        ("refinar", "Perfeccionamiento"),
+        ("refinar", "Refinamiento"),
         ("publicaciones", "Publicaciones Listas"),
     ], string="Etapa", default="ideas", group_expand="_expand_etapas")
 
@@ -140,6 +140,7 @@ class GeneradorContenidoFlujo(models.Model):
 
     copiar_prompts = fields.Boolean(compute="_compute_screen_settings")
     mostrar_chatter = fields.Boolean(compute="_compute_screen_settings")
+    avance = fields.Char("Avance", compute="_compute_avance")
     # Respuestas de texto simple: se pegan directo en su campo, sin paso de aplicar.
     prompt_festivos = fields.Text(compute="_compute_prompt_festivos")
     prompt_instrucciones = fields.Text(compute="_compute_prompt_instrucciones")
@@ -160,6 +161,14 @@ class GeneradorContenidoFlujo(models.Model):
         params = self.env["ir.config_parameter"].sudo()
         self.copiar_prompts = params.get_bool("chatgpt.copiar_prompts")
         self.mostrar_chatter = params.get_bool("gl_marketing.mostrar_chatter")
+
+    @api.depends("publicacion_ids.aprobado", "publicacion_ids.es_historia", "plan_historia")
+    def _compute_avance(self):
+        for rec in self:
+            pubs = rec.publicacion_ids
+            rec.avance = "Aprobadas: %d de %d · Historias: %d de %d" % (
+                len(pubs.filtered("aprobado")), len(pubs),
+                len(pubs.filtered("es_historia")), rec.plan_historia)
 
     _CONTENT_TYPE_ALIASES = {
         "post": "post",
@@ -581,7 +590,7 @@ class GeneradorContenidoFlujo(models.Model):
         selected = len(record.publicacion_ids.filtered(lambda p: p.es_historia))
         if selected != expected:
             raise ValidationError(
-                f"Debes seleccionar exactamente {expected} publicaciones como historias en perfeccionamiento. "
+                f"Debes seleccionar exactamente {expected} publicaciones como historias en Refinamiento. "
                 f"Actualmente hay {selected} seleccionadas."
             )
 
@@ -908,10 +917,8 @@ class GeneradorContenidoFlujo(models.Model):
                 "message": "Prompt optimizado usando feedback y cambios específicos. Actualizando vista...",
                 "sticky": True,
                 "type": "success",
-                "next": {
-                    "type": "ir.actions.client",
-                    "tag": "reload",
-                },
+                # Refresca sin recargar la página: así no se pierde la pestaña abierta.
+                "next": {"type": "ir.actions.act_window_close"},
             },
         }
 
@@ -1064,6 +1071,19 @@ class GeneradorContenidoFlujo(models.Model):
             "context": {
                 "search_default_project_id": self[:1].project_id.id if self[:1].project_id else False,
             },
+        }
+
+    def action_ver_tareas(self):
+        """Las tareas de este plan; los planes antiguos no las guardaban y muestran las del proyecto."""
+        self.ensure_one()
+        tasks = self.publicacion_ids.tarea_id | self.publicacion_ids.tarea_historia_id
+        return {
+            "type": "ir.actions.act_window",
+            "res_model": "project.task",
+            "view_mode": "kanban,list,form",
+            "name": "Tareas del plan" if tasks else "Tareas del Proyecto",
+            "domain": [("id", "in", tasks.ids)] if tasks else [("project_id", "=", self.project_id.id)],
+            "context": {"default_project_id": self.project_id.id},
         }
 
     def action_aprobar_todas(self):
@@ -1288,12 +1308,10 @@ class GeneradorContenidoFlujo(models.Model):
             "tag": "display_notification",
             "params": {
                 "title": "✅ Prompt IA generado",
-                "message": "Prompt generado sin redundancias (DRY). Actualizando la vista...",
+                "message": "Cópialo, pega la respuesta JSON de la IA y aplícala.",
                 "sticky": False,
                 "type": "success",
-                "next": {
-                    "type": "ir.actions.client",
-                    "tag": "reload"
-                },
+                # Refresca sin recargar la página: así no se pierde la pestaña abierta.
+                "next": {"type": "ir.actions.act_window_close"},
             },
         }

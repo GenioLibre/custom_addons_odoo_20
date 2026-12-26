@@ -148,20 +148,6 @@
                                 string="Volver a generar con IA" class="btn-primary"
                                 confirm="Se reemplazan las propuestas actuales por otras nuevas. ¿Continuar?"
                                 invisible="etapa != 'ideas' or not publicacion_ids"/>
-                        <button name="action_preparar_prompt" type="object" string="Preparar prompt"
-                                class="btn-secondary" invisible="etapa != 'ideas' or not copiar_prompts"/>
-                        <button name="crear_ideas" type="object" string="Crear propuestas desde JSON"
-                                class="btn-secondary"
-                                invisible="etapa != 'ideas' or publicacion_ids or not promtp_respuesta or not copiar_prompts"/>
-                        <button name="crear_ideas" type="object" string="Reemplazar propuestas desde JSON"
-                                class="btn-secondary"
-                                confirm="Se reemplazan las propuestas actuales por las del JSON. ¿Continuar?"
-                                invisible="etapa != 'ideas' or not publicacion_ids or not promtp_respuesta or not copiar_prompts"/>
-                        <button name="generate_prompt_reunion" type="object" string="Preparar prompt"
-                                class="btn-secondary" invisible="etapa != 'reunion' or not copiar_prompts"/>
-                        <button name="aceptar_refinamiento" type="object" string="Aplicar JSON pegado"
-                                class="btn-secondary"
-                                invisible="etapa != 'reunion' or not promtp_respuesta_refinamiento or not copiar_prompts"/>
                         <button name="etapa_perfeccionamiento"
                                 type="object"
                                 string="Pasar a Refinamiento"
@@ -253,15 +239,19 @@
                         </page>
 
                         <page string="Prompt para copiar" invisible="not copiar_prompts">
-                            <group>
-                                <field name="promtp_ideas" nolabel="1" colspan="2" widget="CopyClipboardButton" string="Copiar prompt"/>
-                                <field name="promtp_ideas" nolabel="1" colspan="2" readonly="1"/>
-                            </group>
+                            <button name="action_preparar_prompt" type="object" string="Preparar prompt"
+                                    class="btn-primary me-2"/>
+                            <field name="promtp_ideas" nolabel="1" widget="CopyClipboardButton" string="Copiar prompt" options="{'btn_class': 'secondary'}"/>
+                            <field name="promtp_ideas" nolabel="1" readonly="1"/>
                         </page>
                         <page string="Pegar respuesta" invisible="not copiar_prompts">
-                            <group>
-                                <field name="promtp_respuesta" nolabel="1" colspan="2" placeholder="Pega aquí el JSON de la IA."/>
-                            </group>
+                            <field name="promtp_respuesta" nolabel="1" placeholder="Pega aquí el JSON de la IA."/>
+                            <button name="crear_ideas" type="object" string="Crear propuestas"
+                                    class="btn-primary" invisible="publicacion_ids or not promtp_respuesta"/>
+                            <button name="crear_ideas" type="object" string="Reemplazar propuestas"
+                                    class="btn-primary"
+                                    confirm="Se reemplazan las propuestas actuales por las del JSON. ¿Continuar?"
+                                    invisible="not publicacion_ids or not promtp_respuesta"/>
                         </page>
                     </notebook>
 
@@ -278,6 +268,7 @@
                                 <field name="anotaciones_cliente"
                                        placeholder="Escríbelas, genéralas con IA o pega aquí su respuesta."/>
                                 <separator string="Propuestas de Publicaciones"/>
+                                <field name="avance"/>
                                 <field name="publicacion_ids" nolabel="1" colspan="2"/>
                                 <button colspan="2" name="ver_calendario"
                                         type="object"
@@ -289,19 +280,20 @@
                             </group>
                         </page>
                         <page string="Prompt para copiar" invisible="not copiar_prompts">
-                            <group>
-                                <field name="promtp_refinamiento" nolabel="1" colspan="2" widget="CopyClipboardButton" string="Copiar prompt"/>
-                                <field name="promtp_refinamiento" nolabel="1" colspan="2" readonly="1"/>
-                            </group>
+                            <button name="generate_prompt_reunion" type="object" string="Preparar prompt"
+                                    class="btn-primary me-2"/>
+                            <field name="promtp_refinamiento" nolabel="1" widget="CopyClipboardButton" string="Copiar prompt" options="{'btn_class': 'secondary'}"/>
+                            <field name="promtp_refinamiento" nolabel="1" readonly="1"/>
                         </page>
                         <page string="Pegar respuesta" invisible="not copiar_prompts">
-                            <group>
-                                <field name="promtp_respuesta_refinamiento" nolabel="1" colspan="2" placeholder="Pega aquí el JSON de la IA."/>
-                            </group>
+                            <field name="promtp_respuesta_refinamiento" nolabel="1" placeholder="Pega aquí el JSON de la IA."/>
+                            <button name="aceptar_refinamiento" type="object" string="Aplicar JSON pegado"
+                                    class="btn-primary" invisible="not promtp_respuesta_refinamiento"/>
                         </page>
                     </notebook>
                     <!-- 🟧 Etapa: Refinamiento -->
                     <group string="Refinamiento" invisible="etapa != 'refinar'">
+                        <field name="avance"/>
                         <button colspan="2" name="action_aprobar_todas" type="object" string="Aprobar todas"
                                 class="btn-secondary" icon="check"/>
                         <field name="publicacion_ids" nolabel="1" colspan="2" create="false"/>
@@ -313,25 +305,13 @@
 
                     </group>
                     <!-- 🟥 Etapa: Publicaciones -->
-                    <group string="Publicaciones" invisible="etapa != 'publicaciones'">
-                        <div style="text-align:center;padding:50px;">
-                            <h2 style="font-weight:600; color:#2c3e50; margin-bottom:12px;">
-                                🎯 El proceso de generación de contenido ha concluido
-                            </h2>
-                            <p style="font-size:15px; color:#6c757d; margin-bottom:25px;">
-                                Todas las ideas y publicaciones han sido generadas con éxito.
-                                Puedes revisar las tareas creadas dentro del proyecto asignado.
-                            </p>
-
-                            <button type="action"
-                                    name="%(project.action_view_task)d"
-                                    context="{'search_default_project_id': project_id, 'default_project_id': project_id}"
-                                    class="btn btn-primary btn-lg"
-                                    style="padding:14px 35px; font-size:16px; border-radius:8px;">🔗 Ver proyecto
-                            </button>
-
+                    <div invisible="etapa != 'publicaciones'">
+                        <div class="alert alert-success d-flex align-items-center justify-content-between gap-3" role="status">
+                            <span><strong>Plan listo.</strong> Ya hay una tarea por cada publicación e historia.</span>
+                            <button name="action_ver_tareas" type="object" string="Ver tareas" class="btn-primary"/>
                         </div>
-                    </group>
+                        <field name="publicacion_ids" readonly="1"/>
+                    </div>
 
                     <!-- Dentro de la hoja queda siempre abajo; fuera, Odoo lo pone al costado. -->
                     <chatter invisible="not mostrar_chatter"/>

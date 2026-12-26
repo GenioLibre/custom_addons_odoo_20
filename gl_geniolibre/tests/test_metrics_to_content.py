@@ -270,3 +270,22 @@ class TestMetricsToContent(TransactionCase):
         self.flow.generar_tareas()
         self.assertEqual(self.env["project.task"].search_count([("project_id", "=", self.project.id)]), 4)
         self.assertEqual(self.flow.publicacion_ids.tarea_id | self.flow.publicacion_ids.tarea_historia_id, tasks)
+        Task = self.env["project.task"]
+        other = Task.create({"name": "Ajena", "project_id": self.project.id})
+        self.assertEqual(Task.search(self.flow.action_ver_tareas()["domain"]), tasks, "Solo las de este plan")
+        self.flow.publicacion_ids.write({"tarea_id": False, "tarea_historia_id": False})
+        self.assertIn(other, Task.search(self.flow.action_ver_tareas()["domain"]), "Plan antiguo: las del proyecto")
+
+    def test_progress(self):
+        self.flow.promtp_respuesta = self._answer("post", "reel")
+        self.flow.crear_ideas()
+        self.assertEqual(self.flow.avance, "Aprobadas: 0 de 2 · Historias: 0 de 1")
+        self.flow.publicacion_ids[0].write({"aprobado": True, "es_historia": True})
+        self.assertEqual(self.flow.avance, "Aprobadas: 1 de 2 · Historias: 1 de 1")
+
+    def test_prepare_prompt_keeps_the_tab(self):
+        close = {"type": "ir.actions.act_window_close"}
+        self.assertEqual(self.flow.action_preparar_prompt()["params"]["next"], close)
+        self.flow.promtp_respuesta = self._answer("post", "reel")
+        self.flow.crear_ideas()
+        self.assertEqual(self.flow.generate_prompt_reunion()["params"]["next"], close)
