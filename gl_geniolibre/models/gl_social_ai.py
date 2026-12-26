@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Resumen de Métricas Sociales para la IA. Lo usan Inteligencia de Marketing y el
 Creador de Contenido, para que los dos trabajen con los mismos números guardados."""
+import json
 import time
 from datetime import timedelta
 
@@ -70,6 +71,52 @@ class GlSocialDailyAi(models.Model):
             "periodo": {"inicio": fields.Date.to_string(date_from), "fin": fields.Date.to_string(date_to)},
             "notas": AI_NOTES, "redes": result, "anuncios": ads,
         }
+
+    @api.model
+    def _ai_text(self, data):
+        """El mismo resumen en texto corto: cada nombre de métrica se escribe una vez, sin perder datos."""
+        def dump(value):
+            return json.dumps(value, ensure_ascii=False)
+
+        def pairs(values):
+            return ", ".join(f"{key} {value if isinstance(value, (int, float)) else dump(value)}"
+                             for key, value in values.items())
+
+        def table(rows, columns):
+            """Una fila por línea. El guion es "sin dato"; el texto libre va al final."""
+            lines = [" | ".join(columns)]
+            for row in rows:
+                lines.append(" | ".join("-" if row.get(col) in (None, False, "") and row.get(col) != 0
+                                        else str(row[col]) for col in columns))
+            return lines
+
+        lines = [f"Periodo: {data['periodo']['inicio']} a {data['periodo']['fin']}"]
+        lines += [f"- {note}" for note in data["notas"]]
+        lines.append("- En las tablas, un guion (-) es sin dato.")
+        for network, section in data["redes"].items():
+            section = dict(section)
+            lines += ["", f"[{network}] {section.pop('publicaciones')} publicaciones; "
+                          f"{section.pop('dias_con_datos')} días con datos"]
+            for key, value in section.items():
+                if key in ("mejores_publicaciones", "publicaciones_mas_flojas"):
+                    known = [metric for metric in POST_METRICS if any(metric in row for row in value)]
+                    lines += [f"{key}:", *table(value, ["fecha", "tipo", *known, "texto"])]
+                elif key in ("por_tipo", "por_dia_semana", "por_hora"):
+                    lines.append(f"{key} (publicaciones/views_promedio/interactions_promedio): " + "; ".join(
+                        f"{name} " + "/".join(str(stats.get(k, "-")) for k in (
+                            "publicaciones", "views_promedio", "interactions_promedio"))
+                        for name, stats in value.items()))
+                else:
+                    lines.append(f"{key}: " + (pairs(value) if isinstance(value, dict) else dump(value)))
+        for source, section in data["anuncios"].items():
+            lines += ["", f"[anuncios {source}]"]
+            for key, value in section.items():
+                if value and isinstance(value, list) and all(isinstance(row, dict) for row in value):
+                    columns = list(dict.fromkeys(col for row in value for col in row))
+                    lines += [f"{key}:", *table(value, columns)]
+                elif value:
+                    lines.append(f"{key}: " + (pairs(value) if isinstance(value, dict) else dump(value)))
+        return "\n".join(lines)
 
     @api.model
     def _ai_local(self, post):

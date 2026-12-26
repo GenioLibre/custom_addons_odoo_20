@@ -820,101 +820,75 @@ class GeneradorContenidoFlujo(models.Model):
             },
         }
 
+    @staticmethod
+    def _prompt_section(title, values):
+        """Una línea por dato. Lo vacío no se envía: no le dice nada a la IA."""
+        lines = [f"- {label}: {str(value).strip()}" for label, value in values if str(value or "").strip()]
+        return f"{title}\n" + "\n".join(lines) + "\n\n" if lines else ""
+
+    def _prompt_client(self):
+        self.ensure_one()
+        partner = self.partner_id
+        language = (partner.lang or "es_ES").split("_")[0]
+
+        def label(name):
+            return dict(self._fields[name]._description_selection(self.env)).get(self[name])
+
+        return self._prompt_section("CLIENTE", [
+            ("Nombre", partner.name), ("Industria", self.industria),
+            ("Público objetivo", self.publico_objetivo),
+            ("Orientación", label("orientacion_comunicacion")), ("Tono", label("tono_comunicacion")),
+            ("Usar", self.usar), ("Evitar", self.evitar),
+            ("Idioma", {"es": "español", "en": "inglés"}.get(language, language)),
+            ("Ubicación", f"{partner.city or 'Lima'}, {partner.country_id.name or 'Perú'}"),
+        ])
+
     def generate_prompt_reunion(self):
         for record in self:
-            # --- Filtrar publicaciones no aprobadas ---
             publicaciones = record.publicacion_ids.filtered(lambda p: not p.aprobado)
-
             if not publicaciones:
                 raise ValidationError("No hay publicaciones pendientes de refinamiento.")
 
-            # --- Armar JSON de publicaciones a refinar ---
-            publicaciones_data = []
+            filas = []
             for pub in publicaciones:
-                publicaciones_data.append({
-                    "id": pub.id,
-                    "titulo": pub.titulo or "",
-                    "tipo": pub.tipo or "",
-                    "descripcion": (pub.descripcion or "").strip(),
-                    "texto_en_diseno": (pub.texto_en_diseno or "").strip(),
-                    "copy": (pub.copy or "").strip(),
-                    "hashtags": (pub.hashtags or "").split() if pub.hashtags else [],
-                    "recomendaciones": (pub.recomendaciones or "").strip(),
-                    "cambios": (pub.cambios or "").strip(),
-                })
+                fila = {
+                    "id": pub.id, "titulo": pub.titulo, "tipo": pub.tipo, "descripcion": pub.descripcion,
+                    "texto_en_diseno": pub.texto_en_diseno, "copy": pub.copy,
+                    "hashtags": (pub.hashtags or "").split(), "recomendaciones": pub.recomendaciones,
+                    "cambios": pub.cambios,
+                }
+                filas.append(json.dumps(
+                    {key: value.strip() if isinstance(value, str) else value for key, value in fila.items() if value},
+                    ensure_ascii=False))
 
-            # --- Construcción del JSON base (respetando tu contexto creativo completo) ---
-            partner = record.partner_id
-            idioma = (partner.lang or "es_ES").split("_")[0]
-            pais = partner.country_id.name or "Perú"
-            ciudad = partner.city or "Lima"
-
-            data = {
-                "cliente": {
-                    "nombre": record.partner_id.name if record.partner_id else "",
-                    "industria": record.industria or "",
-                },
-                "contexto_creativo": {
-                    "usar": (record.usar or "").strip(),
-                    "evitar": (record.evitar or "").strip(),  # Reglas: quedan solo aquí (no se repiten en Condiciones)
-                    "orientacion": record.orientacion_comunicacion or "",
-                    "tono": record.tono_comunicacion or "",
-                    "publico_objetivo": (record.publico_objetivo or "").strip(),
-                    "idioma": idioma,
-                    "ubicacion": {
-                        "ciudad": ciudad,
-                        "pais": pais
-                    },
-                },
-                "feedback_cliente": (record.feedback_cliente or "").strip(),
-                "anotaciones_cliente": (record.anotaciones_cliente or "").strip(),
-                "publicaciones_a_refinar": publicaciones_data,
-            }
-
-            # --- Compactar JSON ---
-            json_base = json.dumps(data, ensure_ascii=False, indent=2)
-
-            prompt = ("Eres un agente de marketing especializado en el sector indicado.\n"
-                      "Lee el siguiente JSON y úsalo como única fuente de verdad.\n"
-                      "No reescribas ni resumas el JSON. No inventes información.\n\n"
-                      f"{json_base}\n\n"
-                      "Tarea:\n"
-                      "Refina únicamente las publicaciones listadas en `publicaciones_a_refinar`, "
-                      "mejorando redacción, claridad y coherencia, sin cambiar la estrategia base.\n\n"
-                      "Devuelve ÚNICAMENTE un JSON con la MISMA estructura de `publicaciones_a_refinar`:\n"
-                      "[\n"
-                      "  {\n"
-                      "    \"id\": int,\n"
-                      "    \"titulo\": \"string\",\n"
-                      "    \"tipo\": \"post | reel | story | carrusel\",\n"
-                      "    \"descripcion\": \"Texto mejorado y más claro\",\n"
-                      "    \"texto_en_diseno\": \"Frase optimizada para diseño\",\n"
-                      "    \"copy\": \"Copy refinado en formato AIDA (sin marcadores)\",\n"
-                      "    \"hashtags\": [\"#hashtag1\", \"#hashtag2\"],\n"
-                      "    \"recomendaciones\": \"Sugerencias visuales o de tono actualizadas\"\n"
-                      "  }\n"
-                      "]\n\n"
-                      "Reglas obligatorias (orden de prioridad):\n"
-                      "1) Aplica primero el campo `cambios` de cada publicación. Son instrucciones específicas y prioritarias.\n"
-                      "2) Luego aplica `anotaciones_cliente` si afectan a esas publicaciones.\n"
-                      "3) Luego considera `feedback_cliente` como guía general.\n"
-                      "4) Mantén coherencia total con `contexto_creativo` (usar, evitar, tono, orientación, idioma, público).\n\n"
-                      "Restricciones:\n"
-                      "- No modifiques el `id`.\n"
-                      "- No cambies el `tipo` de publicación salvo que el campo `cambios` lo indique explícitamente.\n"
-                      "- No rehagas la idea desde cero: esto es un REFINAMIENTO.\n"
-                      "- Usa formato AIDA en el `copy` sin escribir los nombres de las etapas.\n"
-                      "- Hashtags en minúsculas y sin duplicados.\n"
-                      "- El campo `texto_en_diseno` es TEXTO VISUAL, no copy.\n"
-                      "- Devuelve solo el JSON final, sin explicaciones.")
-
-            record.promtp_refinamiento = prompt
+            record.promtp_refinamiento = (
+                f"Eres especialista en marketing de {record.industria or 'la industria del cliente'}. "
+                "Usa solo los datos de abajo; no inventes información.\n\n"
+                + record._prompt_client()
+                + record._prompt_section("REUNIÓN", [
+                    ("Feedback del cliente", record.feedback_cliente),
+                    ("Anotaciones", record.anotaciones_cliente),
+                ])
+                + "PUBLICACIONES A REFINAR (una por línea)\n" + "\n".join(filas) + "\n\n"
+                "TAREA\n"
+                "Refina solo esas publicaciones: mejora redacción, claridad y coherencia sin rehacer la idea.\n"
+                "Orden de prioridad: 1) `cambios` de cada publicación, 2) Anotaciones, 3) Feedback del cliente.\n\n"
+                "REGLAS\n"
+                "- Mantén el `id`. Cambia el `tipo` solo si `cambios` lo pide.\n"
+                "- Respeta todo lo indicado en CLIENTE.\n"
+                "- `copy`: AIDA sin escribir los nombres de las etapas.\n"
+                "- `texto_en_diseno`: texto visual de la pieza, no copy.\n"
+                "- Hashtags en minúsculas y sin duplicados.\n\n"
+                "Responde SOLO este JSON, sin explicaciones:\n"
+                '[{"id": 1, "titulo": "", "tipo": "post | reel | story | carrusel", "descripcion": "", '
+                '"texto_en_diseno": "", "copy": "", "hashtags": ["#uno"], "recomendaciones": ""}]'
+            )
         return {
             "type": "ir.actions.client",
             "tag": "display_notification",
             "params": {
                 "title": "✅ Refinamiento generado",
-                "message": "Prompt optimizado usando feedback y cambios específicos. Actualizando vista...",
+                "message": "Cópialo, pega la respuesta JSON de la IA y aplícala.",
                 "sticky": True,
                 "type": "success",
                 # Refresca sin recargar la página: así no se pierde la pestaña abierta.
@@ -1153,35 +1127,15 @@ class GeneradorContenidoFlujo(models.Model):
         }
 
     def generate_prompt(self):
+        def unique_lines(text):
+            lines = [line.strip() for line in (text or "").splitlines()]
+            return "; ".join(dict.fromkeys(line for line in lines if line))
 
-        def _safe_date_str(d):
-            try:
-                return d.isoformat() if d else ""
-            except (AttributeError, ValueError, TypeError):
-                return ""
-
-        def _dedup_lines(s: str) -> str:
-            """Multiline -> quita vacías, deduplica y conserva orden."""
-            if not s:
-                return ""
-            seen, out = set(), []
-            for line in (s.replace("\r", "").split("\n")):
-                line = line.strip()
-                if not line:
-                    continue
-                if line not in seen:
-                    seen.add(line)
-                    out.append(line)
-            return "\n".join(out)
-
-        def _guia_por_nivel(nivel: str) -> str:
-            nivel = (nivel or "balanceado").strip().lower()
-            return {
-                "minimalista": "Redacción compacta y directa. Explica lo esencial. AIDA conciso y CTA claro.",
-                "balanceado": "Redacción equilibrada: informa y persuade sin redundancias. AIDA claro y natural.",
-                "detallado": "Redacción más explicativa. Aporta contexto y resuelve dudas comunes. AIDA más desarrollado.",
-            }.get(nivel, "Redacción equilibrada: informa y persuade sin redundancias. AIDA claro y natural.")
-
+        depth = {
+            "minimalista": "corta y directa, solo lo esencial",
+            "balanceado": "equilibrada: informa y persuade sin redundancias",
+            "detallado": "explicativa: aporta contexto y resuelve dudas comunes",
+        }
         for record in self:
             if not record.partner_id:
                 raise ValidationError("Debes seleccionar un Cliente/Partner antes de generar el prompt.")
@@ -1192,115 +1146,53 @@ class GeneradorContenidoFlujo(models.Model):
             if record.date_start > record.date:
                 raise ValidationError("La fecha de inicio no puede ser mayor que la fecha final.")
 
-            partner = record.partner_id
-            redes = [r.name for r in record.redes_ids] if record.redes_ids else []
-
-            idioma = (partner.lang or "es_ES").split("_")[0]
-            pais = partner.country_id.name or "Perú"
-            ciudad = partner.city or "Lima"
-
-            fecha_ini_iso = _safe_date_str(record.date_start)
-            fecha_fin_iso = _safe_date_str(record.date)
-
-            competencia_clean = _dedup_lines((record.competencia_urls or "").strip())
-            tendencias_clean = _dedup_lines((record.tendencias_urls or "").strip())
-            dias_clean = (record.dias_festivos_referencia or "").strip()
-
             metricas = record._metrics_for_prompt()
+            if metricas.get("origen") == AI_ORIGIN:
+                metricas_texto = self.env["gl.social.daily"]._ai_text(metricas)
+            else:
+                metricas_texto = metricas.get("texto") or (json.dumps(metricas, ensure_ascii=False) if metricas else "")
 
-            nivel_contenido = getattr(record, "nivel_contenido", None) or "balanceado"
-
-            data = {
-                "cliente": {
-                    "nombre": partner.name or "",
-                    "industria": record.industria or "",
-                    "redes_activas": redes,
-                },
-                "contexto_creativo": {
-                    "etapa": record.etapa,
-                    "notas": (record.notas or "").strip(),
-                    "usar": (record.usar or "").strip(),
-                    "evitar": (record.evitar or "").strip(),
-                    "orientacion": record.orientacion_comunicacion or "",
-                    "tono": record.tono_comunicacion or "",
-                    "publico_objetivo": (record.publico_objetivo or "").strip(),
-                    "competencia_urls": competencia_clean,
-                    "tendencias_urls": tendencias_clean,
-                    "dias_festivos_referencia": dias_clean,
-                    "rango_fechas": {
-                        "inicio": fecha_ini_iso,
-                        "fin": fecha_fin_iso
-                    },
-                    "idioma": idioma,
-                    "ubicacion": {
-                        "ciudad": ciudad,
-                        "pais": pais
-                    },
-                    "cantidad_contenido": nivel_contenido,
-                    "guia_cantidad_contenido": _guia_por_nivel(nivel_contenido),
-                },
-                "referencias_metricas": metricas,
-                "objetivo_generacion": {
-                    "tipo": (
-                        "ideas_iniciales" if record.etapa == "ideas" else "refinamiento" if record.etapa == "refinar" else "publicaciones"),
-                    "descripcion": (
-                        f"Generar contenido alineado al contexto creativo (tono, orientación, idioma, público, fechas), "
-                        f"apoyado en métricas previas y con foco en la industria del cliente ({record.industria})."),
-                },
-            }
-
+            informe = ""
             if record.marketing_research_id:
-                data["investigacion_marketing"] = record.marketing_research_id.get_strategy_context(
-                    record.partner_id, record.project_id
-                )
+                context = record.marketing_research_id.get_strategy_context(record.partner_id, record.project_id)
+                informe = f"INVESTIGACIÓN APROBADA\n{context['nota']}\n{(context['informe'] or '').strip()}\n\n"
 
-            reglas_metricas = (
-                "- Usa `referencias_metricas` para decidir temas, formatos, días y horas: apóyate en "
-                "`mejores_publicaciones` y evita repetir lo de `publicaciones_mas_flojas`. Un grupo con 1 o 2 "
-                "publicaciones es una pista, no una regla. Un dato ausente no es cero. No copies textos "
-                "anteriores ni menciones estas cifras en el copy.\n"
-            ) if metricas else ""
-
-            json_base = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-
-            prompt = ("Eres un agente de marketing especializado en el sector indicado.\n"
-                      "Lee el siguiente JSON y úsalo como única fuente de verdad.\n"
-                      "No reescribas ni resumas el JSON. No inventes datos no presentes.\n\n"
-                      f"{json_base}\n\n"
-                      "Tarea:\n"
-                      "Genera un JSON con el plan de publicaciones del periodo.\n\n"
-                      "Devuelve ÚNICAMENTE el JSON con esta estructura:\n"
-                      "[\n"
-                      "  {\n"
-                      "    \"titulo\": \"string\",\n"
-                      "    \"fecha_publicacion\": \"YYYY-MM-DD HH:MM:SS\",\n"
-                      "    \"tipo\": \"post | reel | carrusel\",\n"
-                      "    \"descripcion\": \"Breve resumen del contenido y su objetivo comunicacional.\",\n"
-                      "    \"texto_en_diseno\": \"Frase principal que aparecerá en la pieza gráfica o portada del video.\",\n"
-                      "    \"copy\": \"Copy AIDA (sin etiquetas ni marcadores).\",\n"
-                      "    \"hashtags\": [\"#hashtag1\", \"#hashtag2\"],\n"
-                      "    \"recomendaciones\": \"Sugerencias visuales y de tono.\"\n"
-                      "  }\n"
-                      "]\n\n"
-                      "Condiciones obligatorias (NO opcionales):\n"
-                      f"- Genera exactamente {int(record.plan_post or 0)} posts y {int(record.plan_reel or 0)} reels.\n"
-                      "- Cada elemento debe incluir obligatoriamente: titulo, fecha_publicacion, tipo, descripcion, texto_en_diseno, copy, hashtags y recomendaciones.\n"
-                      "- La `fecha_publicacion` debe caer dentro del rango indicado en `contexto_creativo.rango_fechas`.\n"
-                      "- Respeta estrictamente TODO lo definido en `contexto_creativo` (usar/evitar, tono, orientación, idioma, público, fechas, ubicación).\n"
-                      "- AIDA obligatorio en `copy` SIN escribir las palabras Atención, Interés, Deseo o Acción.\n"
-                      "- El campo `copy` está PROHIBIDO entregarlo en una sola linea.\n"
-                      "- El CTA debe ir en una línea final separada.\n"
-                      "- Usa `cantidad_contenido` y `guia_cantidad_contenido` para definir profundidad del texto.\n"
-                      "- Aplica `usar` y `evitar` como INSTRUCCIONES DIRECTAS.\n"
-                      f"{reglas_metricas}"
-                      "- Hashtags en minúsculas, sin duplicados.\n"
-                      "- El campo `titulo` NO debe incluir el tipo de contenido (reel, post, carrusel, story).\n"
-                      "- Todo contenido con `tipo = reel` DEBE estructurarse así: 1. Hook 2. Problema 3. Valor 4. Autoridad 5. CTA, que el contenido esté etiquetado.\n"
-                      "- Usa solo saltos de línea simples dentro de `copy`; no uses líneas en blanco dobles.\n"
-                      "- Devuelve SOLO el JSON final. No agregues explicaciones ni texto fuera del JSON.")
-
-            # --- Guardar el prompt completo ---
-            record.promtp_ideas = prompt
+            record.promtp_ideas = (
+                f"Eres especialista en marketing de {record.industria}. "
+                "Usa solo los datos de abajo; no inventes información.\n\n"
+                + record._prompt_client()
+                + record._prompt_section("PLAN", [
+                    ("Fechas", f"{record.date_start} a {record.date}"),
+                    ("Redes", ", ".join(record.redes_ids.mapped("name"))),
+                    ("Notas", record.notas),
+                    ("Días festivos", unique_lines(record.dias_festivos_referencia)),
+                    ("Competencia (solo referencia)", unique_lines(record.competencia_urls)),
+                    ("Tendencias (solo referencia)", unique_lines(record.tendencias_urls)),
+                ])
+                + informe
+                + (f"MÉTRICAS\n{metricas_texto}\n\n" if metricas_texto else "")
+                + "TAREA\n"
+                f"Genera exactamente {record.plan_post} posts y {record.plan_reel} reels. "
+                "Un carrusel cuenta como post.\n\n"
+                "REGLAS\n"
+                "- Llena todos los campos. `fecha_publicacion` dentro de las fechas del plan.\n"
+                "- Cumple todo lo indicado en CLIENTE y PLAN; `Usar` y `Evitar` son órdenes directas.\n"
+                + ("- Usa MÉTRICAS para decidir temas, formatos, días y horas: apóyate en "
+                   "`mejores_publicaciones` y evita repetir `publicaciones_mas_flojas`. Un grupo con 1 o 2 "
+                   "publicaciones es una pista, no una regla. No copies textos anteriores ni cites cifras en el copy.\n"
+                   if metricas_texto else "")
+                + "- `titulo`: sin el tipo de contenido.\n"
+                f"- `copy`: AIDA sin escribir los nombres de las etapas; redacción {depth[record.nivel_contenido]}. "
+                "En varias líneas, sin líneas en blanco, con el CTA solo en la última.\n"
+                "- En los reels etiqueta el guion: 1. Hook 2. Problema 3. Valor 4. Autoridad 5. CTA.\n"
+                "- `texto_en_diseno`: frase principal de la pieza o de la portada del video.\n"
+                "- `recomendaciones`: sugerencias visuales y de tono.\n"
+                "- Hashtags en minúsculas y sin duplicados.\n\n"
+                "Responde SOLO este JSON, sin explicaciones:\n"
+                '[{"titulo": "", "fecha_publicacion": "YYYY-MM-DD HH:MM:SS", "tipo": "post | reel | carrusel", '
+                '"descripcion": "resumen y objetivo", "texto_en_diseno": "", "copy": "", '
+                '"hashtags": ["#uno"], "recomendaciones": ""}]'
+            )
 
         # --- Notificación visual ---
         return {

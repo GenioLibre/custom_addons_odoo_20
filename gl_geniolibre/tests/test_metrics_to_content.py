@@ -136,7 +136,7 @@ class TestMetricsToContent(TransactionCase):
     # ---- Creador -------------------------------------------------------
     def test_prompt_uses_metrics_before_the_plan(self):
         self.flow.generate_prompt()
-        self.assertIn('"origen":"metricas_sociales"', self.flow.promtp_ideas)
+        self.assertIn("MÉTRICAS\nPeriodo: ", self.flow.promtp_ideas)
         self.assertIn("mejores_publicaciones", self.flow.promtp_ideas)
         self.assertIn(self._day(89).isoformat(), self.flow.metricas)
         # Se rehace al cambiar el cliente. Lo escrito a mano en planes viejos solo vale sin datos.
@@ -146,17 +146,52 @@ class TestMetricsToContent(TransactionCase):
         self.Daily.search([("partner_id", "=", self.other.id)]).unlink()
         self.flow.metricas = '{"ventas": 3}'
         self.flow.generate_prompt()
-        self.assertIn('"referencias_metricas":{"ventas":3}', self.flow.promtp_ideas)
+        self.assertIn('MÉTRICAS\n{"ventas": 3}', self.flow.promtp_ideas)
         self.flow.metricas = "Los videos van mejor"
         self.flow.generate_prompt()
         self.assertIn("Los videos van mejor", self.flow.promtp_ideas)
+
+    def test_clean_prompt_keeps_every_figure(self):
+        self.flow.write({"usar": "Rosas rojas", "tono_comunicacion": "empatico"})
+        self.flow.generate_prompt()
+        prompt = self.flow.promtp_ideas
+        self.assertIn("- Usar: Rosas rojas", prompt)
+        self.assertIn("- Tono: Empático", prompt)
+        for empty in ("- Evitar:", "- Notas:", '""}', "null", "false"):
+            self.assertNotIn(empty, prompt.split("TAREA")[0])
+        data = json.loads(self.flow.metricas)
+
+        def numbers(value):
+            if isinstance(value, dict):
+                return [n for item in value.values() for n in numbers(item)]
+            if isinstance(value, list):
+                return [n for item in value for n in numbers(item)]
+            return [value] if isinstance(value, (int, float)) else []
+        for number in numbers(data):
+            self.assertRegex(prompt, r"(?<![\d.])%s(?![\d])" % str(number).replace(".", r"\."))
+        best = data["redes"]["facebook"]["mejores_publicaciones"][0]
+        self.assertIn(f"{best['fecha']} | {best['tipo']} | {best['views']} | ", prompt)
+        self.assertNotIn("reach", prompt.split("mejores_publicaciones:")[1].split("\n")[1], "Sin dato no es cero")
+        self.assertLess(len(prompt), 5000)
+
+    def test_clean_refine_prompt(self):
+        self.flow.promtp_respuesta = self._answer("post", "reel")
+        self.flow.crear_ideas()
+        pub = self.flow.publicacion_ids[0]
+        pub.cambios = "Más corto"
+        self.flow.anotaciones_cliente = "Sin precios"
+        self.flow.generate_prompt_reunion()
+        prompt = self.flow.promtp_refinamiento
+        for text in (f'"id": {pub.id}', '"cambios": "Más corto"', "- Anotaciones: Sin precios"):
+            self.assertIn(text, prompt)
+        self.assertNotIn("- Feedback del cliente:", prompt)
 
     def test_prompt_without_metrics(self):
         self.flow.write({"partner_id": self.other.id, "project_id": False})
         self.Daily.search([("partner_id", "=", self.other.id)]).unlink()
         self.flow.generate_prompt()
         self.assertFalse(self.flow.metricas)
-        self.assertNotIn("Usa `referencias_metricas`", self.flow.promtp_ideas)
+        self.assertNotIn("MÉTRICAS", self.flow.promtp_ideas)
 
     def test_research_to_plan(self):
         with self.assertRaises(ValidationError):
