@@ -3,7 +3,8 @@ import json
 import logging
 import re
 import time
-from datetime import timedelta
+from datetime import time as day_time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -24,6 +25,8 @@ META_CODES = {'title_missing', 'title_short', 'title_long', 'desc_missing', 'des
               'gsc_low_ctr', 'gsc_zero_clicks', 'gsc_title_gap'}
 ROBOTS_CODES = {'ai_policy_mismatch', 'ai_search_blocked', 'ai_user_blocked', 'robots_no_sitemap', 'robots_missing'}
 GSC_QUERY_ROWS = 10000
+# El servidor se apaga a las 02:00: la última auditoría empieza antes de la 01:30 para que alcance a terminar.
+AUDIT_FIRST_START, AUDIT_LAST_START = day_time(22, 0), day_time(1, 30)
 GSC_DELAY_DAYS = 3  # Search Console tarda ~2-3 días en consolidar datos
 
 
@@ -215,13 +218,27 @@ class GlSeoWebsite(models.Model):
 
     # ================================================================ cron
     @api.model
+    def _in_audit_window(self):
+        """Si puede empezar otra auditoría, en hora del administrador (sin zona configurada, la de Perú)."""
+        admin = self.env.ref('base.user_admin', raise_if_not_found=False)
+        now = fields.Datetime.now().replace(tzinfo=timezone.utc)
+        local = now.astimezone(ZoneInfo((admin and admin.tz) or 'America/Lima')).time()
+        return local >= AUDIT_FIRST_START or local < AUDIT_LAST_START
+
+    @api.model
     def _cron_run_audits(self):
+        if not self._in_audit_window():
+            return
         # Corre una vez al día: lo que vence en las próximas horas entra hoy, no mañana.
         due = self.search([('connection_state', '=', 'ok'),
                            ('next_audit_date', '<=', fields.Datetime.now() + timedelta(hours=12))])
         Cron = self.env['ir.cron']
         Cron._commit_progress(remaining=len(due))
         for site in due:
+            if not self._in_audit_window():
+                # Las que faltan siguen pendientes para la noche siguiente. Con 0, Odoo no reintenta ya.
+                Cron._commit_progress(remaining=0)
+                break
             try:
                 site._run_cycle()
             except Exception as e:  # noqa: BLE001 - un sitio no debe frenar a los demás

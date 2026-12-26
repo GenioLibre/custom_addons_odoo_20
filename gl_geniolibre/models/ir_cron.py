@@ -6,8 +6,9 @@ from odoo import api, fields, models
 
 NIGHT_START = time(21, 0)  # hasta la medianoche, hora del administrador
 SLOT_MINUTES = 5
-# Corrían cada pocas horas sin necesitarlo: pasan a una vez por noche.
-ONCE_A_NIGHT = ("gl_seo.ir_cron_gl_seo_audits",)
+# Las auditorías SEO tienen su propia franja, de 22:00 a 02:00 (gl_seo no empieza ninguna después de la 01:30).
+SEO_AUDITS = "gl_seo.ir_cron_gl_seo_audits"
+SEO_HOURS = (22, 23, 0, 1)
 
 
 class IrCron(models.Model):
@@ -21,14 +22,17 @@ class IrCron(models.Model):
         un post de las 10:00 saldría a las 21:00.
         """
         crons = self.sudo().search([], order="priority, id").try_lock_for_update(allow_referencing=True)
-        for xmlid in ONCE_A_NIGHT:
-            cron = self.env.ref(xmlid, raise_if_not_found=False)
-            if cron and cron in crons and cron.interval_type in ("minutes", "hours"):
-                cron.sudo().write({"interval_number": 1, "interval_type": "days"})
-        tz = self.env["project.marketing"]._paid_refresh_timezone()
+        Marketing = self.env["project.marketing"]
+        tz = Marketing._paid_refresh_timezone()
+        audits = crons & (self.env.ref(SEO_AUDITS, raise_if_not_found=False) or self).sudo()
+        if audits:
+            if audits.interval_type in ("minutes", "hours"):
+                audits.write({"interval_number": 1, "interval_type": "days"})
+            if audits.nextcall.replace(tzinfo=timezone.utc).astimezone(tz).hour not in SEO_HOURS:
+                audits.nextcall = Marketing._paid_refresh_next_call(hour=22)
         now = datetime.now(tz)
         slot = 0
-        for cron in crons:
+        for cron in crons - audits:
             hours = {"minutes": 1 / 60, "hours": 1}.get(cron.interval_type, 24) * cron.interval_number
             local = cron.nextcall.replace(tzinfo=timezone.utc).astimezone(tz)
             if hours < 24 or local.time() >= NIGHT_START:
