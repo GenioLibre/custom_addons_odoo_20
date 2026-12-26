@@ -113,7 +113,8 @@
                 <field name="competitor_accounts" readonly="state != 'draft'"
                        placeholder="@competidor, uno por línea. Luego toca «Investigar automáticamente»."/>
               </group>
-              <field name="reference_ids">
+              <!-- Sin esto, los botones de una fuente nueva fallan: aún no sabe de qué investigación es. -->
+              <field name="reference_ids" context="{'default_research_id': id}">
                 <list>
                   <field name="name" width="260px"/>
                   <field name="kind"/>
@@ -131,7 +132,7 @@
                   <header>
                     <button name="action_analyze_video_ai" type="object"
                             string="Analizar referencia con IA" class="btn-primary"
-                            invisible="research_state != 'draft' or (kind != 'viral' and video_analysis_state != 'analyzed' and not transcript_text and not visual_description)"/>
+                            invisible="research_state == 'approved' or (kind != 'viral' and video_analysis_state != 'analyzed' and not transcript_text and not visual_description)"/>
                   </header>
                   <sheet>
                     <field name="research_state" invisible="1"/>
@@ -152,6 +153,13 @@
                     <!-- Solo para videos; si otra fuente ya tenía material o análisis, se sigue viendo. -->
                     <notebook invisible="kind != 'viral' and video_analysis_state != 'analyzed' and not transcript_text and not visual_description">
                       <page string="Material del video">
+                        <div class="alert alert-info" role="note" invisible="not copiar_prompts">
+                          <p class="mb-2"><strong>Para no escribirlo a mano:</strong> copia este prompt en una IA que
+                          pueda ver videos (por ejemplo Gemini) y sube el video. De YouTube basta el enlace, si ya está
+                          en la URL de arriba. Pega cada parte de la respuesta en su casilla y revísala.</p>
+                          <field name="watch_prompt" nolabel="1" widget="CopyClipboardButton"
+                                 string="Copiar prompt para ver el video"/>
+                        </div>
                         <group>
                           <field name="transcript_origin"/>
                           <field name="transcript_text"
@@ -169,15 +177,17 @@
                         <field name="video_analysis_report" nolabel="1" readonly="1"/>
                       </page>
                       <page string="Prompt para copiar" invisible="not copiar_prompts">
+                        <p class="text-muted" invisible="research_state != 'approved'">La investigación está aprobada. Cierra esta ventana y toca «Reabrir» para cambiar el análisis.</p>
                         <button name="action_prepare_video_prompt" type="object" string="Preparar prompt"
-                                class="btn-primary me-2" invisible="research_state != 'draft'"/>
+                                class="btn-primary me-2" invisible="research_state == 'approved'"/>
                         <field name="video_prompt" nolabel="1" widget="CopyClipboardButton" string="Copiar prompt" options="{'btn_class': 'secondary'}"/>
                         <field name="video_prompt" nolabel="1" readonly="1"/>
                       </page>
                       <page string="Pegar respuesta" invisible="not copiar_prompts">
+                        <p class="text-muted" invisible="research_state != 'approved'">La investigación está aprobada. Cierra esta ventana y toca «Reabrir» para cambiar el análisis.</p>
                         <field name="video_response_json" nolabel="1" placeholder="Pega aquí el JSON de la IA."/>
                         <button name="action_apply_video_analysis" type="object" string="Aplicar JSON pegado"
-                                class="btn-primary" invisible="research_state != 'draft' or not video_response_json"/>
+                                class="btn-primary" invisible="research_state == 'approved' or not video_response_json"/>
                       </page>
                     </notebook>
                   </sheet>

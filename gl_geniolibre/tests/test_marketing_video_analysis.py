@@ -63,6 +63,29 @@ class TestGlMarketingVideoAnalysis(TransactionCase):
         self.assertFalse(self.ref.video_analysis_current)
         self.assertIn('"analisis_estado": "desactualizado"', self.research._build_prompt())
 
+    def test_analysis_only_blocked_when_approved(self):
+        for state in ("draft", "analyzed"):
+            self.research.state = state
+            self.ref.action_prepare_video_prompt()
+        self.assertTrue(self.ref.video_prompt)
+        self.research.state = "approved"
+        with self.assertRaises(ValidationError):
+            self.ref.action_prepare_video_prompt()
+
+    def test_watch_prompt(self):
+        Ref = self.env["gl.marketing.reference"]
+        self.assertIn("el video que adjunto", Ref.new({"url": "https://www.instagram.com/reel/a/"}).watch_prompt)
+        self.assertIn("adjunto", Ref.new({}).watch_prompt)
+        prompt = Ref.new({"url": "https://youtu.be/abc"}).watch_prompt
+        self.assertIn("enlace: https://youtu.be/abc", prompt)
+        for part in ("TRANSCRIPCIÓN", "OBSERVACIONES VISUALES"):
+            self.assertIn(part, prompt)
+
+    def test_new_source_knows_its_research(self):
+        # Los botones guardan la fuente nueva antes que la investigación.
+        arch = etree.fromstring(self.env.ref("gl_geniolibre.view_gl_marketing_intelligence_form").arch_db)
+        self.assertIn("'default_research_id': id", arch.xpath("//field[@name='reference_ids']/@context")[0])
+
     def test_video_tabs_only_for_videos(self):
         arch = etree.fromstring(self.env.ref("gl_geniolibre.view_gl_marketing_intelligence_form").arch_db)
         form, = arch.xpath("//field[@name='reference_ids']/form")

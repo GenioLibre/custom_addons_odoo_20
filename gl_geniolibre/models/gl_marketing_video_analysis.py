@@ -2,6 +2,7 @@
 """Análisis trazable de videos/referencias, sin descargas ni transcripciones inventadas."""
 import hashlib
 import json
+from urllib.parse import urlparse
 
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError
@@ -72,6 +73,32 @@ class GlMarketingReferenceVideoAnalysis(models.Model):
     )
     copiar_prompts = fields.Boolean(related="research_id.copiar_prompts")
     research_state = fields.Selection(related="research_id.state", readonly=True)
+    # Odoo no ve videos: otra IA que sí puede los describe y el equipo pega las dos partes.
+    watch_prompt = fields.Text(compute="_compute_watch_prompt")
+
+    @api.depends("url")
+    def _compute_watch_prompt(self):
+        for ref in self:
+            host = (urlparse((ref.url or "").strip()).hostname or "").removeprefix("www.").removeprefix("m.")
+            source = (f"el video de este enlace: {ref.url.strip()}" if host in ("youtube.com", "youtu.be")
+                      else "el video que adjunto")
+            ref.watch_prompt = (
+                f"Mira completo {source}\n"
+                "Si no puedes abrirlo o verlo, dilo y no sigas. No opines, no inventes y no uses datos de fuera "
+                "del video. Si algo no se entiende, escribe [no se entiende].\n\n"
+                "Responde en español, en texto simple, con estas dos partes:\n\n"
+                "TRANSCRIPCIÓN\n"
+                "Todo lo que se dice, palabra por palabra y en su idioma original. Si nadie habla, escribe: "
+                "Sin voz. Máximo 18000 caracteres.\n\n"
+                "OBSERVACIONES VISUALES\n"
+                "- Duración total.\n"
+                "- Los primeros 3 segundos con detalle: qué se ve, qué texto aparece y qué se oye.\n"
+                "- Después, escena por escena con sus segundos: personas, producto, lugar y acción.\n"
+                "- Textos en pantalla, copiados tal cual.\n"
+                "- Ritmo de los cortes, movimientos de cámara, música y sonidos.\n"
+                "- Cómo termina y qué le pide al público.\n"
+                "Máximo 5000 caracteres en esta parte."
+            )
 
     @api.constrains("transcript_text", "visual_description")
     def _check_analysis_input_sizes(self):
@@ -113,9 +140,10 @@ class GlMarketingReferenceVideoAnalysis(models.Model):
 
     def _check_research_editable(self):
         self.ensure_one()
-        if self.research_id.state != "draft":
+        # Ya analizada también se puede: al aprobar, Odoo exige analizar otra vez si cambió una fuente.
+        if self.research_id.state == "approved":
             raise ValidationError(
-                _("Reabre la investigación (Recopilando) antes de cambiar sus análisis.")
+                _("La investigación está aprobada: toca Reabrir antes de cambiar sus análisis.")
             )
 
     def _video_prompt(self):
