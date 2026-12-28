@@ -26,6 +26,9 @@ _MAX_SUBMISSIONS_PER_IP = 30
 _SUBMISSIONS_WINDOW = 600
 _submissions = defaultdict(deque)
 
+# What each position chooses on the public form; every other position chooses a cell.
+_POSITION_SCOPE_FIELDS = {"pastor": "red_id", "obrero": "red_id", "discipulador": "discipulado_id"}
+
 
 class IemChurchWebsite(http.Controller):
     def _access_verified_key(self):
@@ -121,6 +124,21 @@ class IemChurchWebsite(http.Controller):
         selection = request.env["church.member"]._fields["current_position"]._description_selection(request.env)
         return [option for option in selection if option[0] not in PUBLIC_FORM_EXCLUDED_POSITIONS]
 
+    def _get_position_scope_values(self, scope_field, record_id):
+        """Everything above the chosen red, discipulado or cell comes from it, not from the visitor."""
+        model = {
+            "red_id": "iem.church.red", "discipulado_id": "iem.church.discipulado", "celula_id": "iem.church.celula",
+        }[scope_field]
+        record = request.env[model].sudo().browse(record_id).exists()
+        if not record.active:
+            return {}
+        celula = record if scope_field == "celula_id" else request.env["iem.church.celula"]
+        discipulado = record if scope_field == "discipulado_id" else celula.discipulado_id
+        red = record if scope_field == "red_id" else discipulado.red_id
+        return {
+            "predio_id": red.predio_id.id, "red_id": red.id, "discipulado_id": discipulado.id, "celula_id": celula.id,
+        }
+
     def _get_public_form_reference_data(self):
         env = request.env
         member_model = env["church.member"].sudo()
@@ -140,6 +158,7 @@ class IemChurchWebsite(http.Controller):
             "discipulados": env["iem.church.discipulado"].sudo().search([], order="name asc"),
             "celulas": env["iem.church.celula"].sudo().search([], order="name asc"),
             "current_position_options": current_position_options,
+            "position_scope_fields": _POSITION_SCOPE_FIELDS,
             "marital_status_options": marital_status_options,
         }
 
@@ -523,11 +542,12 @@ class IemChurchWebsite(http.Controller):
         required_map = {
             "gender": _("Sexo"),
             "birth_date": _("Fecha de nacimiento"),
-            "predio_id": _("Predio"),
-            "discipulado_id": _("Discipulado"),
-            "celula_id": _("Celula"),
             "current_position": _("Cargo actual"),
         }
+        scope_field = _POSITION_SCOPE_FIELDS.get((kwargs.get("current_position") or "").strip(), "celula_id")
+        required_map[scope_field] = {
+            "red_id": _("Red"), "discipulado_id": _("Discipulado"), "celula_id": _("Celula"),
+        }[scope_field]
         missing_labels = []
         for key, label in required_map.items():
             raw_val = kwargs.get(key)
@@ -551,6 +571,9 @@ class IemChurchWebsite(http.Controller):
             value = (kwargs.get(key) or "").strip()
             if value and value not in allowed:
                 return self._render_public_form(form=form_values, error=_("El valor elegido no es válido."))
+        scope_values = self._get_position_scope_values(scope_field, self._to_int_or_false(kwargs.get(scope_field)))
+        if not scope_values:
+            return self._render_public_form(form=form_values, error=_("El valor elegido no es válido."))
         existing = self._find_existing_document(identification_type_id, vat)
         if existing:
             return self._render_public_form(
@@ -602,10 +625,7 @@ class IemChurchWebsite(http.Controller):
             "state_id": self._to_int_or_false(kwargs.get("state_id")),
             "zip": (kwargs.get("zip") or "").strip() or False,
             "country_id": country_id,
-            "predio_id": self._to_int_or_false(kwargs.get("predio_id")),
-            "red_id": self._to_int_or_false(kwargs.get("red_id")),
-            "discipulado_id": self._to_int_or_false(kwargs.get("discipulado_id")),
-            "celula_id": self._to_int_or_false(kwargs.get("celula_id")),
+            **scope_values,
             "current_position": (kwargs.get("current_position") or "").strip() or "miembro",
             "baptism_date": (kwargs.get("baptism_date") or "").strip() or False,
             "spiritual_encounter_date": (kwargs.get("spiritual_encounter_date") or "").strip() or False,

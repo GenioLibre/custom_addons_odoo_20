@@ -7,6 +7,8 @@ from unittest.mock import patch
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import HttpCase, TransactionCase, new_test_user, tagged
 
+from odoo.addons.iem_church_management.controllers.registro import IemChurchWebsite
+
 
 class IemScopeMixin:
     @classmethod
@@ -215,6 +217,29 @@ class TestPublicForms(IemScopeMixin, HttpCase):
         member = self.env["church.member"].search([("iem_document_number", "=", "12345678")])
         self.assertEqual(member.current_position, "pastor")
         self.assertTrue(member.is_member)
+
+    def test_public_form_position_scope(self):
+        """Each position is asked for one thing; everything above it is filled in."""
+        Member = self.env["church.member"]
+        cases = [
+            ("pastor", "red_id", self.red, self.red, False, False),
+            ("discipulador", "discipulado_id", self.discipulado, self.red, self.discipulado, False),
+            ("lider_celula", "celula_id", self.celula, self.red, self.discipulado, self.celula),
+        ]
+        for number, (position, field, record, red, discipulado, celula) in enumerate(cases):
+            vat = f"4000000{number}"
+            empty = {"predio_id": "", "red_id": "", "discipulado_id": "", "celula_id": ""}
+            for values in (empty, {**empty, field: record.id}):
+                csrf = self._csrf()
+                self._post("/church/registro/validate_access", csrf_token=csrf, access_password="secreta")
+                with patch.object(IemChurchWebsite, "_submit_too_soon", return_value=False):
+                    self._submit(csrf, current_position=position, vat=vat, **values)
+                member = Member.search([("iem_document_number", "=", vat)])
+                self.assertEqual(bool(member), bool(values[field]), position)
+            self.assertEqual(member.predio_id, self.predio)
+            self.assertEqual(member.red_id, red)
+            self.assertEqual(member.discipulado_id, discipulado or self.env["iem.church.discipulado"])
+            self.assertEqual(member.celula_id, celula or self.env["iem.church.celula"])
 
     def test_submissions_limited_per_ip(self):
         registro = "odoo.addons.iem_church_management.controllers.registro"

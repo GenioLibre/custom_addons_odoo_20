@@ -172,6 +172,15 @@
                             </div>
 
                             <div class="row js-step d-none" data-step="3">
+                                <div class="col-12 mb-3">
+                                    <label class="form-label">Cargo actual</label>
+                                    <select name="current_position" class="form-select" required="required">
+                                        <option value="">Selecciona</option>
+                                        <t t-foreach="current_position_options" t-as="position_option">
+                                            <option t-att-value="position_option[0]" t-att-data-scope="position_scope_fields.get(position_option[0], 'celula_id')" t-att-selected="form.get('current_position') == position_option[0]" t-att-label="position_option[1]" t-out="position_option[1]"></option>
+                                        </t>
+                                    </select>
+                                </div>
                                 <div class="col-12 col-md-6 mb-3">
                                     <label class="form-label">Predio</label>
                                     <select name="predio_id" class="form-select" required="required">
@@ -183,10 +192,10 @@
                                 </div>
                                 <div class="col-12 col-md-6 mb-3">
                                     <label class="form-label">Red</label>
-                                    <select name="red_id" class="form-select">
+                                    <select name="red_id" class="form-select" required="required">
                                         <option value="">Selecciona</option>
                                         <t t-foreach="redes" t-as="red">
-                                            <option t-att-value="red.id" t-att-data-predio-id="red.predio_id.id or ''" t-att-selected="form.get('red_id') == str(red.id)" t-att-label="red.name" t-out="red.name"></option>
+                                            <option t-att-value="red.id" t-att-data-predio-id="red.predio_id.id or ''" t-att-data-parent-name="red.predio_id.name if len(predios) &gt; 1 else ''" t-att-selected="form.get('red_id') == str(red.id)" t-att-label="red.name" t-out="red.name"></option>
                                         </t>
                                     </select>
                                 </div>
@@ -195,7 +204,7 @@
                                     <select name="discipulado_id" class="form-select" required="required">
                                         <option value="">Selecciona</option>
                                         <t t-foreach="discipulados" t-as="discipulado">
-                                            <option t-att-value="discipulado.id" t-att-data-red-id="discipulado.red_id.id or ''" t-att-selected="form.get('discipulado_id') == str(discipulado.id)" t-att-label="discipulado.name" t-out="discipulado.name"></option>
+                                            <option t-att-value="discipulado.id" t-att-data-red-id="discipulado.red_id.id or ''" t-att-data-parent-name="discipulado.red_id.name" t-att-selected="form.get('discipulado_id') == str(discipulado.id)" t-att-label="discipulado.name" t-out="discipulado.name"></option>
                                         </t>
                                     </select>
                                 </div>
@@ -205,15 +214,6 @@
                                         <option value="">Selecciona</option>
                                         <t t-foreach="celulas" t-as="celula">
                                             <option t-att-value="celula.id" t-att-data-discipulado-id="celula.discipulado_id.id or ''" t-att-selected="form.get('celula_id') == str(celula.id)" t-att-label="celula.name" t-out="celula.name"></option>
-                                        </t>
-                                    </select>
-                                </div>
-                                <div class="col-12 col-md-6 mb-3">
-                                    <label class="form-label">Cargo actual</label>
-                                    <select name="current_position" class="form-select" required="required">
-                                        <option value="">Selecciona</option>
-                                        <t t-foreach="current_position_options" t-as="position_option">
-                                            <option t-att-value="position_option[0]" t-att-selected="form.get('current_position') == position_option[0]" t-att-label="position_option[1]" t-out="position_option[1]"></option>
                                         </t>
                                     </select>
                                 </div>
@@ -264,6 +264,7 @@
                     const uploadPhotoInput = document.getElementById("iem_upload_photo");
                     const takePhotoInput = document.getElementById("iem_take_photo");
                     const photoPreview = document.getElementById("iem_photo_preview");
+                    const positionSelect = document.querySelector('select[name="current_position"]');
                     const predioSelect = document.querySelector('select[name="predio_id"]');
                     const redSelect = document.querySelector('select[name="red_id"]');
                     const discipuladoSelect = document.querySelector('select[name="discipulado_id"]');
@@ -345,6 +346,20 @@
                             const optionParentValue = opt.dataset[parentDataAttr] || "";
                             opt.hidden = optionParentValue !== parentValue;
                         });
+                        clearHiddenSelection(selectElement);
+                    }
+
+                    // Without its parent on screen, every option is offered with the parent's name.
+                    function showAllOptions(selectElement) {
+                        Array.from(selectElement.options).forEach((opt) => {
+                            opt.hidden = false;
+                            if (opt.value &amp;&amp; opt.dataset.parentName) {
+                                opt.label = `${opt.textContent} (${opt.dataset.parentName})`;
+                            }
+                        });
+                    }
+
+                    function clearHiddenSelection(selectElement) {
                         if (selectElement.selectedOptions.length) {
                             const selected = selectElement.selectedOptions[0];
                             if (selected &amp;&amp; selected.hidden) {
@@ -353,15 +368,29 @@
                         }
                     }
 
+                    // The position decides what is asked: a red, a discipulado, or the whole path to a cell.
                     function applyStep3Filters() {
-                        const predioValue = predioSelect ? predioSelect.value : "";
-                        filterByParent(redSelect, "predioId", predioValue);
-
-                        const redValue = redSelect ? redSelect.value : "";
-                        filterByParent(discipuladoSelect, "redId", redValue);
-
-                        const discipuladoValue = discipuladoSelect ? discipuladoSelect.value : "";
-                        filterByParent(celulaSelect, "discipuladoId", discipuladoValue);
+                        const path = [predioSelect, redSelect, discipuladoSelect, celulaSelect];
+                        const parentAttrs = ["", "predioId", "redId", "discipuladoId"];
+                        const option = positionSelect.selectedOptions[0];
+                        const scope = (option &amp;&amp; option.dataset.scope) || "";
+                        path.forEach((select, index) => {
+                            const visible = scope === "celula_id" || select.name === scope;
+                            select.closest(".mb-3").classList.toggle("d-none", !visible);
+                            // Disabled fields are neither validated nor sent.
+                            select.disabled = !visible;
+                            if (!visible) {
+                                return;
+                            }
+                            if (scope !== "celula_id") {
+                                showAllOptions(select);
+                            } else if (index) {
+                                Array.from(select.options).forEach((opt) => {
+                                    opt.label = opt.textContent;
+                                });
+                                filterByParent(select, parentAttrs[index], path[index - 1].value);
+                            }
+                        });
                     }
 
                     function syncExclusiveImageInputs() {
@@ -399,6 +428,7 @@
                         reader.readAsDataURL(file);
                     }
 
+                    positionSelect.addEventListener("change", applyStep3Filters);
                     if (predioSelect) {
                         predioSelect.addEventListener("change", function () {
                             if (redSelect) {
