@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Reporte PDF de lo que se hizo en una web y cómo le afectó, entre dos fechas (por defecto, el mes en curso)."""
+import re
 from datetime import datetime, time
 
 from odoo import api, fields, models
@@ -182,6 +183,19 @@ class GlSeoReportWizard(models.TransientModel):
         rows = -(-len(cards) // 5)        # filas necesarias con hasta 5 por fila
         per = -(-len(cards) // rows)      # repartir parejo: 9 → 5 + 4, 8 → 4 + 4
         return [cards[i:i + per] for i in range(0, len(cards), per)]
+
+    def _client_logo(self):
+        """Logo del cliente: el contacto elegido en la web o, si no hay, el contacto cuya web coincide."""
+        site = self.website_id
+        partner = site.partner_id
+        if not partner and site.url:
+            host = re.sub(r'^https?://(www\.)?', '', site.url).split('/')[0]
+            if host:
+                partner = self.env['res.partner'].search(
+                    [('website', 'ilike', host), ('image_1024', '!=', False)], order='is_company desc', limit=1)
+        if partner and not partner.image_1024 and partner.commercial_partner_id.image_1024:
+            partner = partner.commercial_partner_id
+        return partner.image_1024 or False
 
     @api.model
     def _long_date(self, value):

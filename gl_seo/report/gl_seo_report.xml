@@ -42,7 +42,7 @@
                         .gs-banner .t { font-size: 30px; font-weight: bold; letter-spacing: .5px; }
                         .gs-banner .s { font-size: 13px; opacity: .9; }
                         .gs-g { display: inline-block; font-weight: bold; }
-                        h3.gs-h { font-size: 20px; font-weight: 400; color: #2c3e50; margin: 16px 0 8px;
+                        h3.gs-h { font-size: 20px; font-weight: 400; color: #2c3e50; margin: 12px 0 6px;
                                   padding-bottom: 6px; border-bottom: 1px solid #e0e0e0; }
                         table.gs-cards { width: 100%; border-collapse: separate; border-spacing: 8px;
                                          table-layout: fixed; margin: 0 -8px; }
@@ -67,7 +67,7 @@
                         .gs-note { font-size: 11px; color: #777; margin-top: 6px; }
                         .gs-hi { background: #e6f4ea; border-left: 4px solid #188038; padding: 8px 12px;
                                  margin: 6px 0 10px; }
-                        .gs-foot { margin-top: 26px; text-align: center; font-size: 11px; color: #666; }
+                        .gs-foot { margin-top: 10px; text-align: center; font-size: 11px; color: #666; }
                         .gs-foot hr { border: 0; height: 2px; background: #d5d8dc; margin-bottom: 8px; }
                         .gs-avoid { page-break-inside: avoid; }
                     </style>
@@ -79,8 +79,8 @@
                         <!-- Cabecera: logo del cliente + título, como el reporte de marketing -->
                         <div class="gs-row gs-head">
                                 <div class="gs-cell" style="width: 38%;">
-                                    <!-- logo del cliente; si no hay, el de la empresa. Va incrustado: no depende de la URL -->
-                                    <t t-set="logo" t-value="site.partner_id.image_1024 or doc.env.company.logo"/>
+                                    <!-- solo el logo del cliente, incrustado: no depende de la URL -->
+                                    <t t-set="logo" t-value="doc._client_logo()"/>
                                     <img t-if="logo" t-att-src="image_data_uri(logo)" alt="Logo"/>
                                 </div>
                                 <div class="gs-cell" style="width: 62%; text-align: center;">
