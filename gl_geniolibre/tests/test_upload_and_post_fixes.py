@@ -92,6 +92,17 @@ class TestPostFixes(TransactionCase):
             "red_social_ids": [Command.set([self.networks[n].id for n in networks])], **vals,
         })
 
+    def test_attachments_can_be_removed(self):
+        files = self.env["ir.attachment"].create([{"name": f"{i}.jpg", "raw": b"foto%d" % i} for i in range(3)])
+        for command in ([Command.unlink(files[0].id)], [Command.set([])], [Command.delete(files[2].id)]):
+            files = files.exists()
+            task = self._task([], tipo="feed", post_estado="Pendiente", adjuntos_ids=[Command.set(files.ids)])
+            task.write({"adjuntos_ids": command})
+            self.assertEqual(task.attachment_line_ids.attachment_id, task.adjuntos_ids)
+        single = self._task([], tipo="feed", post_estado="Pendiente", adjuntos_ids=[Command.set(files[0].ids)])
+        single.write({"adjuntos_ids": [Command.unlink(files[0].id)]})
+        self.assertFalse(single.attachment_line_ids)
+
     def test_instagram_failure_keeps_facebook_post(self):
         task = self._task(
             ["Facebook", "Instagram"], tipo="feed", fb_post_id='["111"]', fb_estado="Procesando",
