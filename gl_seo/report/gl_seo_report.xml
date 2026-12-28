@@ -36,6 +36,7 @@
                         .gs-head p { color: #666; font-size: 13px; margin: 0; }
                         .gs-banner { background: #1a73e8; color: #fff; padding: 14px 22px; margin: 6px 0 18px;
                                      border-radius: 4px; }
+                        .gs-banner .t, .gs-banner .s { color: #ffffff !important; }
                         .gs-banner .t { font-size: 30px; font-weight: bold; letter-spacing: .5px; }
                         .gs-banner .s { font-size: 13px; opacity: .9; }
                         .gs-g { display: inline-block; font-weight: bold; }
@@ -92,8 +93,8 @@
 
                         <div class="gs-banner">
                             <table style="width: 100%;"><tr>
-                                <td><div class="t">SEO · Google</div>
-                                    <div class="s"><t t-out="site.name"/> · <t t-out="site.url"/></div></td>
+                                <td><div class="t" style="color: #ffffff !important;">SEO · Google</div>
+                                    <div class="s" style="color: #ffffff !important;"><t t-out="site.name"/> · <t t-out="site.url"/></div></td>
                                 <td style="text-align: right;">
                                     <span style="background: #fff; border-radius: 22px; padding: 6px 16px; font-size: 24px; font-weight: bold;"><span style="color:#4285f4;">G</span><span style="color:#ea4335;">o</span><span style="color:#fbbc05;">o</span><span style="color:#4285f4;">g</span><span style="color:#34a853;">l</span><span style="color:#ea4335;">e</span></span>
                                 </td>
