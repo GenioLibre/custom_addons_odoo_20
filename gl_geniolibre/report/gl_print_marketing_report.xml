@@ -22,6 +22,11 @@
         <field name="binding_model_id" eval="False"/> <!-- Eliminar vinculación a modelo -->
         <field name="binding_type">report</field>
     </record>
+    <!-- Línea «antes … ▲ 12 %» de una tarjeta. -->
+    <template id="gl_report_change">
+        <div t-if="cambio" class="b">antes <t t-out="cambio['before']"/>
+            <span t-if="cambio['text']" t-attf-class="mk-{{cambio['trend']}}" t-out="cambio['text']"/></div>
+    </template>
     <template id="gl_print_marketing_report_template">
         <t t-call="web.html_container">
             <t t-call="web.basic_layout">
@@ -54,6 +59,9 @@
                     .metric-card .metric-value { font-size: 20px; font-weight: bold; color: #2c3e50; }
                     .metric-card .metric-label { font-size: 10px; color: #666; text-transform: uppercase;
                                                  margin-top: 2px; }
+                    .metric-card .b { font-size: 11px; color: #888; margin-top: 4px; }
+                    .mk-up { color: #188038; font-weight: bold; }
+                    .mk-down { color: #d93025; font-weight: bold; }
 
                     /* Tablas de datos */
                     .mk table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin: 0 0 8px; }
@@ -97,6 +105,9 @@
                 <t t-set="logo" t-value="partner.image_1024 or partner.commercial_partner_id.image_1024"/>
                 <t t-set="meses" t-value="['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']"/>
                 <t t-set="desde" t-value="data['report_period']['since'].split('-')"/>
+                <!-- Publicaciones Pagas y los reportes guardados antes no traen comparación. -->
+                <t t-set="cambios" t-value="data.get('deltas') or {}"/>
+                <t t-set="comparado" t-value="data.get('compare')"/>
                 <t t-set="hasta" t-value="data['report_period']['until'].split('-')"/>
                 <div class="mk">
                 <div class="mk-row mk-head">
@@ -108,6 +119,8 @@
                         <h1>Reporte de Marketing</h1>
                         <p>Del <t t-out="int(desde[2])"/> de <t t-out="meses[int(desde[1]) - 1]"/> de <t t-out="desde[0]"/>
                             al <t t-out="int(hasta[2])"/> de <t t-out="meses[int(hasta[1]) - 1]"/> de <t t-out="hasta[0]"/></p>
+                        <p t-if="data.get('partial')"><strong>Preliminar: el mes todavía no termina</strong></p>
+                        <p t-if="comparado">Comparado con <t t-out="comparado['label'].lower()"/></p>
                     </div>
                 </div>
                 <!-- ############################################################# Sección de Facebook -->
@@ -128,6 +141,8 @@
                                             <t t-out="data['facebook_data']['totals']['page_media_view']"/>
                                         </div>
                                         <div class="metric-label">Vistas de contenido</div>
+                                        <t t-set="cambio" t-value="cambios.get('facebook_data.totals.page_media_view')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <td class="metric-card">
@@ -135,6 +150,8 @@
                                             <t t-out="data['facebook_data']['totals']['page_views_total']"/>
                                         </div>
                                         <div class="metric-label">Visitas a la página</div>
+                                        <t t-set="cambio" t-value="cambios.get('facebook_data.totals.page_views_total')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <td class="metric-card">
@@ -142,6 +159,8 @@
                                             <t t-out="data['facebook_data']['totals']['page_follows']"/>
                                         </div>
                                         <div class="metric-label">Seguidores</div>
+                                        <t t-set="cambio" t-value="cambios.get('facebook_data.totals.page_follows')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                 </tr>
                                 <tr>
@@ -150,6 +169,8 @@
                                             <t t-out="data['facebook_data']['totals'].get('followers_diff', 0)"/>
                                         </div>
                                         <div class="metric-label">Variación de seguidores</div>
+                                        <t t-set="cambio" t-value="cambios.get('facebook_data.totals.followers_diff')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <td class="metric-card">
@@ -157,12 +178,16 @@
                                             <t t-out="data['facebook_data']['totals']['page_post_engagements']"/>
                                         </div>
                                         <div class="metric-label">Interacciones totales</div>
+                                        <t t-set="cambio" t-value="cambios.get('facebook_data.totals.page_post_engagements')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['facebook_data']['totals']['engagement_rate']"/>%
                                         </div>
                                         <div class="metric-label">Engagement Rate</div>
+                                        <t t-set="cambio" t-value="cambios.get('facebook_data.totals.engagement_rate')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                 </tr>
                             </table>
@@ -350,15 +375,25 @@
                                             <t t-out="data['instagram_data']['account_metrics']['followers_count']"/>
                                         </div>
                                         <div class="metric-label">Seguidores</div>
+                                        <t t-set="cambio" t-value="cambios.get('instagram_data.account_metrics.followers_count')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <!-- Alcance -->
-                                    <td class="metric-card">
+                                    <td t-if="data.get('month_label')" class="metric-card">
+                                        <div class="metric-value" t-out="data['instagram_data']['totals']['reach_daily_average']"/>
+                                        <div class="metric-label">Alcance diario promedio</div>
+                                        <t t-set="cambio" t-value="cambios.get('instagram_data.totals.reach_daily_average')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
+                                    </td>
+                                    <td t-else="" class="metric-card">
                                         <div class="metric-value">
                                             <t t-if="data['instagram_data'].get('tramos')">Por tramos</t>
                                             <t t-else="" t-out="data['instagram_data']['totals']['reach']"/>
                                         </div>
                                         <div class="metric-label">Alcance</div>
+                                        <t t-set="cambio" t-value="cambios.get('instagram_data.totals.reach')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <!-- Vistas de perfil -->
@@ -367,15 +402,25 @@
                                             <t t-out="data['instagram_data']['totals']['profile_views']"/>
                                         </div>
                                         <div class="metric-label">Vistas de perfil</div>
+                                        <t t-set="cambio" t-value="cambios.get('instagram_data.totals.profile_views')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <!-- Cuentas comprometidas -->
-                                    <td class="metric-card">
+                                    <td t-if="data.get('month_label')" class="metric-card">
+                                        <div class="metric-value" t-out="data['instagram_data']['totals']['reach_daily_max']"/>
+                                        <div class="metric-label">Alcance diario máximo</div>
+                                        <t t-set="cambio" t-value="cambios.get('instagram_data.totals.reach_daily_max')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
+                                    </td>
+                                    <td t-else="" class="metric-card">
                                         <div class="metric-value">
                                             <t t-if="data['instagram_data'].get('tramos')">Por tramos</t>
                                             <t t-else="" t-out="data['instagram_data']['totals']['accounts_engaged']"/>
                                         </div>
                                         <div class="metric-label">Cuentas que interactuaron</div>
+                                        <t t-set="cambio" t-value="cambios.get('instagram_data.totals.accounts_engaged')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
 
@@ -389,18 +434,24 @@
                                             <t t-out="data['instagram_data']['totals']['total_interactions']"/>
                                         </div>
                                         <div class="metric-label">Interacciones</div>
+                                        <t t-set="cambio" t-value="cambios.get('instagram_data.totals.total_interactions')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['instagram_data']['totals']['comments']"/>
                                         </div>
                                         <div class="metric-label">Comentarios</div>
+                                        <t t-set="cambio" t-value="cambios.get('instagram_data.totals.comments')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['instagram_data']['totals']['follows_and_unfollows']"/>
                                         </div>
                                         <div class="metric-label">Seguidores nuevos</div>
+                                        <t t-set="cambio" t-value="cambios.get('instagram_data.totals.follows_and_unfollows')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <!-- Reproducciones -->
@@ -409,6 +460,8 @@
                                             <t t-out="data['instagram_data']['totals']['views']"/>
                                         </div>
                                         <div class="metric-label">Vistas Totales</div>
+                                        <t t-set="cambio" t-value="cambios.get('instagram_data.totals.views')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                 </tr>
                             </table>
@@ -416,6 +469,9 @@
                         <p t-if="'views_paid' in data['instagram_data']['totals']" class="text-center">
                             Vistas orgánicas: <strong t-out="data['instagram_data']['totals']['views_organic']"/>
                             · Vistas de anuncios: <strong t-out="data['instagram_data']['totals']['views_paid']"/>
+                        </p>
+                        <p t-if="data.get('month_label') and data['instagram_data']['totals']['reach'] != '—'" class="text-center">
+                            Personas únicas en el mes: <strong t-out="data['instagram_data']['totals']['reach']"/>
                         </p>
                         <div t-if="data['instagram_data'].get('tramos')">
                             <h3>Personas únicas por tramo</h3>
@@ -664,6 +720,8 @@
                                             <t t-out="data['meta_ads_data']['summary']['total_campaigns']"/>
                                         </div>
                                         <div class="metric-label">Total campañas</div>
+                                        <t t-set="cambio" t-value="cambios.get('meta_ads_data.summary.total_campaigns')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <!-- Moneda -->
@@ -680,6 +738,8 @@
                                             <t t-out="data['meta_ads_data']['summary']['impressions']"/>
                                         </div>
                                         <div class="metric-label">Impresiones</div>
+                                        <t t-set="cambio" t-value="cambios.get('meta_ads_data.summary.impressions')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <!-- Clicks -->
@@ -688,6 +748,8 @@
                                             <t t-out="data['meta_ads_data']['summary']['clicks']"/>
                                         </div>
                                         <div class="metric-label">Clicks</div>
+                                        <t t-set="cambio" t-value="cambios.get('meta_ads_data.summary.clicks')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                 </tr>
                                 <tr>
@@ -697,6 +759,8 @@
                                             <t t-out="data['meta_ads_data']['summary']['reach']"/>
                                         </div>
                                         <div class="metric-label">Alcance</div>
+                                        <t t-set="cambio" t-value="cambios.get('meta_ads_data.summary.reach')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <!-- Gasto total -->
@@ -705,6 +769,8 @@
                                             <t t-out="data['meta_ads_data']['summary']['spend']"/>
                                         </div>
                                         <div class="metric-label">Gasto total</div>
+                                        <t t-set="cambio" t-value="cambios.get('meta_ads_data.summary.spend')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <!-- CTR -->
@@ -713,6 +779,8 @@
                                             <t t-out="data['meta_ads_data']['summary']['ctr']"/>%
                                         </div>
                                         <div class="metric-label">CTR</div>
+                                        <t t-set="cambio" t-value="cambios.get('meta_ads_data.summary.ctr')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <!-- CPC -->
@@ -721,6 +789,8 @@
                                             <t t-out="data['meta_ads_data']['summary']['cpc']"/>
                                         </div>
                                         <div class="metric-label">CPC</div>
+                                        <t t-set="cambio" t-value="cambios.get('meta_ads_data.summary.cpc')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                 </tr>
                                 <tr>
@@ -730,6 +800,8 @@
                                             <t t-out="data['meta_ads_data']['summary']['cpm']"/>
                                         </div>
                                         <div class="metric-label">CPM</div>
+                                        <t t-set="cambio" t-value="cambios.get('meta_ads_data.summary.cpm')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <!-- CPP -->
@@ -738,6 +810,8 @@
                                             <t t-out="data['meta_ads_data']['summary']['cpp']"/>
                                         </div>
                                         <div class="metric-label">CPP</div>
+                                        <t t-set="cambio" t-value="cambios.get('meta_ads_data.summary.cpp')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <!-- Frecuencia -->
@@ -746,6 +820,8 @@
                                             <t t-out="data['meta_ads_data']['summary']['frequency']"/>
                                         </div>
                                         <div class="metric-label">Frecuencia</div>
+                                        <t t-set="cambio" t-value="cambios.get('meta_ads_data.summary.frequency')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <!-- Costo por conversión -->
@@ -754,6 +830,8 @@
                                             <t t-out="data['meta_ads_data']['summary']['total_conversaciones']"/>
                                         </div>
                                         <div class="metric-label">Conversaciones Iniciadas</div>
+                                        <t t-set="cambio" t-value="cambios.get('meta_ads_data.summary.total_conversaciones')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                 </tr>
                             </table>
@@ -1095,24 +1173,32 @@
                                             <t t-out="data['tiktok_data']['user']['follower_count']"/>
                                         </div>
                                         <div class="metric-label">Seguidores</div>
+                                        <t t-set="cambio" t-value="cambios.get('tiktok_data.user.follower_count')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['tiktok_data']['user']['following_count']"/>
                                         </div>
                                         <div class="metric-label">Siguiendo</div>
+                                        <t t-set="cambio" t-value="cambios.get('tiktok_data.user.following_count')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['tiktok_data']['user']['likes_count']"/>
                                         </div>
                                         <div class="metric-label">Likes Totales</div>
+                                        <t t-set="cambio" t-value="cambios.get('tiktok_data.user.likes_count')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['tiktok_data']['user']['video_count']"/>
                                         </div>
                                         <div class="metric-label">Videos</div>
+                                        <t t-set="cambio" t-value="cambios.get('tiktok_data.user.video_count')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                 </tr>
                                 <tr>
@@ -1121,24 +1207,32 @@
                                             <t t-out="data['tiktok_data']['resumen']['total_views']"/>
                                         </div>
                                         <div class="metric-label">Vistas Totales</div>
+                                        <t t-set="cambio" t-value="cambios.get('tiktok_data.resumen.total_views')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['tiktok_data']['resumen']['total_likes']"/>
                                         </div>
                                         <div class="metric-label">Likes en Videos</div>
+                                        <t t-set="cambio" t-value="cambios.get('tiktok_data.resumen.total_likes')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['tiktok_data']['resumen']['total_comments']"/>
                                         </div>
                                         <div class="metric-label">Comentarios</div>
+                                        <t t-set="cambio" t-value="cambios.get('tiktok_data.resumen.total_comments')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['tiktok_data']['resumen']['total_shares']"/>
                                         </div>
                                         <div class="metric-label">Compartidos</div>
+                                        <t t-set="cambio" t-value="cambios.get('tiktok_data.resumen.total_shares')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                 </tr>
                             </table>
@@ -1255,6 +1349,8 @@
                                             <t t-out="data['google_ads_data']['summary']['total_campaigns']"/>
                                         </div>
                                         <div class="metric-label">Total campañas</div>
+                                        <t t-set="cambio" t-value="cambios.get('google_ads_data.summary.total_campaigns')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                     <td class="metric-card">
                                         <div class="metric-value">
@@ -1267,12 +1363,16 @@
                                             <t t-out="data['google_ads_data']['summary']['impressions']"/>
                                         </div>
                                         <div class="metric-label">Impresiones</div>
+                                        <t t-set="cambio" t-value="cambios.get('google_ads_data.summary.impressions')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['google_ads_data']['summary']['clicks']"/>
                                         </div>
                                         <div class="metric-label">Clicks</div>
+                                        <t t-set="cambio" t-value="cambios.get('google_ads_data.summary.clicks')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                 </tr>
                                 <tr>
@@ -1281,24 +1381,32 @@
                                             <t t-out="data['google_ads_data']['summary']['spend']"/>
                                         </div>
                                         <div class="metric-label">Gasto total</div>
+                                        <t t-set="cambio" t-value="cambios.get('google_ads_data.summary.spend')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['google_ads_data']['summary']['ctr']"/>%
                                         </div>
                                         <div class="metric-label">CTR</div>
+                                        <t t-set="cambio" t-value="cambios.get('google_ads_data.summary.ctr')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['google_ads_data']['summary']['cpc']"/>
                                         </div>
                                         <div class="metric-label">CPC</div>
+                                        <t t-set="cambio" t-value="cambios.get('google_ads_data.summary.cpc')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['google_ads_data']['summary']['cost_per_conversion']"/>
                                         </div>
                                         <div class="metric-label">Costo por conversión</div>
+                                        <t t-set="cambio" t-value="cambios.get('google_ads_data.summary.cost_per_conversion')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                 </tr>
                             </table>
@@ -1464,6 +1572,8 @@
                                             <t t-out="data['linkedin_data']['totals'].get('page_impressions', 0)"/>
                                         </div>
                                         <div class="metric-label">Vistas de contenido</div>
+                                        <t t-set="cambio" t-value="cambios.get('linkedin_data.totals.page_impressions')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <td class="metric-card">
@@ -1471,6 +1581,8 @@
                                             <t t-out="data['linkedin_data']['totals'].get('page_views_total', 0)"/>
                                         </div>
                                         <div class="metric-label">Visitas a la página</div>
+                                        <t t-set="cambio" t-value="cambios.get('linkedin_data.totals.page_views_total')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <td class="metric-card">
@@ -1478,6 +1590,8 @@
                                             <t t-out="data['linkedin_data']['totals'].get('page_followers', 0)"/>
                                         </div>
                                         <div class="metric-label">Seguidores</div>
+                                        <t t-set="cambio" t-value="cambios.get('linkedin_data.totals.page_followers')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                 </tr>
                                 <tr>
@@ -1486,6 +1600,8 @@
                                             <t t-out="data['linkedin_data']['totals'].get('page_new_followers', 0)"/>
                                         </div>
                                         <div class="metric-label">Variación de seguidores</div>
+                                        <t t-set="cambio" t-value="cambios.get('linkedin_data.totals.page_new_followers')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <td class="metric-card">
@@ -1493,6 +1609,8 @@
                                             <t t-out="data['linkedin_data']['totals'].get('page_clicks_total_from_shares', 0)"/>
                                         </div>
                                         <div class="metric-label">Interacciones totales</div>
+                                        <t t-set="cambio" t-value="cambios.get('linkedin_data.totals.page_clicks_total_from_shares')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
 
                                     <td class="metric-card">
@@ -1500,6 +1618,8 @@
                                             <t t-out="round(data['linkedin_data']['totals'].get('page_post_engagements', 0), 2)"/>
                                         </div>
                                         <div class="metric-label">Engagement Rate</div>
+                                        <t t-set="cambio" t-value="cambios.get('linkedin_data.totals.page_post_engagements')"/>
+                                        <t t-call="gl_geniolibre.gl_report_change"/>
                                     </td>
                                 </tr>
                             </table>
@@ -1728,6 +1848,8 @@
                         </ul>
                     </div>
                 </t>
+                <p t-if="comparado" style="font-size: 11px; color: #777;">
+                    Las publicaciones muestran su total acumulado: las del mes anterior tuvieron más tiempo para crecer.</p>
                 </div>
                 <!-- "footer": Odoo lo saca de aquí y lo repite al pie de cada página, sin el estilo de arriba. -->
                 <div class="footer" style="text-align: center; font-size: 11px; color: #666;">

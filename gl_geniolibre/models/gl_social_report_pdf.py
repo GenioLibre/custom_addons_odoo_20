@@ -30,27 +30,29 @@ def _by_type(posts, metrics, key=lambda post: post.post_type or "post"):
 class GlSocialReportPdf(models.Model):
     _inherit = "gl.social.reports"
 
-    def _report_payload(self, networks, platforms, extras, meta_reach):
+    def _report_payload(self, networks, platforms, extras, period):
         """Datos del PDF. None significa "sin dato": se imprime una raya, no un cero."""
         self.ensure_one()
         Ads = self.env["gl.ads.daily"]
+        start, end = period["start"], period["end"]
+        meta_reach = {(level, key): value for level, key, value in extras.get("meta_ads") or []}
         payload = {
             "partner_id": self.partner_id.id, "partner_name": self.partner_id.name,
             "report_period": {
-                "since": fields.Date.to_string(self.date_start), "until": fields.Date.to_string(self.date_end)},
+                "since": fields.Date.to_string(start), "until": fields.Date.to_string(end)},
             **{f"{network}_data": {} for network, _label in NETWORKS}, "meta_ads_data": {}, "google_ads_data": {},
         }
         for network in networks:
             days, posts = self.env["gl.social.daily"]._range_records(
-                self.partner_id, network, self.date_start, self.date_end)
+                self.partner_id, network, start, end)
             extra = extras.get(network) or {}
             if days or posts or extra:
                 payload[f"{network}_data"] = getattr(self, f"_payload_{network}")(days, posts, extra)
         if "meta_ads" in platforms:
             payload["meta_ads_data"] = Ads._meta_ads_report(
-                self.partner_id, self.date_start, self.date_end, meta_reach)
+                self.partner_id, start, end, meta_reach)
         if "google_ads" in platforms:
-            payload["google_ads_data"] = Ads._google_ads_report(self.partner_id, self.date_start, self.date_end)
+            payload["google_ads_data"] = Ads._google_ads_report(self.partner_id, start, end)
         return payload
 
     def _sum_days(self, days, metric):
@@ -86,6 +88,7 @@ class GlSocialReportPdf(models.Model):
 
     def _payload_instagram(self, days, posts, extra):
         followers = days.filtered(lambda day: day._has("followers")).sorted("date").mapped("followers")
+        reach = [day.reach for day in days if day._has("reach")]
         summary = _by_type(posts, {
             "views": "views", "total_interactions": "interactions",
         }, lambda post: (post.post_type or "").upper())
@@ -107,10 +110,12 @@ class GlSocialReportPdf(models.Model):
                 "total_interactions": self._sum_days(days, "interactions"),
                 "likes": self._sum_days(days, "likes"), "comments": self._sum_days(days, "comments"),
                 "shares": self._sum_days(days, "shares"), "saves": self._sum_days(days, "saves"),
+                "reach_daily_average": round(sum(reach) / len(reach)) if reach else None,
+                "reach_daily_max": max(reach) if reach else None,
                 **self._views_split(days),
             },
-            # Solo en períodos de más de 30 días; entonces el alcance total queda sin dato.
-            "tramos": extra.get("tramos") or [],
+            # Solo en períodos sueltos de más de 30 días; por mes se compara el alcance diario promedio.
+            "tramos": [] if self.month else extra.get("tramos") or [],
             "summary_by_type": {
                 kind: stats for kind, stats in summary.items()
                 if any(value for name, value in stats.items() if name != "posts")},
@@ -173,7 +178,7 @@ class GlSocialReportPdf(models.Model):
     def _saved_report(self):
         self.ensure_one()
         if not self.report_json:
-            raise ValidationError(_("Primero toca Generar."))
+            raise ValidationError(_("Primero toca Obtener Datos."))
         return json.loads(self.report_json)
 
     def action_print_report(self):

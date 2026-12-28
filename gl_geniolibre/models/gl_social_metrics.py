@@ -41,6 +41,10 @@ HTTP_TIMEOUT = 30
 SCAN_START, SCAN_STOP = day_time(22, 0), day_time(22, 55)
 MAX_PAGES = 50
 PARALLEL_REQUESTS = 5
+# No dan los seguidores de días pasados: se guardan cada noche.
+SNAPSHOT_NETWORKS = ("instagram", "tiktok", "linkedin")
+# Tiempo mínimo para empezar un reporte mensual en un turno ya empezado.
+MONTH_SECONDS = 45
 PICTURE_MAX_BYTES = 15 * 1024 * 1024
 PICTURE_SIZE = (480, 480)
 # Instagram va al final: hace muchas consultas y dejaría sin tiempo a las demás.
@@ -268,6 +272,10 @@ class GlSocialMetricMixin(models.AbstractModel):
         self.ensure_one()
         return metric not in (self.unavailable or "").split(",")
 
+    def _has_day_data(self):
+        """False si del día solo se guardaron los seguidores: lo demás aún no se pidió. TikTok no da más."""
+        return self.network == "tiktok" or any(self._has(m) for m in DAY_METRICS if m != "followers")
+
     def _metric_vals(self, metrics, values):
         """Separa lo que llegó de lo que falta, sin perder un dato ya guardado."""
         got = {m: int(values[m]) for m in metrics if values.get(m) is not None}
@@ -391,7 +399,7 @@ class GlSocialDaily(models.Model):
             if errors:
                 _logger.warning("Métricas de %s, cliente %s: %s", network, partner.id, " | ".join(errors))
             if not finished:
-                errors.append("Se acabó el tiempo. Lo que falta se completa esta noche o al volver a generar.")
+                errors.append("Se acabó el tiempo. Lo que falta se completa al volver a tocar Obtener Datos.")
             if errors:
                 notes[network] = " | ".join(dict.fromkeys(errors))
         return notes
@@ -645,11 +653,12 @@ class GlSocialDaily(models.Model):
                 continue
             totals = {}
             partial = []
+            asked = rows.filtered(lambda r: r._has_day_data())
             for metric in SUM_METRICS:
-                known = rows.filtered(lambda r, metric=metric: r._has(metric))
+                known = asked.filtered(lambda r, metric=metric: r._has(metric))
                 if known:
                     totals[metric] = sum(known.mapped(metric))
-                    if len(known) < len(rows):
+                    if len(known) < len(asked):
                         partial.append(metric)
             split = rows.filtered(lambda r: r._has("views") and r._has("views_paid"))
             if split:
@@ -676,7 +685,7 @@ class GlSocialDaily(models.Model):
             top = posts.sorted(lambda p: (p.views, p.interactions), reverse=True)[:5]
             result[network] = {
                 "totals": totals,
-                "dias_con_datos": len(rows), "dias_del_periodo": (date_to - date_from).days + 1,
+                "dias_con_datos": len(asked), "dias_del_periodo": (date_to - date_from).days + 1,
                 "metricas_incompletas": partial,
                 "publicaciones": len(posts), "por_tipo": by_type,
                 "top_posts": [{
@@ -706,41 +715,66 @@ class GlSocialDaily(models.Model):
         return SCAN_START <= local < SCAN_STOP
 
     @api.model
-    def _cron_sync_social_metrics(self):
-        """Cada noche avanza lo que pueda en su franja, empezando por el cliente con el escaneo más
-        antiguo. Los que no alcanzan van primero la noche siguiente; hechos todos, vuelve a empezar.
+    def _snapshot_followers(self, partner):
+        """Guarda los seguidores de hoy de las redes que no los dan hacia atrás: noche perdida, dato perdido.
+        Una consulta por red. Todo lo demás se puede pedir después, así que no se pide a diario."""
+        partner = partner.sudo()
+        day = self._last_closed_day()
+        for network in self._connected_networks(partner):
+            if network not in SNAPSHOT_NETWORKS:
+                continue
+            try:
+                with self.env.cr.savepoint():
+                    if network == "instagram":
+                        followers = _meta_get(self._graph_url(partner.instagram_page_id), {
+                            "fields": "followers_count", "access_token": partner.facebook_page_access_token,
+                        }).get("followers_count")
+                    elif network == "tiktok":
+                        followers = self._fetch_tiktok_days(partner, day, day, set())[day]["followers"]
+                    else:
+                        followers = self._linkedin_followers(partner)
+                    self._store_days(partner, network, {day: {"followers": followers}}, day, day)
+            except SYNC_ERRORS as exc:
+                _logger.warning(
+                    "Seguidores de %s, cliente %s: %s", network, partner.id, sanitize_error_message(exc))
 
-        Trae los últimos 90 días de los clientes con proyecto de marketing activo: la primera vez
-        el histórico; después, solo lo nuevo. Odoo la llama por turnos de unos dos minutos."""
+    @api.model
+    def _cron_sync_social_metrics(self):
+        """Cada noche, solo lo que no se puede pedir después: los seguidores de hoy.
+
+        Con el mes cerrado (desde el día 4), además arma el reporte mensual de cada cliente con proyecto
+        de marketing activo, una sola vez. Odoo la llama por turnos de unos dos minutos."""
         if not self._in_scan_window():
             _logger.info("Métricas sociales: fuera de su franja nocturna, no se escanea.")
             return
-        Ads = self.env["gl.ads.daily"]
         tonight = fields.Datetime.now() - timedelta(hours=12)
         partners = self.env["project.project"].sudo().search([
             ("project_type", "=", "marketing"), ("partner_id", "!=", False),
         ]).partner_id.filtered(
-            lambda p: (not p.social_metrics_scanned_at or p.social_metrics_scanned_at < tonight)
-            and (self._connected_networks(p) or Ads._connected_platforms(p))
+            lambda p: self._connected_networks(p) or self.env["gl.ads.daily"]._connected_platforms(p))
+        scans = partners.filtered(
+            lambda p: not p.social_metrics_scanned_at or p.social_metrics_scanned_at < tonight
         ).sorted(lambda p: (p.social_metrics_scanned_at or datetime.min, p.id))
+        Report = self.env["gl.social.reports"].sudo()
+        months = Report._monthly_due(partners, tonight)
         Cron = self.env["ir.cron"]
-        remaining = Cron._commit_progress(remaining=len(partners))
-        last = self._last_closed_day()
-        for index, partner in enumerate(partners):
+        remaining = Cron._commit_progress(remaining=len(scans) + len(months))
+        jobs = [("scan", partner) for partner in scans] + [("month", partner) for partner in months]
+        for index, (kind, partner) in enumerate(jobs):
             if not remaining:
                 break
             if not self._in_scan_window():
                 # Las demás quedan para mañana. Con 0, Odoo no reintenta ya.
                 Cron._commit_progress(remaining=0)
                 break
-            deadline = time.monotonic() + remaining
-            Ads._sync_ads(partner, last - timedelta(days=89), last, deadline=deadline)
-            self._sync_range(partner, last - timedelta(days=89), last, deadline=deadline)
-            if index and time.monotonic() > deadline:
-                # Quedó a medias: abre el próximo turno, con todo el tiempo para él.
-                break
-            # El que ya tuvo un turno entero pasa al final: lo que le falte sigue otra noche.
-            partner.social_metrics_scanned_at = fields.Datetime.now()
+            if kind == "scan":
+                self._snapshot_followers(partner)
+                partner.social_metrics_scanned_at = fields.Datetime.now()
+            else:
+                if index and remaining < MONTH_SECONDS:
+                    # Un reporte necesita casi un turno entero: abre el próximo.
+                    break
+                Report._monthly_generate(partner, time.monotonic() + remaining)
             remaining = Cron._commit_progress(1)
 
 

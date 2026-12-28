@@ -124,7 +124,7 @@ class GlAdsDaily(models.Model):
             try:
                 for start, end in self.env["gl.social.daily"]._chunks(pending, ADS_CHUNK_DAYS):
                     if deadline and time.monotonic() > deadline:
-                        notes[platform] = "Se acabó el tiempo. Lo que falta se completa al volver a generar."
+                        notes[platform] = "Se acabó el tiempo. Lo que falta se completa al volver a tocar Obtener Datos."
                         break
                     with self.env.cr.savepoint():
                         self._store_ads(partner, platform, start, end,

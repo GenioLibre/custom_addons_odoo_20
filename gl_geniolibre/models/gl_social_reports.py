@@ -1,6 +1,7 @@
 import json
+import logging
 import time
-from datetime import timedelta
+from datetime import date, timedelta
 
 from markupsafe import Markup
 
@@ -9,10 +10,25 @@ from odoo.exceptions import ValidationError
 
 from ..services.social_http import sanitize_error_message
 from .gl_ads_metrics import ADS_ERRORS, PLATFORMS, ads_error_text
-from .gl_social_metrics import HISTORY_DAYS, NETWORKS, SYNC_ERRORS
+from .gl_social_metrics import HISTORY_DAYS, NETWORKS, SETTLE_DAYS, SYNC_ERRORS
+
+_logger = logging.getLogger(__name__)
 
 # Margen para que la pantalla responda antes del límite del servidor.
 GENERATE_SECONDS = 60
+MONTHS = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre",
+          "Noviembre", "Diciembre")
+# Meses que se pueden elegir hacia atrás: los anuncios llegan a 3 años.
+MONTH_OPTIONS = 36
+# Noches que se insiste con un reporte mensual que quedó incompleto.
+AUTO_TRIES = 5
+# Al cambiar uno de estos, los datos guardados ya no corresponden: se rehacen.
+SOURCE_FIELDS = {"partner_id", "red_ids", "month", "compare_month", "date_start", "date_end"}
+# Datos cuyo cambio se da en puntos o unidades: un porcentaje no diría nada.
+POINTS = {"engagement_rate", "ctr", "page_post_engagements_rate"}
+UNITS = {"followers_change", "followers_diff", "follows_and_unfollows"}
+LOWER_IS_BETTER = {"cpc", "cpm", "cpp", "cost_per_conversion"}
+NEUTRAL = {"views_paid", "spend", "frequency", "total_campaigns"}
 # Nombre en red.social_reporte -> clave propia.
 SOURCES = {
     "Facebook": "facebook", "Instagram": "instagram", "TikTok": "tiktok", "LinkedIn": "linkedin",
@@ -36,6 +52,41 @@ TOTAL_LABELS = (
 )
 
 
+def month_bounds(month):
+    """'2026-11' -> (1 de noviembre, 30 de noviembre)."""
+    start = date(int(month[:4]), int(month[5:]), 1)
+    return start, (start + timedelta(days=31)).replace(day=1) - timedelta(days=1)
+
+
+def month_before(month):
+    return f"{month_bounds(month)[0] - timedelta(days=1):%Y-%m}"
+
+
+def month_label(month):
+    return f"{MONTHS[int(month[5:]) - 1]} {month[:4]}"
+
+
+def change(metric, now, before):
+    """Cambio entre dos períodos: {before, text, trend}. None si falta uno de los dos."""
+    if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in (now, before)):
+        return None
+    if metric in UNITS:
+        return {"before": before, "text": "", "trend": ""}
+    diff = now - before
+    if metric in POINTS:
+        text = f"{abs(diff):.2f} puntos" if round(diff, 2) else "igual"
+    elif not before:
+        text = ""
+    else:
+        text = f"{abs(diff / before) * 100:.1f} %" if round(diff / before, 3) else "igual"
+    if not text or text == "igual":
+        return {"before": before, "text": text, "trend": ""}
+    good = (diff < 0) if metric in LOWER_IS_BETTER else (diff > 0)
+    return {
+        "before": before, "text": f"{'▲' if diff > 0 else '▼'} {text}",
+        "trend": "" if metric in NEUTRAL else ("up" if good else "down")}
+
+
 class gl_social_reports(models.Model):
     _name = 'gl.social.reports'
     _rec_name = 'partner_id'
@@ -48,21 +99,90 @@ class gl_social_reports(models.Model):
         required=True
     )
 
-    date_start = fields.Date(string='Fecha Inicial', default=lambda self: self._default_date_end() - timedelta(days=89))
+    # Sin default: Odoo se lo pondría también a los resúmenes que ya existen. Va en default_get.
+    month = fields.Selection('_month_options', string="Mes del reporte")
+    compare_month = fields.Selection(
+        '_month_options', string="Comparar con", compute='_compute_compare_month', store=True, readonly=False,
+        help="Vacío: sin comparación.")
+    # Los resúmenes sin mes son los de antes, con fechas sueltas: se siguen pudiendo ver y rehacer.
+    date_start = fields.Date(string='Fecha Inicial', compute='_compute_dates', store=True, readonly=False)
     date_end = fields.Date(string='Fecha Final', index=True, help="Período de fecha del reporte",
-                           default=lambda self: self._default_date_end())
+                           compute='_compute_dates', store=True, readonly=False)
 
     red_ids = fields.Many2many(
         'red.social_reporte', string="Incluir", help="Vacío: todas las redes y anuncios conectados del cliente.")
 
     # Metadata
     report_generated = fields.Boolean(string="Reporte generado", default=False, copy=False)
-    generated_at = fields.Datetime(string="Generado el", readonly=True, copy=False)
-    last_scan_at = fields.Datetime(related='partner_id.social_metrics_scanned_at', string="Último escaneo")
+    generated_at = fields.Datetime(string="Datos obtenidos el", readonly=True, copy=False)
+    last_scan_at = fields.Datetime(
+        related='partner_id.social_metrics_scanned_at', string="Última revisión",
+        help="Cada noche Odoo guarda los seguidores, porque Instagram, TikTok y LinkedIn no los dan hacia atrás.")
+    incomplete = fields.Boolean("Quedó incompleto", readonly=True, copy=False)
+    auto_tries = fields.Integer("Intentos automáticos", readonly=True, copy=False)
     notes = fields.Text(string="Avisos", readonly=True, copy=False)
     data_json = fields.Text(string="Datos del reporte", copy=False)
     report_json = fields.Text(string="Datos del PDF", copy=False)
+    # Lo que no sale de sumar días (personas únicas, datos de la cuenta), por período ya pedido.
+    extras_json = fields.Text(copy=False)
     summary_html = fields.Html(string="Resumen", compute='_compute_summary_html')
+
+    @api.model
+    def _month_options(self):
+        first = fields.Date.context_today(self).replace(day=1)
+        options = []
+        for _i in range(MONTH_OPTIONS):
+            month = f"{first:%Y-%m}"
+            options.append((month, month_label(month)))
+            first = (first - timedelta(days=1)).replace(day=1)
+        return options
+
+    @api.model
+    def _last_closed_month(self, settle_days=0):
+        """Último mes terminado. Con `settle_days`, también terminado de corregir por las redes."""
+        day = self.env['gl.social.daily']._last_closed_day() - timedelta(days=settle_days)
+        return f"{(day + timedelta(days=1)).replace(day=1) - timedelta(days=1):%Y-%m}"
+
+    @api.model
+    def default_get(self, fields):
+        values = super().default_get(fields)
+        if 'month' in fields and 'month' not in values:
+            values['month'] = self._last_closed_month()
+        return values
+
+    @api.depends('month')
+    def _compute_compare_month(self):
+        for record in self:
+            record.compare_month = month_before(record.month) if record.month else False
+
+    @api.depends('month')
+    def _compute_dates(self):
+        for record in self:
+            if record.month:
+                record.date_start, record.date_end = month_bounds(record.month)
+            else:
+                record.date_start, record.date_end = record.date_start, record.date_end
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if 'month' not in vals and (vals.get('date_start') or vals.get('date_end')):
+                vals['month'] = False
+        records = super().create(vals_list)
+        for record, vals in zip(records, vals_list):
+            if record.month and 'report_json' not in vals:
+                record._rebuild()
+        return records
+
+    def write(self, vals):
+        result = super().write(vals)
+        if SOURCE_FIELDS & vals.keys() and 'report_json' not in vals:
+            if 'partner_id' in vals:
+                super().write({'extras_json': False})
+            for record in self:
+                if record.month or record.report_generated:
+                    record._rebuild()
+        return result
 
     @api.depends('data_json', 'report_json')
     def _compute_summary_html(self):
@@ -79,20 +199,43 @@ class gl_social_reports(models.Model):
             record.summary_html = summary + record._render_reach_ranges() + record._render_ads() or False
 
     def _render_summary(self, networks):
+        compare = self._report_data().get('compare') or {}
+
+        def cell(key, name, data):
+            if key not in data['totals']:
+                return "—"
+            value = data['totals'][key]
+            network = next(k for k, label in NETWORKS if label == name)
+            delta = change(key, value, (compare.get('totals') or {}).get(network, {}).get(key))
+            if not delta:
+                return f"{value:,}"
+            return Markup("%s<br/><small class='text-muted'>antes %s</small> <small class='%s'>%s</small>") % (
+                f"{value:,}", f"{delta['before']:,}",
+                {"up": "text-success", "down": "text-danger"}.get(delta['trend'], "text-muted"), delta['text'])
+
         def row(tag, label, cells):
             return Markup("<tr><th>%s</th>%s</tr>") % (
                 label, Markup().join(Markup("<{0} class='text-end'>%s</{0}>".format(tag)) % cell for cell in cells))
 
-        rows = [row('td', label, [f"{d['totals'][key]:,}" if key in d['totals'] else "—" for _name, d in networks])
+        rows = [row('td', label, [cell(key, name, d) for name, d in networks])
                 for key, label in TOTAL_LABELS if any(key in d['totals'] for _name, d in networks)]
         rows.append(row('td', "Publicaciones", [d.get('publicaciones', 0) for _name, d in networks]))
         rows.append(row('td', "Días con datos", [
             f"{d.get('dias_con_datos', 0)} de {d.get('dias_del_periodo', 0)}" for _name, d in networks]))
-        return Markup(
+        title = Markup("<h4>%s</h4>") % self._period_title() if self.month else Markup()
+        return title + Markup(
             "<table class='table table-sm'><thead>%s</thead><tbody>%s</tbody></table>"
             "<p class='text-muted'>— : la red no entrega ese dato o no se pudo guardar. No es cero. "
-            "Lo de publicaciones es el total acumulado de las publicadas en el período.</p>") % (
-            row('th', "", [name for name, _data in networks]), Markup().join(rows))
+            "Lo de publicaciones es el total acumulado de las publicadas en el período%s.</p>") % (
+            row('th', "", [name for name, _data in networks]), Markup().join(rows),
+            "; las del mes anterior tuvieron más tiempo para crecer" if compare else "")
+
+    def _period_title(self):
+        # De lo guardado, no de hoy: un preliminar lo sigue siendo hasta volver a obtener datos.
+        report = self._report_data()
+        title = (report.get('month_label') or month_label(self.month)) + (
+            " (preliminar)" if report.get('partial') else "")
+        return f"{title}, comparado con {report['compare']['label']}" if report.get('compare') else title
 
     def _report_data(self):
         try:
@@ -118,14 +261,17 @@ class gl_social_reports(models.Model):
     def _render_ads(self):
         report = self._report_data()
         html = Markup()
+        deltas = report.get('deltas') or {}
         for platform, label in PLATFORMS:
             data = report.get(f'{platform}_data')
             if not data:
                 continue
             summary = data['summary']
             cards = Markup().join(
-                Markup("<tr><th>%s</th><td class='text-end'>%s</td></tr>") % (
-                    name, "—" if summary[key] is None else f"{summary[key]:,}")
+                Markup("<tr><th>%s</th><td class='text-end'>%s</td><td class='text-muted'>%s</td></tr>") % (
+                    name, "—" if summary[key] is None else f"{summary[key]:,}",
+                    "antes {before:,} {text}".format(**deltas[f'{platform}_data.summary.{key}'])
+                    if f'{platform}_data.summary.{key}' in deltas else "")
                 for key, name in ADS_LABELS if key in summary)
             campaigns = Markup().join(
                 Markup("<tr><td>%s</td>%s</tr>") % (campaign['name'], Markup().join(
@@ -140,115 +286,273 @@ class gl_social_reports(models.Model):
                 "<tbody>%s</tbody></table>") % (label, summary['account_currency'] or "sin moneda", cards, campaigns)
         return html
 
-    def _default_date_end(self):
-        return self.env['gl.social.daily']._last_closed_day()
-
     @api.constrains('date_start', 'date_end')
     def _check_dates(self):
         for record in self:
             if record.date_start and record.date_end and record.date_start > record.date_end:
                 raise ValidationError(_("La fecha inicial no puede ser posterior a la final."))
 
+    # ------------------------------------------------------------------
+    # Períodos
+    # ------------------------------------------------------------------
+    def _periods(self):
+        """(principal, comparación o None). `end` es lo que ya se puede pedir; `month_end`, el fin real.
+
+        Un mes en curso se compara con los mismos días del otro mes: si no, siempre parecería peor."""
+        self.ensure_one()
+        last = self.env['gl.social.daily']._last_closed_day()
+        if not self.month:
+            return {"start": self.date_start, "end": self.date_end, "label": "", "partial": False}, None
+        start, month_end = month_bounds(self.month)
+        end = max(start, min(month_end, last))
+        partial = end < month_end or last < start
+        main = {"start": start, "end": end, "label": month_label(self.month), "partial": partial}
+        if not self.compare_month or self.compare_month == self.month:
+            return main, None
+        before, before_end = month_bounds(self.compare_month)
+        label = month_label(self.compare_month)
+        if partial:
+            before_end = min(before_end, before + (end - start))
+            label = f"{label} (1 al {before_end.day})"
+        if before_end > last:
+            return main, None
+        return main, {"start": before, "end": before_end, "label": label, "partial": False}
+
+    @staticmethod
+    def _period_key(period):
+        return f"{period['start']}_{period['end']}"
+
+    def _sources(self):
+        """(redes, plataformas de anuncios, avisos) según lo conectado y lo elegido en Incluir."""
+        connected = self.env['gl.social.daily']._connected_networks(self.partner_id)
+        platforms = self.env['gl.ads.daily']._connected_platforms(self.partner_id)
+        notes = []
+        if self.red_ids:
+            labels = dict(NETWORKS + PLATFORMS)
+            wanted = [SOURCES[name] for name in self.red_ids.mapped('name') if name in SOURCES]
+            notes = [f"{labels[key]}: el cliente no la tiene conectada."
+                     for key in wanted if key not in connected + platforms]
+            connected = [key for key in connected if key in wanted]
+            platforms = [key for key in platforms if key in wanted]
+        return connected, platforms, notes
+
+    # ------------------------------------------------------------------
+    # Obtener: lo único que consulta a las redes
+    # ------------------------------------------------------------------
     def action_generate(self):
-        """Completa los días que faltan y resume el rango."""
+        """Botón «Obtener Datos»: completa los días que faltan y rehace el resumen."""
         self.ensure_one()
         self.check_access('write')
         if not self.date_start or not self.date_end:
-            raise ValidationError(_("Indica la fecha inicial y la final."))
-        Daily = self.env['gl.social.daily']
-        Ads = self.env['gl.ads.daily']
-        connected = Daily._connected_networks(self.partner_id)
-        platforms = Ads._connected_platforms(self.partner_id)
-        labels = dict(NETWORKS + PLATFORMS)
-        notes = []
-        if self.red_ids:
-            wanted = [SOURCES[name] for name in self.red_ids.mapped('name') if name in SOURCES]
-            notes += [f"{labels[key]}: el cliente no la tiene conectada."
-                      for key in wanted if key not in connected + platforms]
-            connected = [key for key in connected if key in wanted]
-            platforms = [key for key in platforms if key in wanted]
+            raise ValidationError(_("Elige el mes del reporte."))
+        connected, platforms, _notes = self._sources()
         if not connected and not platforms:
             raise ValidationError(_("El cliente no tiene ninguna red conectada."))
-        deadline = time.monotonic() + GENERATE_SECONDS
-        # Los anuncios van primero: son pocas consultas.
-        ads_errors = Ads._sync_ads(self.partner_id, self.date_start, self.date_end, platforms, deadline)
-        errors = Daily._sync_range(self.partner_id, self.date_start, self.date_end, connected, deadline)
-        summary = Daily._range_summary(self.partner_id, self.date_start, self.date_end, connected)
-        last = Daily._last_closed_day()
-        for platform in platforms:
-            if platform in ads_errors:
-                notes.append(f"{labels[platform]}: {ads_errors[platform]}")
-            saved = Ads.sudo().search_count(
-                Ads._ads_domain(self.partner_id, platform, self.date_start, self.date_end)
-                + [('level', '=', 'account')])
-            missing = (min(self.date_end, last) - self.date_start).days + 1 - saved
-            if missing > 0:
-                notes.append(f"{labels[platform]}: faltan {missing} días del período.")
-        payload = self._build_report(connected, platforms, notes, deadline)
-        for network in connected:
-            if network in errors:
-                notes.append(f"{labels[network]}: {errors[network]}")
-            if network == 'tiktok':
-                notes.append("TikTok: no entrega métricas por día; solo publicaciones y seguidores desde que se activó.")
-            else:
-                saved = {row.date for row in Daily.sudo().search([
-                    ('partner_id', '=', self.partner_id.id), ('network', '=', network),
-                    ('date', '>=', self.date_start), ('date', '<=', self.date_end)])}
-                total = (self.date_end - self.date_start).days + 1
-                missing = {self.date_start + timedelta(days=i) for i in range(total)} - saved
-                oldest, last = Daily._available_range(network, self.date_start, self.date_end)
-                too_old = sum(day < oldest for day in missing)
-                not_closed = sum(day > last for day in missing)
-                pending = len(missing) - too_old - not_closed
-                if pending:
-                    notes.append(f"{labels[network]}: faltan {pending} días del período.")
-                if too_old:
-                    notes.append(
-                        f"{labels[network]}: {too_old} días son muy antiguos y ya no se pueden pedir "
-                        f"(solo se consultan los últimos {HISTORY_DAYS[network]}).")
-                if not_closed:
-                    notes.append(f"{labels[network]}: {not_closed} días del período todavía no terminan.")
-        self.write({
-            'report_generated': bool(summary or payload),
-            'generated_at': fields.Datetime.now(),
-            'notes': "\n".join(notes) or False,
-            'data_json': json.dumps(summary, ensure_ascii=False, indent=2) if summary else False,
-            'report_json': json.dumps(payload, ensure_ascii=False) if payload else False,
-        })
+        self._obtain(time.monotonic() + GENERATE_SECONDS)
         return True
 
-    def _build_report(self, networks, platforms, notes, deadline):
-        """Arma los datos del PDF y añade a `notes` lo que quedó sin dato."""
+    def _obtain(self, deadline):
+        self.ensure_one()
+        Daily, Ads = self.env['gl.social.daily'], self.env['gl.ads.daily']
+        connected, platforms, _notes = self._sources()
+        labels = dict(NETWORKS + PLATFORMS)
+        problems, extras = [], {}
+        for period in filter(None, self._periods()):
+            # Los anuncios van primero: son pocas consultas.
+            errors = Ads._sync_ads(self.partner_id, period['start'], period['end'], platforms, deadline)
+            errors.update(Daily._sync_range(self.partner_id, period['start'], period['end'], connected, deadline))
+            problems += [f"{labels[key]}: {text}" for key, text in errors.items()]
+            extras[self._period_key(period)] = self._fetch_extras(connected, platforms, period, problems)
+        self.write({
+            'extras_json': json.dumps(extras, ensure_ascii=False), 'incomplete': bool(problems),
+            'generated_at': fields.Datetime.now()})
+        self._rebuild(problems)
+        adsets = [adset['adset_id'] for adset in (self._report_data().get('meta_ads_data') or {}).get('adsets', [])]
+        if adsets:
+            self.env['gl.ads.adset']._refresh(adsets, deadline)
+
+    def _fetch_extras(self, networks, platforms, period, problems):
+        """Lo que no sale de sumar días."""
         Daily, Ads = self.env['gl.social.daily'], self.env['gl.ads.daily']
         labels = dict(NETWORKS)
-        extras, reach = {}, {}
+        result = {}
         for network in networks:
+            if period['end'] < Daily._available_range(network, period['start'], period['end'])[0] and (
+                    network == 'instagram'):
+                continue  # Instagram ya no lo da.
             try:
-                extras[network] = Daily._fetch_range_extras(self.partner_id, network, self.date_start, self.date_end)
+                result[network] = Daily._fetch_range_extras(self.partner_id, network, period['start'], period['end'])
             except SYNC_ERRORS as exc:
-                notes.append(f"{labels[network]}: sin datos de la cuenta. {sanitize_error_message(exc)}")
-        for network, extra in extras.items():
-            today = extra.get('followers_count', extra.get('follower_count'))
-            days = Daily._range_records(self.partner_id, network, self.date_start, self.date_end)[0]
-            if today is not None and not any(day._has('followers') for day in days):
-                notes.append(
-                    f"{labels[network]}: no da seguidores de días pasados y en este período aún no se guardaban. "
-                    f"Hoy tiene {today:,}; el PDF muestra ese número.")
-        if (extras.get('instagram') or {}).get('tramos'):
-            notes.append("Instagram: solo cuenta personas únicas hasta 30 días. El alcance va por tramos, sin sumar.")
+                problems.append(f"{labels[network]}: sin datos de la cuenta. {sanitize_error_message(exc)}")
         if 'meta_ads' in platforms and Ads.sudo().search_count(
-                Ads._ads_domain(self.partner_id, 'meta_ads', self.date_start, self.date_end)
+                Ads._ads_domain(self.partner_id, 'meta_ads', period['start'], period['end'])
                 + [('level', '=', 'adset')], limit=1):
             try:
                 reach = Ads._fetch_meta_ads_reach(
-                    self.partner_id, self.date_start, min(self.date_end, Daily._last_closed_day()))
+                    self.partner_id, period['start'], min(period['end'], Daily._last_closed_day()))
+                result['meta_ads'] = [[*key, value] for key, value in reach.items()]
             except ADS_ERRORS as exc:
-                notes.append(f"Meta Ads: sin alcance del período. {ads_error_text(exc)}")
-        payload = self._report_payload(networks, platforms, extras, reach)
-        adsets = [adset['adset_id'] for adset in payload['meta_ads_data'].get('adsets', [])]
-        if adsets:
-            self.env['gl.ads.adset']._refresh(adsets, deadline)
-        return payload if any(value for key, value in payload.items() if key.endswith('_data')) else False
+                problems.append(f"Meta Ads: sin alcance del período. {ads_error_text(exc)}")
+        return result
+
+    # ------------------------------------------------------------------
+    # Rehacer: solo con lo guardado, sin consultar a nadie
+    # ------------------------------------------------------------------
+    def _coverage(self, source, period):
+        """(faltan, muy antiguos, sin terminar): días del período sin datos guardados."""
+        Daily, Ads = self.env['gl.social.daily'], self.env['gl.ads.daily']
+        start, end = period['start'], period['end']
+        days = {start + timedelta(days=i) for i in range((end - start).days + 1)}
+        if source in dict(PLATFORMS):
+            saved = Ads.sudo().search(Ads._ads_domain(self.partner_id, source, start, end) + [
+                ('level', '=', 'account')])
+            last = Daily._last_closed_day()
+            return len({day for day in days if day <= last} - set(saved.mapped('date'))), 0, 0
+        saved = Daily._range_records(self.partner_id, source, start, end)[0].filtered(lambda day: day._has_day_data())
+        missing = days - set(saved.mapped('date'))
+        oldest, last = Daily._available_range(source, start, end)
+        too_old = sum(day < oldest for day in missing)
+        not_closed = sum(day > last for day in missing)
+        return len(missing) - too_old - not_closed, too_old, not_closed
+
+    def _rebuild(self, problems=()):
+        """Arma la tabla y el PDF con lo que ya está en Odoo."""
+        self.ensure_one()
+        if not self.partner_id or not self.date_start or not self.date_end:
+            return
+        Daily = self.env['gl.social.daily']
+        labels = dict(NETWORKS + PLATFORMS)
+        networks, platforms, notes = self._sources()
+        main, compare = self._periods()
+        try:
+            extras = json.loads(self.extras_json or '{}')
+        except ValueError:
+            extras = {}
+        obtained = self._period_key(main) in extras
+        extra = extras.get(self._period_key(main)) or {}
+        summary = Daily._range_summary(self.partner_id, main['start'], main['end'], networks)
+        if main['partial']:
+            notes.append(f"Preliminar: {main['label']} todavía no termina. Datos hasta el {main['end']:%d/%m/%Y}.")
+        notes += problems
+        gaps = {}
+        for source in networks + platforms:
+            if source == 'tiktok':
+                notes.append("TikTok: no entrega métricas por día; solo publicaciones y seguidores desde que se activó.")
+                gaps[source] = not obtained and not (summary.get('tiktok') or {}).get('publicaciones')
+                continue
+            pending, too_old, not_closed = self._coverage(source, main)
+            gaps[source] = bool(pending or too_old)
+            if pending:
+                notes.append(f"{labels[source]}: faltan {pending} días del período.")
+            if too_old:
+                notes.append(
+                    f"{labels[source]}: {too_old} días son muy antiguos y ya no se pueden pedir "
+                    f"(solo se consultan los últimos {HISTORY_DAYS[source]}).")
+            if not_closed:
+                notes.append(f"{labels[source]}: {not_closed} días del período todavía no terminan.")
+        for network in networks:
+            today = (extra.get(network) or {}).get('followers_count', (extra.get(network) or {}).get('follower_count'))
+            if today is not None and 'followers' not in (summary.get(network) or {}).get('totals', {}):
+                notes.append(
+                    f"{labels[network]}: no da seguidores de días pasados y en este período aún no se guardaban. "
+                    f"Hoy tiene {today:,}; el PDF muestra ese número.")
+        if not self.month and (extra.get('instagram') or {}).get('tramos'):
+            notes.append("Instagram: solo cuenta personas únicas hasta 30 días. El alcance va por tramos, sin sumar.")
+        payload = self._report_payload(networks, platforms, extra, main)
+        if compare:
+            before = extras.get(self._period_key(compare)) or {}
+            totals = Daily._range_summary(self.partner_id, compare['start'], compare['end'], networks)
+            skipped = []
+            for source in networks + platforms:
+                if source == 'tiktok':
+                    gap = self._period_key(compare) not in extras and not (
+                        totals.get('tiktok') or {}).get('publicaciones')
+                else:
+                    gap = any(self._coverage(source, compare)[:2])
+                if gap or gaps[source]:
+                    skipped.append(source)
+            if skipped:
+                notes.append("Sin comparación, porque faltan días en uno de los dos meses: %s." % ", ".join(
+                    labels[source] for source in skipped))
+            payload['compare'] = {"label": compare['label'], "totals": {
+                network: data['totals'] for network, data in totals.items() if network not in skipped}}
+            payload['deltas'] = self._deltas(
+                payload, self._report_payload(networks, platforms, before, compare), summary, totals, skipped)
+        if self.month:
+            payload.update(month_label=main['label'], partial=main['partial'])
+            if not obtained and (any(gaps.values()) or not summary):
+                notes.append("Toca Obtener Datos para traer lo que falta.")
+        has_data = any(value for key, value in payload.items() if key.endswith('_data'))
+        self.write({
+            'report_generated': bool(summary or has_data),
+            'notes': "\n".join(dict.fromkeys(notes)) or False,
+            'data_json': json.dumps(summary, ensure_ascii=False, indent=2) if summary else False,
+            'report_json': json.dumps(payload, ensure_ascii=False) if has_data else False,
+        })
+
+    @api.model
+    def _deltas(self, now, before, summary, before_summary, skipped):
+        """{'facebook_data.totals.page_media_view': cambio} de cada tarjeta del PDF."""
+        # Sin seguidores guardados el PDF muestra los de hoy: compararlos sería falso.
+        followers = {
+            "instagram": "account_metrics.followers_count", "tiktok": "user.follower_count",
+            "linkedin": "totals.page_followers"}
+        result = {}
+        for source, blocks in (
+                ("facebook", ("totals",)), ("instagram", ("totals", "account_metrics")),
+                ("tiktok", ("resumen", "user")), ("linkedin", ("totals",)),
+                ("meta_ads", ("summary",)), ("google_ads", ("summary",))):
+            section, old = now.get(f"{source}_data"), before.get(f"{source}_data")
+            if not section or not old or source in skipped:
+                continue
+            saved = all('followers' in (item.get(source) or {}).get('totals', {})
+                        for item in (summary, before_summary))
+            for block in blocks:
+                for metric, value in section[block].items():
+                    path = f"{block}.{metric}"
+                    is_followers = path == followers.get(source)
+                    # Del perfil y la cuenta, solo los seguidores tienen historia; lo demás es de hoy.
+                    if (is_followers and not saved) or (block in ("user", "account_metrics") and not is_followers):
+                        continue
+                    rate = "page_post_engagements_rate" if source == "linkedin" and (
+                        metric == "page_post_engagements") else metric
+                    delta = change(rate, value, old[block].get(metric))
+                    if delta:
+                        result[f"{source}_data.{path}"] = delta
+        return result
+
+    # ------------------------------------------------------------------
+    # Reporte mensual automático
+    # ------------------------------------------------------------------
+    @api.model
+    def _monthly_due(self, partners, tonight):
+        """Clientes a los que les falta el reporte del último mes cerrado."""
+        month = self._last_closed_month(SETTLE_DAYS)
+        settled = month_bounds(month)[1] + timedelta(days=SETTLE_DAYS)
+        closed_day = self.env['gl.social.daily']._last_closed_day
+
+        def due(partner):
+            report = self._monthly_report(partner, month)
+            if not report or not report.generated_at or closed_day(report.generated_at) < settled:
+                return True
+            return report.incomplete and report.auto_tries < AUTO_TRIES and report.generated_at < tonight
+        return partners.filtered(due)
+
+    @api.model
+    def _monthly_report(self, partner, month):
+        return self.search([('partner_id', '=', partner.id), ('month', '=', month)], order='id desc', limit=1)
+
+    @api.model
+    def _monthly_generate(self, partner, deadline):
+        month = self._last_closed_month(SETTLE_DAYS)
+        try:
+            with self.env.cr.savepoint():
+                report = self._monthly_report(partner, month) or self.create({
+                    'partner_id': partner.id, 'month': month})
+                report._obtain(deadline)
+                report.auto_tries += 1
+        except Exception:  # Un cliente con problemas no debe frenar a los demás.
+            _logger.exception("Reporte mensual %s del cliente %s", month, partner.id)
 
     def _action_open(self, xmlid, date_field):
         self.ensure_one()

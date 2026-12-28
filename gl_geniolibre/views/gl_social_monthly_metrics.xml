@@ -157,8 +157,10 @@
         <field name="arch" type="xml">
             <list>
                 <field name="partner_id"/>
-                <field name="date_start"/>
-                <field name="date_end"/>
+                <field name="month"/>
+                <field name="compare_month" optional="show"/>
+                <field name="date_start" optional="show"/>
+                <field name="date_end" optional="show"/>
                 <field name="report_generated"/>
                 <field name="generated_at"/>
                 <field name="last_scan_at"/>
@@ -171,7 +173,7 @@
         <field name="arch" type="xml">
             <form class="gl_form_ancho">
                 <header>
-                    <button name="action_generate" type="object" string="Generar" class="btn-primary"
+                    <button name="action_generate" type="object" string="Obtener Datos" class="btn-primary"
                             groups="gl_geniolibre.group_project_task_user,gl_geniolibre.group_project_task_admin"/>
                     <button name="action_print_report" type="object" string="PDF" class="btn-secondary"
                             invisible="not report_json"/>
@@ -198,8 +200,10 @@
                             <field name="last_scan_at"/>
                         </group>
                         <group>
-                            <field name="date_start"/>
-                            <field name="date_end"/>
+                            <field name="month" required="not date_start"/>
+                            <field name="compare_month" invisible="not month" placeholder="Sin comparación"/>
+                            <field name="date_start" invisible="month"/>
+                            <field name="date_end" invisible="month"/>
                         </group>
                     </group>
                     <div class="alert alert-warning" role="status" invisible="not notes">

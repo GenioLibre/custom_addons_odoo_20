@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Histórico diario: pedir solo lo que falta y no convertir fallos en ceros."""
 import json
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
@@ -15,6 +16,7 @@ from odoo.tests.common import TransactionCase, new_test_user
 from odoo.tools import mute_logger
 
 from ..models.gl_social_metrics import META_TZ
+from ..models.gl_social_reports import change
 from .test_project_marketing_flow import FakeResponse
 
 LOGGER = "odoo.addons.gl_geniolibre.models.gl_social_metrics"
@@ -61,7 +63,7 @@ class TestSocialMetrics(TransactionCase):
             return self._tiktok(parts, params)
         if self.auth_error:
             return meta_error("Error validating access token", 190)
-        path = parts.path.split("/", 2)[-1]
+        path = re.sub(r"^12\d/", "123/", parts.path.split("/", 2)[-1])
         if path in ("123/feed", "ig1/media"):
             return FakeResponse({"data": self.posts})
         if path == "ig1":
@@ -340,8 +342,9 @@ class TestSocialMetrics(TransactionCase):
             report.date_start = self.last + timedelta(days=9)
 
     def test_task_user_generates_internal_user_does_not(self):
-        report = self.env["gl.social.reports"].create({"partner_id": self.partner.id})
-        self.assertEqual((report.date_end - report.date_start).days, 89)
+        report = self.env["gl.social.reports"].create({
+            "partner_id": self.partner.id, "date_start": self._day(89), "date_end": self.last})
+        self.assertFalse(report.month)
         task_user = new_test_user(self.env, login="gl_social_task",
                                   groups="base.group_user,gl_geniolibre.group_project_task_user")
         report.with_user(task_user).action_generate()
@@ -363,28 +366,58 @@ class TestSocialMetrics(TransactionCase):
         self._rows().with_user(system).unlink()
         self.assertFalse(self._rows())
 
-    def test_cron_only_active_marketing_clients(self):
-        other = self.partner.copy({"facebook_page_id": "123"})
-        other.sudo().facebook_page_access_token = "PAGE-TOKEN"
-        self.env["project.project"].create({
-            "name": "Marketing", "partner_id": self.partner.id, "project_type": "marketing"})
-        with patch.object(type(self.env["ir.cron"]), "_commit_progress", MagicMock(return_value=60.0)), \
-                patch.object(type(self.Daily), "_in_scan_window", return_value=True):
-            self.Daily._cron_sync_social_metrics()
-        self.assertEqual(len(self._rows()), 90)
-        self.assertFalse(self.Daily.search([("partner_id", "=", other.id)]))
+    # ---- Reporte por mes -------------------------------------------------
+    def _month_report(self, today, **vals):
+        """Resumen creado con la fecha de hoy puesta en `today`."""
+        self.startPatcher(freeze_time(today))
+        return self.env["gl.social.reports"].create({"partner_id": self.partner.id, **vals})
 
-    def _cron_turn(self, seconds, times, window=None):
-        """Un turno de la tarea: `times` es el tiempo que queda tras cada avance."""
-        synced = []
-        sync = MagicMock(side_effect=lambda partner, *args, **kw: synced.append(partner) or time.sleep(seconds))
-        progress = MagicMock(side_effect=times)
+    def test_month_defaults_and_saving_never_asks_the_network(self):
+        report = self._month_report("2026-12-28 15:00:00")
+        self.assertEqual((report.month, report.compare_month), ("2026-11", "2026-10"))
+        self.assertEqual((str(report.date_start), str(report.date_end)), ("2026-11-01", "2026-11-30"))
+        self.assertIn("Toca Obtener Datos", report.notes)
+        report.action_generate()
+        self.assertEqual(len(self._rows()), 61, "Solo los dos meses elegidos")
+        self.assertNotIn("faltan", report.notes or "")
+        html = report.summary_html
+        self.assertIn("Noviembre 2026, comparado con Octubre 2026", html)
+        self.assertRegex(str(html), r"300<br/?><small[^>]*>antes 310</small>")
+        self.assertIn("▼ 3.2 %", html)
+        self.calls.clear()
+        # Otro mes: se rehace al guardar, con lo guardado.
+        report.month = "2026-10"
+        self.assertEqual((report.compare_month, str(report.date_end)), ("2026-09", "2026-10-31"))
+        self.assertEqual(json.loads(report.data_json)["facebook"]["totals"]["views"], 310)
+        self.assertIn("Sin comparación, porque faltan días en uno de los dos meses: Facebook", report.notes)
+        self.assertNotIn("antes", report.summary_html)
+        report.compare_month = False
+        self.assertNotIn("comparado", report.summary_html)
+        self.assertFalse(self.calls)
+
+    def test_current_month_is_compared_with_the_same_days(self):
+        report = self._month_report("2026-12-28 15:00:00", month="2026-12")
+        report.action_generate()
+        self.assertIn("Preliminar: Diciembre 2026 todavía no termina. Datos hasta el 27/12/2026", report.notes)
+        self.assertIn("Noviembre 2026 (1 al 27)", report.summary_html)
+        self.assertEqual(json.loads(report.report_json)["compare"]["totals"]["facebook"]["views"], 270)
+
+    def test_change_text(self):
+        self.assertEqual(change("views", 150, 100), {"before": 100, "text": "▲ 50.0 %", "trend": "up"})
+        self.assertEqual(change("cpc", 2, 1)["trend"], "down", "Más caro no es mejor")
+        self.assertEqual(change("spend", 2, 1)["trend"], "")
+        self.assertEqual(change("ctr", 1.5, 1.0)["text"], "▲ 0.50 puntos")
+        self.assertEqual(change("views", 5, 0), {"before": 0, "text": "", "trend": ""}, "Desde cero no hay porcentaje")
+        self.assertEqual(change("views", 5, 5)["text"], "igual")
+        self.assertIsNone(change("views", None, 5))
+
+    # ---- Tarea nocturna --------------------------------------------------
+    def _night(self, times=None, window=None):
+        progress = MagicMock(side_effect=times) if times else MagicMock(return_value=60.0)
         with patch.object(type(self.env["ir.cron"]), "_commit_progress", progress), \
-                patch.object(type(self.Daily), "_in_scan_window", side_effect=window or [True] * 9), \
-                patch.object(type(self.Daily), "_sync_range", sync):
+                patch.object(type(self.Daily), "_in_scan_window", side_effect=window or [True] * 20):
             self.Daily._cron_sync_social_metrics()
-        self.last_progress = progress.call_args
-        return synced, progress.call_args_list and progress.call_args_list[0].kwargs["remaining"]
+        return progress
 
     def _cron_clients(self):
         self.env["project.project"].search([("project_type", "=", "marketing")]).partner_id = False
@@ -396,47 +429,108 @@ class TestSocialMetrics(TransactionCase):
             {"name": c.name, "partner_id": c.id, "project_type": "marketing"} for c in clients])
         return clients
 
+    def _reports(self):
+        return self.env["gl.social.reports"].search([("partner_id", "in", self.clients.ids)])
+
+    def test_night_only_saves_followers(self):
+        self._use_instagram()
+        self.clients = self._cron_clients()
+        self.startPatcher(freeze_time("2027-01-02 03:10:00"))
+        self.env["gl.social.reports"].create([
+            {"partner_id": c.id, "month": "2026-11", "generated_at": "2026-12-10"} for c in self.clients])
+        self.calls.clear()
+        self._night()
+        row = self._rows("instagram")
+        self.assertEqual((str(row.date), row.followers > 0), ("2026-12-31", True))
+        self.assertFalse(row._has("views"))
+        self.assertFalse(self._insight_calls(), "Ni días ni publicaciones")
+        self.assertLessEqual(len(self.calls), 3)
+        self.assertTrue(self.partner.social_metrics_scanned_at)
+        # Ese día aún cuenta como pendiente, y al pedirlo conserva los seguidores.
+        followers = row.followers
+        self.assertIn(row.date, self.Daily._pending_days(self.partner, "instagram", row.date, row.date))
+        self.assertEqual(self.Daily._range_summary(self.partner, row.date, row.date)["instagram"]["dias_con_datos"], 0)
+        self.Daily._sync_range(self.partner, row.date, row.date)
+        self.assertTrue(row._has("views"))
+        self.assertEqual(row.followers, followers)
+
+    def test_monthly_report_once_from_day_four(self):
+        self.clients = self._cron_clients()
+        Report = self.env["gl.social.reports"]
+        with freeze_time("2027-01-04 03:10:00"):  # 3 de enero en Lima.
+            self.assertEqual(Report._last_closed_month(3), "2026-11")
+        with freeze_time("2027-01-05 03:10:00"):
+            self._night()
+            reports = self._reports()
+            self.assertEqual(len(reports), 3)
+            self.assertEqual(set(reports.mapped("month")), {"2026-12"})
+            self.assertTrue(all(reports.mapped("report_generated")))
+        with freeze_time("2027-01-06 03:10:00"):
+            self.calls.clear()
+            self._night()
+            self.assertFalse(self._insight_calls(), "Ya hecho, no se repite")
+        self.assertEqual(self._reports(), reports)
+
+    def test_preliminary_report_is_finished_at_month_close(self):
+        self.clients = self.partner
+        self.env["project.project"].create({
+            "name": "Marketing", "partner_id": self.partner.id, "project_type": "marketing"})
+        with freeze_time("2026-12-28 15:00:00"):
+            report = self.env["gl.social.reports"].create({"partner_id": self.partner.id, "month": "2026-12"})
+            report.action_generate()
+        with freeze_time("2027-01-05 03:10:00"):
+            self.env["gl.social.reports"]._monthly_generate(self.partner, time.monotonic() + 60)
+        self.assertEqual(self._reports(), report)
+        self.assertNotIn("Preliminar", report.notes or "")
+        self.assertEqual(json.loads(report.data_json)["facebook"]["totals"]["views"], 310)
+
+    def test_incomplete_monthly_report_is_retried_a_few_nights(self):
+        self.clients = self.partner
+        Report = self.env["gl.social.reports"]
+        with freeze_time("2027-01-05 03:10:00"):
+            Report._monthly_generate(self.partner, time.monotonic() - 1)
+            report = self._reports()
+            self.assertTrue(report.incomplete)
+            tonight = datetime.now() - timedelta(hours=12)
+            self.assertFalse(Report._monthly_due(self.partner, tonight), "No insiste la misma noche")
+        with freeze_time("2027-01-06 03:10:00"):
+            tonight = datetime.now() - timedelta(hours=12)
+            self.assertTrue(Report._monthly_due(self.partner, tonight))
+            report.auto_tries = 5
+            self.assertFalse(Report._monthly_due(self.partner, tonight))
+
+    def test_cron_only_active_marketing_clients(self):
+        self.clients = self.partner.copy({"facebook_page_id": "123"})
+        self.clients.sudo().facebook_page_access_token = "PAGE-TOKEN"
+        self._night()
+        self.assertFalse(self.clients.social_metrics_scanned_at)
+        self.assertFalse(self._reports())
+
     def test_cron_continues_where_it_stopped(self):
-        clients = self._cron_clients()
-        first, pending = self._cron_turn(0, [60.0, 60.0, 0])
-        self.assertEqual((len(first), pending), (2, 3))
-        second, pending = self._cron_turn(0, [60.0, 60.0])
-        self.assertEqual((len(second), pending), (1, 1), "No repite los clientes ya hechos")
-        self.assertEqual({c.id for c in first + second}, set(clients.ids))
-        self.assertEqual(self._cron_turn(0, [60.0]), ([], 0), "Sin pendientes, Odoo la pasa a mañana")
-        for days, client in enumerate(clients, start=1):
-            client.social_metrics_scanned_at = datetime.now() - timedelta(days=days)
-        synced, _pending = self._cron_turn(0, [60.0] * 4)
-        self.assertEqual([c.id for c in synced], clients.ids[::-1], "Primero el escaneo más antiguo")
+        self.clients = self._cron_clients()
+        progress = self._night([60.0, 60.0, 0])
+        self.assertEqual(progress.call_args_list[0].kwargs["remaining"], 6, "3 revisiones y 3 reportes")
+        self.assertEqual(len(self.clients.filtered("social_metrics_scanned_at")), 2)
+        # Con poco tiempo no empieza un reporte: abre otro turno.
+        self._night([60.0, 10.0])
+        self.assertEqual(len(self.clients.filtered("social_metrics_scanned_at")), 3)
+        self.assertFalse(self._reports())
+        self._night([60.0, 60.0, 60.0, 0])
+        self.assertEqual(len(self._reports()), 3)
+        self.assertEqual(self._night().call_args_list[0].kwargs["remaining"], 0, "Nada más hasta mañana")
 
     def test_cron_stops_when_window_closes(self):
-        clients = self._cron_clients()
-        self.assertEqual(self._cron_turn(0, [], [False]), ([], []), "De día no hace nada")
-        synced, _pending = self._cron_turn(0, [60.0] * 3, [True, True, False])
-        self.assertEqual(len(synced), 1)
-        self.assertEqual(self.last_progress.kwargs, {"remaining": 0}, "Odoo no debe reintentar hasta mañana")
-        report = self.env["gl.social.reports"].create({"partner_id": synced[0].id})
-        self.assertTrue(report.last_scan_at)
-        synced[0].social_metrics_scanned_at = datetime.now() - timedelta(days=1)
-        following, _pending = self._cron_turn(0, [60.0] * 4)
-        self.assertEqual(following[-1], synced[0], "Los que faltaron van primero")
-        self.assertEqual({c.id for c in following}, set(clients.ids))
+        self.clients = self._cron_clients()
+        self.assertFalse(self._night(window=[False]).called, "De día no hace nada")
+        progress = self._night(window=[True, True, False])
+        self.assertEqual(len(self.clients.filtered("social_metrics_scanned_at")), 1)
+        self.assertEqual(progress.call_args.kwargs, {"remaining": 0}, "Odoo no debe reintentar hasta mañana")
 
     def test_scan_window_uses_admin_timezone(self):
         self.env.ref("base.user_admin").tz = "America/Lima"
         for utc, expected in (("02:59", False), ("03:00", True), ("03:54", True), ("03:55", False), ("17:00", False)):
             with freeze_time(f"2027-01-15 {utc}:00"):
                 self.assertEqual(self.Daily._in_scan_window(), expected, utc)
-
-    def test_cron_client_out_of_time(self):
-        clients = self._cron_clients()
-        synced, _pending = self._cron_turn(0.02, [60.0, 0.001])
-        self.assertEqual(len(synced), 2)
-        self.assertTrue(synced[0].social_metrics_scanned_at)
-        self.assertFalse(synced[1].social_metrics_scanned_at, "Quedó a medias: repite con un turno entero")
-        synced, _pending = self._cron_turn(0.02, [0.001, 0])
-        self.assertTrue(synced[0].social_metrics_scanned_at, "Con un turno entero no bloquea a los demás")
-        self.assertEqual(len(clients.filtered("social_metrics_scanned_at")), 2)
 
     def test_cron_scheduled_at_ten_pm_local(self):
         self.env.ref("base.user_admin").tz = "America/Lima"

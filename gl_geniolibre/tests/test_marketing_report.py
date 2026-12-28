@@ -4,11 +4,12 @@ import base64
 import io
 import json
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from types import SimpleNamespace as NS
 from unittest.mock import patch
 from urllib.parse import parse_qsl, urlsplit
 
+from freezegun import freeze_time
 from PIL import Image
 
 from odoo.exceptions import AccessError, ValidationError
@@ -337,6 +338,34 @@ class TestMarketingReport(TransactionCase):
             "gl_geniolibre.gl_social_report_template", report.ids)[0].decode()
         self.assertIn("Personas únicas por tramo", html)
         self.assertNotIn("1240", html)
+
+    def test_monthly_pdf_compares_both_months(self):
+        self.partner.sudo().write({
+            "facebook_page_id": "1", "instagram_page_id": "2", "facebook_page_access_token": "P",
+            "facebook_ad_account": False})
+        start = date(2026, 11, 1)
+        self.env["gl.social.daily"].create([{
+            "partner_id": self.partner.id, "network": network, "date": start + timedelta(days=i),
+            "views": 20 if i >= 30 else 10, "reach": 40 if i >= 30 else 50, "interactions": 1, "followers": 100 + i,
+            "fetched_at": "2027-01-10",
+            "unavailable": "followers" if network == "instagram" and i < 30 else False,
+        } for network in ("facebook", "instagram") for i in range(61)])
+        with freeze_time("2027-01-10 15:00:00"):
+            report = self.env["gl.social.reports"].create({"partner_id": self.partner.id})
+        self.assertEqual((report.month, report.compare_month), ("2026-12", "2026-11"))
+        deltas = json.loads(report.report_json)["deltas"]
+        self.assertEqual(deltas["facebook_data.totals.page_media_view"],
+                         {"before": 300, "text": "▲ 106.7 %", "trend": "up"})
+        self.assertIn("facebook_data.totals.page_follows", deltas)
+        self.assertNotIn("instagram_data.account_metrics.followers_count", deltas, "Noviembre no tiene seguidores")
+        html = self.env["ir.actions.report"]._render_qweb_html(
+            "gl_geniolibre.gl_social_report_template", report.ids)[0].decode()
+        text = " ".join(re.sub(r"<[^>]+>", " ", html).split())
+        self.assertIn("Comparado con noviembre 2026", text)
+        self.assertIn("620 Vistas de contenido antes 300 ▲ 106.7 %", text)
+        self.assertIn("40 Alcance diario promedio antes 50 ▼ 20.0 %", text)
+        self.assertNotIn("Preliminar", text)
+        self.assertNotIn("Por tramos", text)
 
     def test_past_period_explains_missing_followers(self):
         self._all_networks()
