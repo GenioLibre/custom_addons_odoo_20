@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import re
 from datetime import timedelta
 from types import SimpleNamespace as NS
 from unittest.mock import patch
@@ -269,9 +270,20 @@ class TestMarketingReport(TransactionCase):
         action = report.with_context(discard_logo_check=True).action_print_report()
         self.assertEqual(action["report_name"], "gl_geniolibre.gl_social_report_template")
         html = self.env["ir.actions.report"]._render_qweb_html(action["report_name"], report.ids)[0].decode()
-        for text in ("Alcance promedio por post", "con dato)", "banner_facebook", "banner_instagram", "banner_tiktok", "banner_linkedin", "banner_meta_ads",
+        for text in ("Alcance promedio por post", "con dato)", "mk-facebook", "mk-instagram", "mk-tiktok", "mk-linkedin", "mk-meta-ads",
                      "Vistas orgánicas", "Conjunto s1", "1. Anuncio uno", "data:image/jpeg;base64,", "—"):
             self.assertIn(text, html)
+        self.assertNotIn('alt="Logo"', html, "Sin logo del cliente no se pone otro")
+        self.partner.image_1920 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        # El mismo diseño lo usa Publicaciones Pagas, solo con Meta Ads.
+        paid = {**data, "report_period": {"since": "2026-11-01", "until": "2026-12-05"},
+                **{f"{key}_data": False for key in ("facebook", "instagram", "tiktok", "linkedin", "google_ads")}}
+        html = self.env["ir.actions.report"]._render_qweb_html(
+            "gl_geniolibre.gl_print_marketing_report", [], data={"data": paid})[0].decode()
+        text = " ".join(re.sub(r"<[^>]+>", "", html).split())
+        self.assertIn("Del 1 de noviembre de 2026 al 5 de diciembre de 2026", text)
+        self.assertRegex(html, r'alt="Logo" src="data:image/png;base64,')
+        self.assertNotIn('class="page mk-facebook"', html)
         # Un reporte guardado antes, solo con la suma, se sigue imprimiendo.
         old = json.loads(report.report_json)
         old["instagram_data"]["summary_by_type"] = {

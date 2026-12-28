@@ -26,367 +26,102 @@
         <t t-call="web.html_container">
             <t t-call="web.basic_layout">
                 <style type="text/css">
-                    /* Estilos base */
-                    .detalles {
-                    font-size:14px;
-                    }
-                    .detalles p{
-                    margin:0px;
-                    padding:0px
-                    margin-top:2px;
-                    }
-                    .page-break {
-                    page-break-before: always;
-                    }
-                    .report-header {
-                    display: table;
-                    width: 100%;
-                    margin-bottom: 20px;
-                    margin-top: -10mm;
-                    table-layout: fixed;
-                    }
+                    /* Mismo estilo que el reporte SEO (gl_seo). Odoo dibuja bordes en toda tabla: se quitan y se
+                       ponen solo los que hacen falta. */
+                    .mk { font-family: 'Lato', 'Roboto', 'Helvetica', 'Arial', sans-serif; color: #333;
+                          font-size: 13px; line-height: 1.45; -webkit-print-color-adjust: exact; }
+                    .mk table, .mk tr, .mk td, .mk th { border: 0 !important; }
+                    .mk-row { display: table; width: 100%; table-layout: fixed; }
+                    .mk-cell { display: table-cell; vertical-align: middle; }
+                    .mk-head { margin-bottom: 14px; }
+                    .mk-head img { max-height: 30mm; max-width: 70mm; }
+                    .mk-head h1 { font-size: 30px; font-weight: bold; color: #2c3e50; margin: 0 0 4px; }
+                    .mk-head p { color: #666; margin: 0; }
+                    .mk-banner { padding: 14px 22px; margin: 6px 0 18px; border-radius: 4px; }
+                    .mk-banner .t { font-size: 30px; font-weight: bold; letter-spacing: .5px; }
+                    .mk-banner .s { font-size: 13px; }
+                    .mk h3 { font-size: 20px; font-weight: 400; color: #2c3e50; margin: 16px 0 8px;
+                             padding-bottom: 6px; border-bottom: 1px solid #e0e0e0; page-break-after: avoid; }
+                    .mk p.text-center { margin: 8px 0; text-align: center; }
+                    .page-break { page-break-before: always; }
 
-                    .report-header-logo,
-                    .report-header-text {
-                    display: table-cell;
-                    vertical-align: middle;
-                    }
+                    /* Tarjetas */
+                    .mk table.mk-cards { width: 100%; border-collapse: separate; border-spacing: 8px;
+                                         table-layout: fixed; margin: 0; }
+                    .mk td.metric-card { border: 1px solid #e3e7ee !important; border-top: 4px solid #2c3e50 !important;
+                                         border-radius: 4px; padding: 8px 4px 6px; text-align: center;
+                                         vertical-align: top; background: #fff; }
+                    .metric-card .metric-value { font-size: 20px; font-weight: bold; color: #2c3e50; }
+                    .metric-card .metric-label { font-size: 10px; color: #666; text-transform: uppercase;
+                                                 margin-top: 2px; }
 
-                    .report-header-logo {
-                    width: 34%;
-                    text-align: left;
-                    }
+                    /* Tablas de datos */
+                    .mk table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin: 0 0 8px; }
+                    .mk thead { display: table-header-group; }
+                    .mk tr { page-break-inside: avoid; }
+                    .mk th { color: #fff !important; font-weight: normal; padding: 7px 8px; text-align: center; }
+                    .mk td { padding: 6px 8px; vertical-align: middle; text-align: center; }
+                    .mk tbody td { border-bottom: 1px solid #e3e7ee !important; }
+                    .mk tbody tr:nth-child(even) td { background: #f6f9fe; }
+                    .mk .mk-cards tr:nth-child(even) td { background: #fff; }
+                    .mk .content-header { width: 15%; }
+                    .mk .type-header { width: 10%; }
+                    .mk .metric-header { width: 12%; }
+                    .mk .interactions-header { width: 20%; }
+                    .post-image { width: 60px; height: auto; border-radius: 4px; }
+                    .post-message { font-size: 11.5px; line-height: 1.3; }
+                    .post-type { text-align: center; }
+                    .metric-value { text-align: center; font-weight: bold; color: #2c3e50; }
+                    .metric-label { font-size: 10.5px; font-weight: normal; color: #666; }
+                    .interaction-metric { text-align: center; margin-bottom: 6px; }
+                    .reactions-count, .likes-count, .comments-count, .shares-count, .saves-count {
+                        font-weight: bold; color: #2c3e50; }
+                    .report-icon { width: 12px; height: 12px; vertical-align: middle; margin-right: 4px; }
+                    .detalles { font-size: 11.5px; }
 
-                    .report-header-text {
-                    width: 66%;
-                    text-align: center;
-                    }
-
-                    .report-header img {
-                    max-height: 42mm;
-                    width: auto;
-                    object-fit: contain;
-                    margin: 0;
-                    }
-
-                    .report-header h1 {
-                    font-size: 32px;
-                    font-weight: bold;
-                    margin: 0 0 6px;
-                    color: #2c3e50;
-                    }
-
-                    .report-header p {
-                    font-size: 14px;
-                    color: #555;
-                    margin: 0;
-                    }
-                    body {
-                    font-family: 'Lato', 'Noto', 'Noto_Color', 'Roboto', 'Helvetica', 'Arial', sans-serif;
-                    -webkit-print-color-adjust: exact !important;
-                    color: #333;
-                    line-height: 1.5;
-                    }
-
-                    .emoji-text {
-                    font-family: 'Lato', 'Noto', 'Noto_Color', 'Roboto', 'Helvetica', 'Arial', sans-serif;
-                    }
-
-                    .report-icon {
-                    width: 12px;
-                    height: 12px;
-                    object-fit: contain;
-                    vertical-align: middle;
-                    margin-right: 4px;
-                    }
-
-                    .report-icon-label {
-                    display: inline-flex;
-                    align-items: center;
-                    gap: 4px;
-                    justify-content: center;
-                    }
-
-                    .header {
-                    padding: 16px;
-                    margin-bottom: 24px;
-                    background-color: #3f51b5;
-                    color: white;
-                    }
-
-                    .header h1 {
-                    margin: 0;
-                    font-weight: 400;
-                    font-size: 30px;
-                    }
-
-                    .header p {
-                    margin: 8px 0 0;
-                    }
-
-                    h2 {
-                    <!--                    color: #3f51b5;-->
-                    font-weight: 400;
-                    font-size: 25px;
-                    margin: 24px 0 16px;
-                    padding-bottom: 8px;
-                    border-bottom: 1px solid #e0e0e0;
-                    }
-
-                    h3 {
-                    <!--                    color: #5c6bc0;-->
-                    font-weight: 500;
-                    font-size: 23px;
-                    margin: 25px 0 12px;
-                    }
-
-                    /* Tablas */
-                    table {
-                    width: 100%;
-                    border-collapse: collapse;
-                    margin: 16px 0;
-                    }
-
-                    th {
-                    <!--                    background-color: #3f51b5;-->
-                    color: white;
-                    font-weight: 500;
-                    text-align: left;
-                    padding: 12px 16px;
-                    }
-
-                    td {
-                    padding: 12px 16px;
-                    border-bottom: 1px solid #e0e0e0;
-                    }
-
-                    tr:nth-child(even) {
-                    }
-
-                    .metric-container {
-                    display: grid;
-                    grid-template-columns: repeat(4, 1fr); /* 4 columnas de igual ancho */
-                    gap: 16px;
-                    margin: 16px 0;
-                    }
-
-                    .metric-card {
-                    background: white;
-                    padding: 16px;
-                    text-align: center;
-                    border-radius: 4px;
-                    box-shadow: 0 1px 3px rgba(0,0,0,0.12);
-                    min-width: 0; /* ¡Importante! Evita que el contenido rompa el layout */
-                    }
-
-                    .metric-card .metric-value {
-                    font-size: 20px;
-                    font-weight: 500;
-                    <!--                    color: #3f51b5;-->
-                    margin: 8px 0;
-                    }
-
-                    .metric-card .metric-label {
-                    font-size: 12px;
-                    color: #666;
-                    text-transform: uppercase;
-                    }
-
-                    /* Top Posts */
-                    .top-posts-container {
-                    margin: 20px 0;
-                    }
-
-                    .top-posts-container h3 {
-                    <!--                    color: #3f51b5;-->
-                    border-bottom: 1px solid #e0e0f0;
-                    padding-bottom: 8px;
-                    }
-
-                    .top-posts-table {
-                    width: 100%;
-                    border-collapse: collapse;
-                    margin-top: 16px;
-                    }
-
-                    .top-posts-table thead tr {
-                    <!--                    background-color: #3f51b5;-->
-                    color: white;
-                    }
-
-                    .top-posts-table th {
-                    padding: 12px;
-                    text-align: center;
-                    font-weight: 500;
-                    }
-
-                    .top-posts-table .content-header {
-                    text-align: left;
-                    width: 15%;
-                    }
-
-                    .top-posts-table .type-header {
-                    width: 10%;
-                    }
-
-                    .top-posts-table .metric-header {
-                    width: 12%;
-                    }
-
-                    .top-posts-table .interactions-header {
-                    width: 20%;
-                    }
-
-                    .top-posts-table tbody tr {
-                    border-bottom: 1px solid #f0f0f0;
-                    background-color: white;
-                    }
-
-                    .top-posts-table td {
-                    padding: 12px;
-                    vertical-align: middle;
-                    }
-
-                    .post-content {
-                    display: flex;
-                    align-items: center;
-                    gap: 12px;
-                    }
-
-                    .post-image {
-                    width: 60px;
-                    height: auto;
-                    object-fit: cover;
-                    border-radius: 4px;
-                    }
-
-                    .post-message {
-                    font-size: 12px;
-                    line-height: 1.3;
-                    }
-
-                    .post-type {
-                    text-align: center;
-                    font-weight: 500;
-                    }
-
-                    .metric-value {
-                    text-align: center;
-                    font-weight: 600;
-                    color: #333;
-                    }
-
-                    <!--                    .organic-value {-->
-                    <!--                    color: #4CAF50;-->
-                    <!--                    }-->
-
-                    <!--                    .paid-value {-->
-                    <!--                    color: #FF5722;-->
-                    <!--                    }-->
-
-                    .interactions-container {
-                    display: flex;
-                    justify-content: center;
-                    gap: 12px;
-                    }
-
-                    .interaction-metric {
-                    text-align: center;
-                    margin-bottom:10px;
-                    }
-
-                    .reactions-count {
-                    color: #E91E63;
-                    font-weight: 600;
-                    }
-
-                    .comments-count {
-                    color: #2196F3;
-                    font-weight: 600;
-                    }
-
-                    .shares-count {
-                    color: #8BC34A;
-                    font-weight: 600;
-                    }
-
-                    .metric-label {
-                    font-size: 12px;
-                    color: #666;
-                    }
-
-                    /* Footer */
-                    .footer {
-                    margin-top: 24px;
-                    padding: 16px;
-                    color: #666;
-                    font-size: 12px;
-                    text-align: center;
-                    }
-
-                    .footer hr {
-                    border: 0;
-                    height: 1px;
-                    background-color: #e0e0e0;
-                    margin-bottom: 8px;
-                    }
-
-                    /*Headers Adicionales
-                    */
-
-                    .header-instagram , .header-instagram th {
-                    background-color: #ff1973!important; /* Instagram: rosa intenso */
-                    }
-
-                    .header-facebook , .header-facebook th {
-                    background-color: #1977f3; /* Facebook: azul oficial */
-                    }
-
-                    .header-meta-ads, .header-meta-ads th {
-                    background-color: #266dc4; /* Meta Ads: azul Meta */
-                    }
-
-                    .header-google-ads , .header-google-ads th{
-                    background-color: #febd01;
-                    }
-
-                    .header-search-console {
-                    background-color: #34A853; /* Search Console: verde Google */
-                    }
-                    .header-tiktok {
-                    background-color: black; /* Search Console: verde Google */
-                    }
-                    .header-linkedin {
-                    background-color: #007fbe; /* Search Console: verde Google */
-                    }
+                    /* Color de cada red */
+                    .mk-facebook .mk-banner, .mk-facebook th { background: #1877f2 !important; }
+                    .mk-facebook td.metric-card { border-top-color: #1877f2 !important; }
+                    .mk-instagram .mk-banner, .mk-instagram th { background: #e1306c !important; }
+                    .mk-instagram td.metric-card { border-top-color: #e1306c !important; }
+                    .mk-meta-ads .mk-banner, .mk-meta-ads th { background: #0866ff !important; }
+                    .mk-meta-ads td.metric-card { border-top-color: #0866ff !important; }
+                    .mk-tiktok .mk-banner, .mk-tiktok th { background: #000000 !important; }
+                    .mk-tiktok td.metric-card { border-top-color: #000000 !important; }
+                    .mk-google-ads .mk-banner, .mk-google-ads th { background: #1a73e8 !important; }
+                    .mk-google-ads td.metric-card { border-top-color: #1a73e8 !important; }
+                    .mk-linkedin .mk-banner, .mk-linkedin th { background: #0a66c2 !important; }
+                    .mk-linkedin td.metric-card { border-top-color: #0a66c2 !important; }
                 </style>
-                <div class="report-header">
-                    <div class="report-header-logo">
-                        <img t-if="data['partner_id']"
-                             t-att-src="'/web/image/res.partner/' + str(data['partner_id']) + '/image_1024'"
-                             alt="Partner Logo"/>
+                <t t-set="partner" t-value="user.env['res.partner'].browse(data['partner_id'] or [])"/>
+                <t t-set="logo" t-value="partner.image_1024 or partner.commercial_partner_id.image_1024"/>
+                <t t-set="meses" t-value="['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']"/>
+                <t t-set="desde" t-value="data['report_period']['since'].split('-')"/>
+                <t t-set="hasta" t-value="data['report_period']['until'].split('-')"/>
+                <div class="mk">
+                <div class="mk-row mk-head">
+                    <div class="mk-cell" style="width: 38%;">
+                        <!-- Solo el logo del cliente, incrustado: no depende de la URL del servidor. -->
+                        <img t-if="logo" t-att-src="image_data_uri(logo)" alt="Logo"/>
                     </div>
-                    <div class="report-header-text">
-                        <h1>Reporte de Marketing:</h1>
-                        <p>
-                            <span t-out="(datetime.datetime.strptime(data['report_period']['since'], '%Y-%m-%d').strftime('%d de %B del %Y')).capitalize()"/>
-                            al
-                            <span t-out="(datetime.datetime.strptime(data['report_period']['until'], '%Y-%m-%d').strftime('%d de %B del %Y')).capitalize()"/>
-                        </p>
+                    <div class="mk-cell" style="width: 62%; text-align: center;">
+                        <h1>Reporte de Marketing</h1>
+                        <p>Del <t t-out="int(desde[2])"/> de <t t-out="meses[int(desde[1]) - 1]"/> de <t t-out="desde[0]"/>
+                            al <t t-out="int(hasta[2])"/> de <t t-out="meses[int(hasta[1]) - 1]"/> de <t t-out="hasta[0]"/></p>
                     </div>
                 </div>
                 <!-- ############################################################# Sección de Facebook -->
                 <t t-if="data['facebook_data']">
-                    <div class="page">
-
-                        <img src="/gl_geniolibre/static/src/img/banner_facebook.jpg"
-                             alt="Facebook"
-                             style="max-width: 100%; height: auto;"/>
+                    <div class="page mk-facebook">
+                        <div class="mk-banner">
+                            <div class="t" style="color: #ffffff !important;">Facebook</div>
+                            <div class="s" style="color: #ffffff !important;" t-out="partner.name"/>
+                        </div>
 
                         <!-- Totales -->
                         <div>
                             <h3>Totales</h3>
-                            <table style="width: 100%; border-spacing: 16px; table-layout: fixed;">
+                            <table class="mk-cards">
                                 <tr>
                                     <td class="metric-card">
                                         <div class="metric-value">
@@ -408,7 +143,8 @@
                                         </div>
                                         <div class="metric-label">Seguidores</div>
                                     </td>
-
+                                </tr>
+                                <tr>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['facebook_data']['totals'].get('followers_diff', 0)"/>
@@ -439,7 +175,7 @@
                             <h3>Resumen por Tipo de Publicación</h3>
                             <table>
                                 <thead>
-                                    <tr class="text-center header-facebook">
+                                    <tr class="text-center">
                                         <th>Tipo</th>
                                         <th>Posts</th>
                                         <th>Vistas</th>
@@ -507,7 +243,7 @@
                             <table class="top-posts-table" style="table-layout: fixed; width: 100%;">
 
                                 <thead>
-                                    <tr class="text-center header-facebook">
+                                    <tr class="text-center">
                                         <th class="text-center content-header">Contenido</th>
                                         <th class="text-center ">Copy</th>
                                         <th style="width: 90px;">Tipo</th>
@@ -598,13 +334,14 @@
                 </t>
                 <!-- ############################################################# Sección de Instagram -->
                 <t t-if="data['instagram_data'] ">
-                    <div class="page">
-
-                        <img src="/gl_geniolibre/static/src/img/banner_instagram.jpg" alt="Instagram"
-                             style="max-width: 100%; height: auto;"/>
+                    <div class="page mk-instagram">
+                        <div class="mk-banner">
+                            <div class="t" style="color: #ffffff !important;">Instagram</div>
+                            <div class="s" style="color: #ffffff !important;" t-out="partner.name"/>
+                        </div>
                         <div>
                             <h3>Totales</h3>
-                            <table style="width: 100%; border-spacing: 16px;">
+                            <table class="mk-cards">
                                 <!-- Primera fila -->
                                 <tr>
                                     <!-- Seguidores -->
@@ -711,7 +448,7 @@
                                t-value="any('reach_average' in stats for stats in data['instagram_data']['summary_by_type'].values())"/>
                             <table>
                                 <thead>
-                                    <tr class="text-center header-instagram">
+                                    <tr class="text-center">
                                         <th class="text-center">Tipo</th>
                                         <th t-if="alcance_promedio" class="text-center">Posts</th>
                                         <th class="text-center">Impresiones</th>
@@ -777,7 +514,7 @@
                             <table class="top-posts-table" style="table-layout: fixed; width: 100%;">
                                 <!-- Encabezados -->
                                 <thead>
-                                    <tr class="text-center header-instagram">
+                                    <tr class="text-center">
                                         <th class="text-center content-header">Contenido</th>
                                         <th class="text-center content-header">Copy</th>
                                         <th class="text-center type-header">Tipo</th>
@@ -911,15 +648,15 @@
                 </t>
                 <!-- #############################################################  Sección de Meta Ads -->
                 <t t-if="data['meta_ads_data'] ">
-                    <div class="page">
-
-                        <!-- Sección de Meta Ads -->
-                        <img src="/gl_geniolibre/static/src/img/banner_meta_ads.jpg" alt="Meta Ads"
-                             style="max-width: 100%; height: auto;"/>
+                    <div class="page mk-meta-ads">
+                        <div class="mk-banner">
+                            <div class="t" style="color: #ffffff !important;">Meta Ads</div>
+                            <div class="s" style="color: #ffffff !important;" t-out="partner.name"/>
+                        </div>
                         <!-- Sección de Meta Ads - Totales -->
                         <div>
                             <h3>Resumen</h3>
-                            <table style="width: 100%; border-spacing: 16px;">
+                            <table class="mk-cards">
                                 <tr>
                                     <!-- Total campañas -->
                                     <td class="metric-card">
@@ -1027,7 +764,7 @@
 
                             <table class="top-posts-table">
                                 <thead>
-                                    <tr class="text-center header-meta-ads">
+                                    <tr class="text-center">
                                         <th class="text-center  content-header">Campaña</th>
                                         <th class="text-center metric-header">Métricas</th>
                                         <th class="text-center metric-header">Rendimiento</th>
@@ -1177,7 +914,7 @@
 
                             <table class="top-posts-table">
                                 <thead>
-                                    <tr class="text-center header-meta-ads">
+                                    <tr class="text-center">
                                         <th class="text-center content-header">Vista Previa</th>
                                         <th class="text-center content-header">Conjunto</th>
                                         <th class="text-center metric-header">Métricas</th>
@@ -1341,37 +1078,18 @@
                 </t>
                 <!-- #############################################################  Sección de Google Ads -->
                 <t t-if="data['tiktok_data']">
-                    <div class="page">
-                        <img src="/gl_geniolibre/static/src/img/banner_tiktok.jpg" alt="TikTok"
-                             style="max-width: 100%; height: auto;"/>
+                    <div class="page mk-tiktok">
+                        <div class="mk-banner">
+                            <div class="t" style="color: #ffffff !important;">TikTok</div>
+                            <div class="s" style="color: #ffffff !important;" t-out="partner.name"/>
+                        </div>
 
-                        <!-- Datos del Usuario -->
-                        <!--                        <div>-->
-                        <!--                            <h3>Perfil</h3>-->
-                        <!--                            <table style="width: 100%; border-spacing: 16px;">-->
-                        <!--                                <tr>-->
-                        <!--                                    <td>-->
-                        <!--                                        <img t-att-src="data['tiktok_data']['user']['avatar_url']"-->
-                        <!--                                             alt="Avatar" style="width: 80px; height: 80px; border-radius: 50%;"/>-->
-                        <!--                                    </td>-->
-                        <!--                                    <td>-->
-                        <!--                                        <a style="color:black;" t-att-href="data['tiktok_data']['user']['profile_deep_link']"-->
-                        <!--                                           target="_blank">-->
-                        <!--                                        <strong>-->
-                        <!--                                            <t t-out="data['tiktok_data']['user']['display_name']"/>-->
-                        <!--                                            (@<t t-out="data['tiktok_data']['user']['username']"/>)-->
-                        <!--                                        </strong>-->
-                        <!--                                        </a>-->
-                        <!--                                    </td>-->
-                        <!--                                </tr>-->
-                        <!--                            </table>-->
-                        <!--                        </div>-->
 
                         <!-- Resumen General -->
                         <div>
                             <h3>Totales</h3>
-                            <table style="width: 100%; border-spacing: 16px;">
-                                <tr class="text-center header-tiktok">
+                            <table class="mk-cards">
+                                <tr>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['tiktok_data']['user']['follower_count']"/>
@@ -1397,7 +1115,7 @@
                                         <div class="metric-label">Videos</div>
                                     </td>
                                 </tr>
-                                <tr class="text-center header-tiktok">
+                                <tr>
                                     <td class="metric-card">
                                         <div class="metric-value">
                                             <t t-out="data['tiktok_data']['resumen']['total_views']"/>
@@ -1431,7 +1149,7 @@
                             <h3>Top Posts</h3>
                             <table class="top-posts-table">
                                 <thead>
-                                    <tr class="text-center header-tiktok">
+                                    <tr class="text-center">
                                         <th class="text-center content-header">Contenido</th>
                                         <th class="text-center copy-header">Copy</th>
                                         <th class="metric-header">Tipo</th>
@@ -1521,16 +1239,16 @@
                 </t>
                 <!-- #############################################################  Sección de Google Ads -->
                 <t t-if="data.get('google_ads_data')">
-                    <div class="page">
-
-                        <!-- Banner de Google Ads -->
-                        <img src="/gl_geniolibre/static/src/img/banners_google_ads.jpg" alt="Google Ads"
-                             style="max-width: 100%; height: auto;"/>
+                    <div class="page mk-google-ads">
+                        <div class="mk-banner">
+                            <div class="t" style="color: #ffffff !important;">Google Ads</div>
+                            <div class="s" style="color: #ffffff !important;" t-out="partner.name"/>
+                        </div>
 
                         <!-- Resumen de Google Ads -->
                         <div>
                             <h3>Resumen</h3>
-                            <table style="width: 100%; border-spacing: 16px;">
+                            <table class="mk-cards">
                                 <tr>
                                     <td class="metric-card">
                                         <div class="metric-value">
@@ -1590,7 +1308,7 @@
                             <h3>Detalle de Campañas</h3>
                             <table class="top-posts-table">
                                 <thead>
-                                    <tr class="text-center header-google-ads">
+                                    <tr class="text-center">
                                         <th class="text-center content-header">Campaña</th>
                                         <th class="text-center metric-header">Métricas</th>
                                         <th class="text-center metric-header">Rendimiento</th>
@@ -1684,7 +1402,7 @@
                             <h3>Resumen por Palabras Clave</h3>
                             <table class="top-posts-table">
                                 <thead>
-                                    <tr class="text-center header-google-ads">
+                                    <tr class="text-center">
                                         <th>Palabra Clave</th>
                                         <th>Impresiones</th>
                                         <th>Clicks</th>
@@ -1730,16 +1448,16 @@
                 </t>
                 <!-- ############################################################# Sección de LinkedIn -->
                 <t t-if="data['linkedin_data']">
-                    <div class="page">
-
-                        <img src="/gl_geniolibre/static/src/img/banner_linkedin.jpg"
-                             alt="LinkedIn"
-                             style="max-width: 100%; height: auto;"/>
+                    <div class="page mk-linkedin">
+                        <div class="mk-banner">
+                            <div class="t" style="color: #ffffff !important;">LinkedIn</div>
+                            <div class="s" style="color: #ffffff !important;" t-out="partner.name"/>
+                        </div>
 
                         <!-- Totales -->
                         <div>
                             <h3>Totales</h3>
-                            <table style="width: 100%; border-spacing: 16px; table-layout: fixed;">
+                            <table class="mk-cards">
                                 <tr>
                                     <td class="metric-card">
                                         <div class="metric-value">
@@ -1792,7 +1510,7 @@
                             <h3>Resumen por Tipo de Publicación</h3>
                             <table>
                                 <thead>
-                                    <tr class="text-center header-linkedin">
+                                    <tr class="text-center">
                                         <th>Tipo</th>
                                         <th>Posts</th>
                                         <th>Vistas</th>
@@ -1847,7 +1565,7 @@
                             <h3>Top Posts</h3>
                             <table class="top-posts-table" style="table-layout: fixed; width: 100%;">
                                 <thead>
-                                    <tr class="text-center header-linkedin">
+                                    <tr class="text-center">
                                         <th class="text-center content-header">Contenido</th>
                                         <th class="text-center">Copy</th>
                                         <th style="width: 90px;">Tipo</th>
@@ -2010,9 +1728,10 @@
                         </ul>
                     </div>
                 </t>
-                <div class="footer" align="center">
-                    <hr/>
-                    <p style="font-size:smaller;">Desarrollado por GenioLibre</p>
+                </div>
+                <!-- "footer": Odoo lo saca de aquí y lo repite al pie de cada página, sin el estilo de arriba. -->
+                <div class="footer" style="text-align: center; font-size: 11px; color: #666;">
+                    <hr style="border: 0; height: 2px; background: #d5d8dc; margin-bottom: 8px;"/>Desarrollado por GenioLibre
                 </div>
             </t>
         </t>
