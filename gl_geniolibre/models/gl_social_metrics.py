@@ -368,6 +368,13 @@ class GlSocialDaily(models.Model):
         for network in SYNC_ORDER:
             if network not in connected or (networks is not None and network not in networks):
                 continue
+            if network == "tiktok":
+                try:
+                    partner._tiktok_fresh_token(check=True)
+                except ValidationError as exc:
+                    notes[network] = sanitize_error_message(exc)
+                    _logger.warning("Métricas de tiktok, cliente %s: %s", partner.id, notes[network])
+                    continue
             rejected = set()
             chunks = self._chunks(self._pending_days(partner, network, date_from, date_to), CHUNK_DAYS[network])
             errors = []
@@ -724,6 +731,8 @@ class GlSocialDaily(models.Model):
             if network not in SNAPSHOT_NETWORKS:
                 continue
             try:
+                if network == "tiktok":
+                    partner._tiktok_fresh_token()
                 with self.env.cr.savepoint():
                     if network == "instagram":
                         followers = _meta_get(self._graph_url(partner.instagram_page_id), {

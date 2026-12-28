@@ -7,15 +7,15 @@ import time
 import requests
 from urllib.parse import quote
 
-from datetime import datetime
 from google.ads.googleads.client import GoogleAdsClient
 from odoo import models, fields, api
 from odoo.exceptions import ValidationError
 from .res_config_settings import get_linkedin_api_version
-from ..services.social_http import sanitize_error_message
+from ..services.social_http import request_with_retries, response_error_message, sanitize_error_message
 
 API_VERSION = None
 HTTP_TIMEOUT = 30
+TIKTOK_MARGIN_SECONDS = 15 * 60  # Se renueva un poco antes de vencer.
 _logger = logging.getLogger(__name__)
 # Solo administradores pueden leer los tokens; el código los usa con sudo().
 TOKEN_GROUPS = "base.group_system"
@@ -259,76 +259,80 @@ class Partner(models.Model):
 
 
     def tiktok_renew_token(self):
+        """Botón y tarea diaria: token nuevo y, con él, nombre y foto al día (el enlace de la foto vence)."""
+        self.ensure_one()
+        problem = self.sudo()._tiktok_renew()
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'message': f"Token renovado, pero TikTok no dio el nombre ni la foto: {problem}" if problem
+                else "Token, nombre y foto actualizados",
+                'type': 'warning' if problem else 'success',
+                'sticky': bool(problem),
+                'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'},
+            }
+        }
+
+    def _tiktok_renew(self):
+        """Cambia el token por uno nuevo. Devuelve el problema al pedir el perfil, si lo hubo."""
         self.ensure_one()
         parametros = self.env['ir.config_parameter'].sudo()
-        tiktok_client = parametros.get_str('tiktok_key')
-        tiktok_secret = parametros.get_str('tiktok_secret')
+        try:
+            response = requests.post(
+                "https://open.tiktokapis.com/v2/oauth/token/",
+                headers={"Content-Type": "application/x-www-form-urlencoded", "Cache-Control": "no-cache"},
+                data={
+                    "client_key": parametros.get_str('tiktok_key'),
+                    "client_secret": parametros.get_str('tiktok_secret'),
+                    "grant_type": "refresh_token",
+                    "refresh_token": self.tiktok_refresh_token,
+                }, timeout=HTTP_TIMEOUT)
+            data = response.json()
+        except (requests.exceptions.RequestException, ValueError) as err:
+            raise ValidationError(f"No se pudo renovar el token de TikTok: {sanitize_error_message(err)}") from err
+        if response.status_code != 200 or not data.get('access_token'):
+            raise ValidationError(
+                "TikTok rechazó la renovación del token: %s. Vuelve a conectar la cuenta."
+                % (data.get('error_description') or data.get('error') or response.status_code))
+        self.write({
+            'tiktok_access_token': data['access_token'],
+            'tiktok_expires_in': data.get('expires_in'),
+            'tiktok_refresh_expires_in': data.get('refresh_expires_in'),
+            'tiktok_refresh_token': data.get('refresh_token') or self.tiktok_refresh_token,
+            'tiktok_issued_at': int(time.time()),
+        })
+        return self._tiktok_update_profile()[1]
 
-        # Supongamos que guardaste el tiempo en que se emitió y la duración en segundos
-        issued_at = self.tiktok_issued_at
-        expires_in = self.tiktok_expires_in
-        days = 86400 * 1  # 3 días en segundos
+    def _tiktok_update_profile(self):
+        """Guarda nombre y foto. Devuelve (estado HTTP, problema)."""
+        self.ensure_one()
+        try:
+            response = request_with_retries(
+                "GET", "https://open.tiktokapis.com/v2/user/info/",
+                headers={"Authorization": f"Bearer {self.tiktok_access_token}"},
+                params={"fields": "open_id,avatar_url,display_name"}, timeout=HTTP_TIMEOUT)
+            if response.status_code != 200:
+                return response.status_code, response_error_message(response)
+            user = (response.json().get("data") or {}).get("user") or {}
+        except (requests.exceptions.RequestException, ValueError, AttributeError) as err:
+            return 0, sanitize_error_message(err)
+        vals = {"tiktok_nickname": user.get("display_name"), "tiktok_avatar_url": user.get("avatar_url")}
+        self.write({name: value for name, value in vals.items() if value and value != self[name]})
+        return 200, "" if user.get("avatar_url") else "la respuesta llegó sin foto"
 
-        # Calcula el tiempo de expiración y el umbral de renovación
-        expiration_time = issued_at + expires_in
-        renewal_threshold = expiration_time - days
-        # Verifica si ya se necesita renovar
-        if time.time() >= renewal_threshold:
-            url = "https://open.tiktokapis.com/v2/oauth/token/"
+    def _tiktok_fresh_token(self, check=False):
+        """Token listo para usar: si ya venció, lo renueva antes. Con `check` además pregunta a TikTok si lo acepta.
 
-            headers = {
-                "Content-Type": "application/x-www-form-urlencoded",
-                "Cache-Control": "no-cache"
-            }
-
-            data = {
-                "client_key": tiktok_client,
-                "client_secret": tiktok_secret,
-                "grant_type": "refresh_token",
-                "refresh_token": self.sudo().tiktok_refresh_token
-            }
-            try:
-                response = requests.post(url, headers=headers, data=data, timeout=HTTP_TIMEOUT)
-                response_data = response.json()
-            except (requests.exceptions.RequestException, ValueError) as err:
-                raise ValidationError(f"No se pudo renovar el token de TikTok: {err}") from err
-            if response.status_code == 200 and response_data.get('access_token'):
-                data = response_data
-                self.sudo().write({
-                    'tiktok_access_token': data.get('access_token'),
-                    'tiktok_expires_in': data.get('expires_in'),
-                    'tiktok_refresh_expires_in': data.get('refresh_expires_in'),
-                    'tiktok_refresh_token': data.get('refresh_token'),
-                    'tiktok_issued_at': int(datetime.now().timestamp()),
-                })
-                return {
-                    'type': 'ir.actions.client',
-                    'tag': 'display_notification',
-                    'params': {
-                        'message': "El token ha sido actualizado",
-                        'type': 'success',
-                        'next': {
-                            'type': 'ir.actions.act_window_close'
-                        },
-                    }
-                }
-            else:
-                raise ValidationError(
-                    "TikTok rechazó la renovación del token: %s. Vuelve a conectar la cuenta."
-                    % (response_data.get('error_description') or response_data.get('error') or response.status_code)
-                )
-        else:
-            return {
-                'type': 'ir.actions.client',
-                'tag': 'display_notification',
-                'params': {
-                    'message': "El token aún es válido.",
-                    'type': 'success',
-                    'next': {
-                        'type': 'ir.actions.act_window_close'
-                    },
-                }
-            }
+        Llamar fuera de un savepoint: si se deshace la renovación, se pierde el token nuevo."""
+        partner = (self._origin or self).sudo()
+        if not partner.tiktok_access_token or not partner.tiktok_refresh_token:
+            return partner.tiktok_access_token
+        if time.time() >= partner.tiktok_issued_at + partner.tiktok_expires_in - TIKTOK_MARGIN_SECONDS:
+            partner._tiktok_renew()
+        elif check and partner._tiktok_update_profile()[0] == 401:
+            partner._tiktok_renew()
+        return partner.tiktok_access_token
 
     def _get_google_ads_client(self):
         config_param = self.env["ir.config_parameter"].sudo()

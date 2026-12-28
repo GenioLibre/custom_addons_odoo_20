@@ -996,7 +996,7 @@ class project_task(models.Model):
         if not self.partner_id:
             raise ValidationError("Debes seleccionar un creador antes de cargar los datos de TikTok.")
 
-        access_token = self.partner_id.sudo().tiktok_access_token
+        access_token = self.partner_id._tiktok_fresh_token()
         if not access_token:
             raise ValidationError("No existe access_token de TikTok para este creador.")
 
@@ -2177,7 +2177,7 @@ class project_task(models.Model):
             if self.tt_estado in ("Revisando", "Publicado") and self.tiktok_post_id and not self.tiktok_post_url:
                 status_url = "https://open.tiktokapis.com/v2/post/publish/status/fetch/"
                 headers = {
-                    "Authorization": f"Bearer {self.sudo().partner_tiktok_access_token}",
+                    "Authorization": f"Bearer {self.partner_id._tiktok_fresh_token()}",
                     "Content-Type": "application/json",
                 }
                 payload = {"publish_id": self.tiktok_post_id}
@@ -2592,7 +2592,7 @@ class project_task(models.Model):
         self._ensure_tiktok_privacy_selected()
     
         headers = {
-            "Authorization": f"Bearer {self.sudo().partner_tiktok_access_token}",
+            "Authorization": f"Bearer {self.partner_id._tiktok_fresh_token()}",
             "Content-Type": "application/json; charset=UTF-8"
         }
     

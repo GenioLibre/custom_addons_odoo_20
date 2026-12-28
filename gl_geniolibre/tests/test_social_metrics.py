@@ -291,6 +291,63 @@ class TestSocialMetrics(TransactionCase):
         self.assertEqual((row.date, row.followers), (self.last, 77))
         self.assertEqual(self.Post.search([("partner_id", "=", self.partner.id)]).mapped("external_id"), ["v1"])
 
+    def _connect_tiktok(self, issued_ago):
+        self.partner.sudo().write({
+            "facebook_page_id": False, "tiktok_access_token": "OLD", "tiktok_refresh_token": "R1",
+            "tiktok_issued_at": int(time.time()) - issued_ago, "tiktok_expires_in": 86400,
+            "tiktok_avatar_url": "https://p16.tiktokcdn.com/viejo"})
+        self.renewals = []
+
+        def renew(url, data=None, **kw):
+            self.renewals.append(data["refresh_token"])
+            return self.renewal
+        self.renewal = FakeResponse({
+            "access_token": "NEW", "expires_in": 86400, "refresh_expires_in": 9, "refresh_token": "R2"})
+        self.startPatcher(patch("odoo.addons.gl_geniolibre.models.res_partner.requests.post", renew))
+        fake = self._request
+
+        def request(method, url, headers=None, params=None, **kw):
+            if headers["Authorization"] != "Bearer NEW" and self.rejects_old:
+                return FakeResponse({"error": {"code": "access_token_invalid", "message": "The access token is invalid"}}, 401)
+            if "avatar_url" in (params or {}).get("fields", ""):
+                return FakeResponse({"data": {"user": {
+                    "display_name": "Tithor", "avatar_url": "https://p16.tiktokcdn.com/nuevo"}}})
+            return fake(method, url, headers=headers, params=params, **kw)
+        self.startPatcher(patch("requests.request", request))
+        self.rejects_old = True
+
+    def test_tiktok_expired_token_is_renewed_before_use(self):
+        self._connect_tiktok(issued_ago=90000)
+        self.assertFalse(self._sync(2))
+        partner = self.partner.sudo()
+        self.assertEqual(self.renewals, ["R1"], "Una sola renovación")
+        self.assertEqual((partner.tiktok_access_token, partner.tiktok_refresh_token), ("NEW", "R2"))
+        self.assertEqual(partner.tiktok_avatar_url, "https://p16.tiktokcdn.com/nuevo", "La foto también se renueva")
+        self.assertEqual(self._rows("tiktok").followers, 77)
+
+    def test_tiktok_rejected_token_is_renewed_although_not_expired(self):
+        self._connect_tiktok(issued_ago=60)
+        self.assertFalse(self._sync(2))
+        self.assertEqual(self.renewals, ["R1"])
+        self.rejects_old = False
+        self.partner.sudo().write({"tiktok_access_token": "OLD"})
+        self.assertFalse(self._sync(2))
+        self.assertEqual(self.renewals, ["R1"], "Un token bueno no se toca")
+
+    @mute_logger(LOGGER)
+    def test_tiktok_refused_renewal_is_explained(self):
+        self._connect_tiktok(issued_ago=90000)
+        self.renewal = FakeResponse({"error": "invalid_grant", "error_description": "Refresh token is invalid"})
+        self.assertIn("Vuelve a conectar la cuenta", self._sync(2)["tiktok"])
+        self.assertEqual(self.partner.sudo().tiktok_refresh_token, "R1", "No se borra nada")
+
+    def test_tiktok_renew_button_refreshes_avatar(self):
+        self._connect_tiktok(issued_ago=60)
+        action = self.partner.sudo().tiktok_renew_token()
+        self.assertEqual(action["params"]["type"], "success")
+        self.assertEqual(self.partner.tiktok_nickname, "Tithor")
+        self.assertIn("nuevo", self.partner.tiktok_avatar_proxy_url)
+
     def test_linkedin_days_and_both_post_kinds(self):
         self.env["ir.config_parameter"].sudo().set_str("linkedin.access_token", "LI")
         self.partner.sudo().write({

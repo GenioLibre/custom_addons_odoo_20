@@ -9,7 +9,6 @@ from datetime import datetime
 import logging
 
 _logger = logging.getLogger(__name__)
-from odoo.exceptions import ValidationError
 
 
 class gl_tiktok_oauth_controller(http.Controller):
@@ -92,43 +91,13 @@ class gl_tiktok_oauth_controller(http.Controller):
                 'tiktok_oauth_state_expiry': 0,
             })
 
-            self.tiktok_get_nickname(res_partner, access_token)
+            # Sin perfil la cuenta igual queda conectada; se vuelve a pedir en cada renovación.
+            _status, problem = res_partner._tiktok_update_profile()
+            if problem:
+                _logger.warning("TikTok no dio el perfil del cliente %s: %s", partner_id, problem)
 
             _logger.info("Successfully received TikTok auth code")
 
             return redirect(f'/web#id={partner_id}&model=res.partner&view_type=form')
 
         return redirect('/web?error=tiktok_partner_missing')
-
-    def tiktok_get_nickname(self, partner, access_token):
-
-        user_url = "https://open.tiktokapis.com/v2/user/info/"
-        user_headers = {
-            'Authorization': f'Bearer {access_token}',
-            'Content-Type': 'application/json'
-        }
-
-        user_params = {
-            'fields': 'open_id,avatar_url,display_name'
-        }
-
-        user_response = requests.get(user_url, headers=user_headers, params=user_params, timeout=20)
-        user_result = user_response.json()
-
-        if 'data' in user_result and 'user' in user_result['data']:
-            user_data = user_result['data']['user']
-
-            # CORREGIDO: Usar partner.write() en lugar de self.write()
-            partner.write({
-                'tiktok_nickname': user_data.get('display_name', ''),
-                'tiktok_avatar_url': user_data.get('avatar_url', ''),
-            })
-
-            _logger.info("Successfully obtained TikTok user info: %s", user_data.get('display_name', ''))
-
-            return {
-                'nickname': user_data.get('display_name', ''),
-                'avatar_url': user_data.get('avatar_url', ''),
-            }
-        else:
-            raise ValidationError(f"Error obteniendo información del usuario: {user_result}")

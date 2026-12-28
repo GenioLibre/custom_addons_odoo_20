@@ -9,7 +9,7 @@ from odoo import http
 from odoo.http import request
 
 _logger = logging.getLogger(__name__)
-ALLOWED_IMAGE_HOSTS = ("tiktokcdn.com", "tiktokcdn-us.com")
+ALLOWED_IMAGE_HOSTS = ("tiktokcdn.com", "tiktokcdn-us.com", "tiktokcdn-eu.com")
 MAX_PROXY_IMAGE_BYTES = 10 * 1024 * 1024
 FFMPEG_TIMEOUT_SECONDS = 10
 

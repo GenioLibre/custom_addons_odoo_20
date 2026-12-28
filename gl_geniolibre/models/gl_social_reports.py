@@ -546,6 +546,10 @@ class gl_social_reports(models.Model):
     def _monthly_generate(self, partner, deadline):
         month = self._last_closed_month(SETTLE_DAYS)
         try:
+            partner._tiktok_fresh_token()  # Fuera del savepoint: si algo falla, el token nuevo no se pierde.
+        except ValidationError:
+            pass  # El reporte lo vuelve a intentar y deja el aviso.
+        try:
             with self.env.cr.savepoint():
                 report = self._monthly_report(partner, month) or self.create({
                     'partner_id': partner.id, 'month': month})
