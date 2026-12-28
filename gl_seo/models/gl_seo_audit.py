@@ -11,7 +11,7 @@ class GlSeoAudit(models.Model):
     name = fields.Char(compute='_compute_name', store=True)
     website_id = fields.Many2one('gl.seo.website', required=True, ondelete='cascade', index=True)
     date = fields.Datetime(default=fields.Datetime.now, required=True)
-    state = fields.Selection([('running', 'En curso'), ('done', 'Terminada'), ('error', 'Error')],
+    state = fields.Selection([('queued', 'En cola'), ('running', 'En curso'), ('done', 'Terminada'), ('error', 'Error')],
                              default='running', tracking=True)
     score = fields.Integer(string='Puntuación')
     pages_crawled = fields.Integer(string='Páginas')

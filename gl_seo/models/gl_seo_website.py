@@ -237,9 +237,62 @@ class GlSeoWebsite(models.Model):
                 '(Ajustes > SEO > Descargar Plugin) y pulsa "Probar conexión WordPress".', self.name))
 
     def action_run_audit(self):
+        """Pone la auditoría en cola y la ejecuta en segundo plano: con IA tarda minutos y una petición
+        web tan larga la corta el servidor sin aviso. Al terminar avisa en el chatter de la web."""
+        cron = self.env.ref('gl_seo.ir_cron_gl_seo_queue', raise_if_not_found=False)
+        if not cron:  # módulo aún sin actualizar: como antes, dentro del clic
+            for rec in self:
+                rec._run_cycle()
+            return self.action_view_last_audit() if len(self) == 1 else True
+        Audit = self.env['gl.seo.audit']
+        queued = 0
         for rec in self:
-            rec._run_cycle()
-        return self.action_view_last_audit() if len(self) == 1 else True
+            # Una en cola o en curso de las últimas 3 h bloquea otra; más antigua se da por colgada.
+            busy = Audit.search([('website_id', '=', rec.id), ('state', 'in', ('queued', 'running'))])
+            stale = busy.filtered(lambda a: a.date < fields.Datetime.now() - timedelta(hours=3))
+            stale.write({'state': 'error', 'error_message': self.env._('Se quedó colgada (más de 3 h).')})
+            if busy - stale:
+                continue
+            Audit.create({'website_id': rec.id, 'state': 'queued'})
+            queued += 1
+        if queued:
+            cron._trigger()
+        msg = (self.env._('Auditoría en marcha en segundo plano. Puede tardar varios minutos: te aviso en el '
+                          'chatter al terminar.') if queued else
+               self.env._('Ya hay una auditoría en curso para esta web.'))
+        return {'type': 'ir.actions.client', 'tag': 'display_notification',
+                'params': {'type': 'info' if queued else 'warning', 'message': msg,
+                           'next': {'type': 'ir.actions.client', 'tag': 'reload'}}}
+
+    @api.model
+    def _cron_run_queued(self):
+        """Auditorías pedidas con "Auditar ahora" (sin ventana horaria: las pidió el usuario)."""
+        Cron = self.env['ir.cron']
+        queued = self.env['gl.seo.audit'].search([('state', '=', 'queued'), ('website_id', '!=', False)], order='id')
+        Cron._commit_progress(remaining=len(queued))
+        for audit in queued:
+            site = audit.website_id
+            try:
+                site._run_cycle(audit=audit)
+            except Exception as e:  # noqa: BLE001 - una web no debe frenar a las demás
+                self.env.cr.rollback()
+                _logger.exception('GL SEO: fallo auditando %s', site.url)
+                audit.write({'state': 'error', 'error_message': str(e)[:2000]})
+                site.write({'last_error': str(e)[:2000]})
+                site._notify_audit_end(audit)
+            if not Cron._commit_progress(1):
+                break
+
+    def _notify_audit_end(self, audit):
+        """Mensaje en el chatter de la web (notifica a los seguidores) al terminar una auditoría."""
+        if audit.state == 'done':
+            body = self.env._('✅ Auditoría terminada: puntuación %(score)s/100, %(pages)s páginas, '
+                              '%(props)s propuesta(s) pendientes.', score=audit.score, pages=audit.pages_crawled,
+                              props=self.env['gl.seo.proposal'].search_count(
+                                  [('website_id', '=', self.id), ('state', '=', 'proposed')]))
+        else:
+            body = self.env._('❌ La auditoría falló: %s', audit.error_message or '')
+        self.message_post(body=body, message_type='comment', subtype_xmlid='mail.mt_comment')
 
     def action_view_last_audit(self):
         self.ensure_one()
@@ -315,11 +368,14 @@ class GlSeoWebsite(models.Model):
         return len(res['changed'])
 
     # ============================================================== ciclo
-    def _run_cycle(self):
+    def _run_cycle(self, audit=None):
         """Métricas -> rastreo -> reglas -> propuestas IA -> resumen."""
         self.ensure_one()
         t0 = time.time()
-        audit = self.env['gl.seo.audit'].create({'website_id': self.id})
+        if audit:
+            audit.write({'state': 'running', 'date': fields.Datetime.now()})
+        else:
+            audit = self.env['gl.seo.audit'].create({'website_id': self.id})
         ai = None
         try:
             site = self._crawl_and_store(audit)
@@ -377,6 +433,7 @@ class GlSeoWebsite(models.Model):
             audit.write({'state': 'error', 'error_message': str(e)})
             self.last_error = str(e)
         self.next_audit_date = fields.Datetime.now() + timedelta(days=self.audit_interval_days or 7)
+        self._notify_audit_end(audit)
         return audit
 
     # ------------------------------------------------------------ métricas

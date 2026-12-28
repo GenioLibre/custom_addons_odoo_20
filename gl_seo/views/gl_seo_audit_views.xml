@@ -14,7 +14,7 @@
                 <field name="issue_count" string="Problemas"/>
                 <field name="tokens_used" optional="show"/>
                 <field name="duration" optional="hide"/>
-                <field name="state" widget="badge" decoration-success="state == 'done'" decoration-danger="state == 'error'"/>
+                <field name="state" widget="badge" decoration-success="state == 'done'" decoration-danger="state == 'error'" decoration-info="state in ('queued', 'running')"/>
             </list>
         </field>
     </record>
