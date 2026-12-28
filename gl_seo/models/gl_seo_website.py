@@ -26,6 +26,11 @@ LEGAL_URL = re.compile(r'/(t[eé]rminos|condiciones|terms|privacidad|privacy|coo
                        r'politica|pol[ií]tica|policy|reclamaciones|libro-de-reclamaciones|devoluciones|'
                        r'refund|shipping-policy)([-/]|$)', re.I)
 TITLE_MAX = 60
+# Promesas que la IA tiende a inventar: si salen en el título/meta y no en la página, se avisa (texto sin tildes).
+CLAIM_TERMS = [('envío', r'\benvio'), ('delivery', r'\bdelivery\b'),
+               ('todo el país', r'todo el pais|todo (el )?peru|a nivel nacional'), ('gratis', r'\bgratis\b'),
+               ('garantía', r'\bgarantia'), ('entrega en 24 h / el mismo día', r'\b24 ?h|\bmismo dia\b'),
+               ('descuento', r'\bdescuento|\b\d+ ?% ?(off|dto)'), ('stock', r'\bstock\b')]
 DESC_MAX = 160
 META_CODES = {'title_missing', 'title_short', 'title_long', 'desc_missing', 'desc_length', 'dup_title', 'dup_desc',
               'gsc_low_ctr', 'gsc_zero_clicks', 'gsc_title_gap'}
@@ -620,26 +625,22 @@ class GlSeoWebsite(models.Model):
                        titulos_de_otras_paginas=[t for t in self.page_ids.filtered(
                            lambda p: p != page and not p.is_technical).sorted(
                            'gsc_impressions', reverse=True).mapped('title') if t][:15],
+                       texto=(raw.get('text_sample') or raw.get('excerpt') or '')[:1500],
                        problemas=page_issues.mapped('message'))
+            source = ' '.join([ctx['texto'], ctx['primer_parrafo'] or '', biz.get('negocio') or ''])
             try:
                 res = ai.page_meta(ctx)
-                # La IA cuenta mal los caracteres: se cuentan aquí y, si se pasa, se le pide acortar una vez.
-                long_title = len((res.get('seo_title') or '').strip()) > TITLE_MAX
-                long_desc = len((res.get('meta_description') or '').strip()) > DESC_MAX
-                if long_title or long_desc:
-                    fix = []
-                    if long_title:
-                        fix.append('el título propuesto ("%s") tiene %s caracteres: déjalo en %s o menos' % (
-                            res['seo_title'].strip(), len(res['seo_title'].strip()), TITLE_MAX))
-                    if long_desc:
-                        fix.append('la meta description tiene %s caracteres: déjala en %s o menos' % (
-                            len(res['meta_description'].strip()), DESC_MAX))
+                # La IA cuenta mal y a veces inventa: se comprueba aquí y, si falla algo, se le pide corregir
+                # una vez. Lo que siga mal sale como aviso "Revisar" en la propuesta.
+                fix = self._meta_check(res.get('seo_title'), res.get('meta_description'), source)
+                if fix:
                     res2 = ai.page_meta(dict(ctx, correccion='; '.join(fix)))
                     if res2.get('seo_title') or res2.get('meta_description'):
                         res = res2
             except AiError as e:
                 _logger.warning('GL SEO: IA falló en %s: %s', page.url, e)
                 continue
+            res['_source'] = source
             if self._create_meta_proposal(page, audit, res, used_titles):
                 used_titles.add((res.get('seo_title') or '').strip().lower())
 
@@ -733,24 +734,44 @@ class GlSeoWebsite(models.Model):
             'old_meta_description': page.meta_description,
             'new_meta_description': new_desc or page.meta_description,
             'old_focus_keyword': page.focus_keyword, 'new_focus_keyword': res.get('focus_keyword'),
-            'reason': self._meta_reason(res.get('reason') or res.get('meta_reason'), new_title, new_desc),
+            'reason': self._meta_reason(res.get('reason') or res.get('meta_reason'), new_title, new_desc,
+                                        res.get('_source')),
             'clicks_before': page.gsc_clicks, 'impressions_before': page.gsc_impressions,
             'position_before': page.gsc_position,
         })
 
-    def _meta_reason(self, reason, title, desc):
+    def _meta_check(self, title, desc, source=None):
+        """Fallos comprobables del título/meta de la IA. Devuelve frases para pedirle la corrección."""
+        title, desc = (title or '').strip(), (desc or '').strip()
+        out = []
+        if len(title) > TITLE_MAX:
+            out.append('el título ("%s") tiene %s caracteres: déjalo en %s o menos' % (title, len(title), TITLE_MAX))
+        if len(desc) > DESC_MAX:
+            out.append('la meta description tiene %s caracteres: déjala en %s o menos' % (len(desc), DESC_MAX))
+        brand = (self.name or '').strip()
+        if brand and len(brand) >= 3:
+            found = re.findall(re.escape(brand), title, re.I)
+            if len(found) > 1:
+                out.append('la marca "%s" aparece %s veces en el título: déjala una sola vez' % (brand, len(found)))
+            if any(f != brand for f in found):
+                out.append('escribe la marca exactamente como "%s"' % brand)
+        if source is not None:
+            folded = gsc_insights._fold(source)
+            proposed = gsc_insights._fold(desc + ' ' + title)
+            for label, claim in CLAIM_TERMS:
+                if re.search(claim, proposed) and not re.search(claim, folded):
+                    out.append('afirma "%s", que no aparece en la página: quítalo' % label)
+        return out
+
+    def _meta_reason(self, reason, title, desc, source=None):
         # La IA a veces dice "58 caracteres" sin acertar: esas cuentas se quitan, las reales están en la ficha.
         reason = re.sub(r'\s*\(?(con |de |a |cumpliendo con )?\d+ caracteres\)?', '', reason or '')
         reason = re.sub(r'\s*,\s*([.;])', r'\1', reason)
         hits = slop_hits('%s %s' % (title or '', desc or ''))
         if hits:
             reason = '%s\n%s' % (reason, self.env._('Revisar: contiene expresiones genéricas (%s).', ', '.join(hits)))
-        if len(title or '') > TITLE_MAX:
-            reason = '%s\n%s' % (reason, self.env._('Revisar: el título tiene %(n)s caracteres (máx. %(max)s): '
-                                                     'Google lo cortará.', n=len(title), max=TITLE_MAX))
-        if len(desc or '') > DESC_MAX:
-            reason = '%s\n%s' % (reason, self.env._('Revisar: la meta tiene %(n)s caracteres (máx. %(max)s).',
-                                                     n=len(desc), max=DESC_MAX))
+        for problem in self._meta_check(title, desc, source):
+            reason = '%s\n%s' % (reason, self.env._('Revisar: %s.', problem))
         return reason.strip()
 
     # ------------------------------------------------------ análisis IA
