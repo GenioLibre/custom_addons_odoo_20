@@ -767,6 +767,7 @@ class project_task(models.Model):
                 lambda line: line.attachment_id.id not in attachment_ids
             )
             if lines_to_remove:
+                existing_lines -= lines_to_remove
                 lines_to_remove.unlink()
 
             desired_order = list(preferred_order_ids or [])
