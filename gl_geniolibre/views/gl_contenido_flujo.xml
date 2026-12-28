@@ -140,12 +140,7 @@
                                 type="object"
                                 string="Volver"
                                 class="btn-secondary"
-                                invisible="etapa not in ('refinar', 'publicaciones')"/>
-                        <button name="previous_stage"
-                                type="object"
-                                string="Volver a crear ideas"
-                                class="btn-secondary"
-                                invisible="etapa != 'reunion' or ideas_bloqueadas"/>
+                                invisible="etapa == 'ideas'"/>
                         <button name="action_generar_directo_ia" type="object"
                                 string="Generar con IA" class="btn-primary"
                                 invisible="copiar_prompts or etapa != 'ideas' or publicacion_ids"/>
@@ -155,7 +150,12 @@
                         <button name="action_generar_directo_ia" type="object"
                                 string="Volver a generar con IA" class="btn-secondary"
                                 confirm="Se reemplazan las propuestas actuales por otras nuevas. ¿Continuar?"
-                                invisible="copiar_prompts or etapa != 'ideas' or not publicacion_ids"/>
+                                invisible="copiar_prompts or etapa != 'ideas' or not publicacion_ids or ideas_bloqueadas"/>
+                        <button name="action_generar_directo_ia" type="object"
+                                string="Volver a generar con IA" class="btn-secondary"
+                                context="{'reemplazar_avance': True}"
+                                confirm="ATENCIÓN: este plan ya tiene propuestas aprobadas o con tarea. Se borran TODAS las propuestas, con sus aprobaciones e historias marcadas, y se crean otras. No se puede deshacer. Las tareas ya creadas no se borran: siguen en el proyecto. ¿Continuar?"
+                                invisible="copiar_prompts or etapa != 'ideas' or not ideas_bloqueadas"/>
                         <button name="etapa_perfeccionamiento"
                                 type="object"
                                 string="Pasar a Refinamiento"
@@ -238,7 +238,8 @@
                                         su respuesta en la casilla de arriba. Ya lleva la industria, el país y las fechas del plan.</p>
                                         <field name="prompt_festivos" nolabel="1" widget="CopyClipboardButton"
                                                string="Copiar prompt de festivos"/>
-                                        <span invisible="prompt_festivos">Completa primero la industria y el período, y sale el botón.</span>
+                                        <strong invisible="industria">Falta la Industria del Cliente para que salga el botón.</strong>
+                                        <strong invisible="not industria or (date_start and date)">Falta el Período (inicio y fin), arriba a la derecha, para que salga el botón.</strong>
                                     </div>
                                 </group>
                                 <group>
@@ -264,7 +265,11 @@
                             <button name="crear_ideas" type="object" string="Reemplazar propuestas"
                                     class="btn-primary"
                                     confirm="Se reemplazan las propuestas actuales por las del JSON. ¿Continuar?"
-                                    invisible="not publicacion_ids"/>
+                                    invisible="not publicacion_ids or ideas_bloqueadas"/>
+                            <button name="crear_ideas" type="object" string="Reemplazar propuestas"
+                                    class="btn-danger" context="{'reemplazar_avance': True}"
+                                    confirm="ATENCIÓN: este plan ya tiene propuestas aprobadas o con tarea. Se borran TODAS las propuestas, con sus aprobaciones e historias marcadas, y se crean otras. No se puede deshacer. Las tareas ya creadas no se borran: siguen en el proyecto. ¿Continuar?"
+                                    invisible="not ideas_bloqueadas"/>
                             <field name="promtp_respuesta" nolabel="1" placeholder="Pega aquí el JSON de la IA."/>
                         </page>
                     </notebook>

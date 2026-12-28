@@ -10,6 +10,7 @@ from odoo import fields
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
+from odoo.tools.safe_eval import safe_eval
 
 
 @tagged("post_install", "-at_install")
@@ -167,6 +168,18 @@ class TestGlMarketingSocial(TransactionCase):
         for name in ("action_collect_research", "competitor_accounts", "social_facebook", "discovery_sources"):
             self.assertEqual(len(arch.xpath(f"//*[@name='{name}']")), 1, name)
             self.assertTrue(page.xpath(f".//*[@name='{name}']"), name)
+
+    def test_search_fields_only_when_used(self):
+        arch = etree.fromstring(self.env.ref("gl_geniolibre.view_gl_marketing_intelligence_form").arch_db)
+        shown = {
+            source: {name for name in ("discovery_query", "youtube_channel_id", "trends_keywords", "discovery_region")
+                     if not safe_eval(arch.xpath(f"//field[@name='{name}']/@invisible")[0],
+                                      {"discovery_sources": source})}
+            for source in ("owned", "youtube", "trends", "both")}
+        self.assertEqual(shown, {
+            "owned": set(), "youtube": {"discovery_query", "youtube_channel_id", "discovery_region"},
+            "trends": {"trends_keywords", "discovery_region"},
+            "both": {"discovery_query", "youtube_channel_id", "trends_keywords", "discovery_region"}})
 
     def test_marketing_has_its_own_app(self):
         root = self.env.ref("gl_geniolibre.menu_gl_marketing_root")

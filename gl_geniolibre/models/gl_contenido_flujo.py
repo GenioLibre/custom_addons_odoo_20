@@ -227,11 +227,13 @@ class GeneradorContenidoFlujo(models.Model):
         """Modo copiar y pegar: revisa lo mismo que la consulta directa antes de armar el prompt."""
         for rec in self:
             rec._check_plan()
-            rec._check_replaceable_ideas()
         return self.generate_prompt()
 
     def _check_replaceable_ideas(self):
+        """Lo avanzado solo se reemplaza desde los botones que antes piden confirmación."""
         self.ensure_one()
+        if self.env.context.get("reemplazar_avance"):
+            return
         con_tarea = self.publicacion_ids.filtered(lambda p: p.tarea_id or p.tarea_historia_id)
         if con_tarea:
             raise ValidationError(
@@ -1089,9 +1091,6 @@ class GeneradorContenidoFlujo(models.Model):
         for record in self:
             if record.etapa in etapa_order:
                 idx = etapa_order.index(record.etapa)
-                if idx == 1:
-                    # A Ideas solo se vuelve para crear otras: con propuestas aprobadas el plan quedaba ahí.
-                    record._check_replaceable_ideas()
                 if idx > 0:
                     record.etapa = etapa_order[idx - 1]
 

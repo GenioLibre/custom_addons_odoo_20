@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 import requests
 
+from lxml import etree
+
 from odoo.exceptions import ValidationError
 from odoo.tests import Form, tagged
 from odoo.tests.common import TransactionCase, new_test_user
@@ -317,22 +319,46 @@ class TestMetricsToContent(TransactionCase):
         self.flow.promtp_respuesta = self._answer("post", "reel")
         self.flow.crear_ideas()
         self.flow.action_aprobar_todas()
-        self.assertTrue(self.flow.ideas_bloqueadas)
-        with self.assertRaisesRegex(ValidationError, "2 propuestas aprobadas"):
-            self.flow.previous_stage()
-        self.assertEqual(self.flow.etapa, "reunion", "Con propuestas aprobadas se queda en Reunión")
         pubs = self.flow.publicacion_ids
-        pubs.write({"aprobado": False})
-        self.assertFalse(self.flow.ideas_bloqueadas)
         self.flow.previous_stage()
-        self.assertEqual(self.flow.etapa, "ideas")
-        pubs.write({"aprobado": True})
+        self.assertEqual((self.flow.etapa, self.flow.publicacion_ids), ("ideas", pubs), "Volver no borra nada")
+        self.assertTrue(all(pubs.mapped("aprobado")))
         self.flow.action_ir_a_propuestas()
         self.assertEqual((self.flow.etapa, self.flow.publicacion_ids), ("reunion", pubs))
-        pubs[0].es_historia = True
+
+    def test_progress_is_only_replaced_after_confirming(self):
+        self.flow.promtp_respuesta = self._answer("post", "reel")
+        self.flow.crear_ideas()
+        self.flow.action_aprobar_todas()
+        self.flow.publicacion_ids[0].es_historia = True
         self.flow.generar_tareas()
+        old, tasks = self.flow.publicacion_ids, self.flow.publicacion_ids.tarea_id
+        self.assertTrue(tasks)
+        for stage in ("refinar", "reunion", "ideas"):
+            self.flow.previous_stage()
+            self.assertEqual(self.flow.etapa, stage)
+        self.flow.action_preparar_prompt()
         with self.assertRaisesRegex(ValidationError, "con tarea creada"):
-            self.flow.action_preparar_prompt()
+            self.flow.crear_ideas()
+        confirmed = self.flow.with_context(reemplazar_avance=True)
+        self.flow.promtp_respuesta = "no es json"
+        with self.assertRaises(ValidationError):
+            confirmed.crear_ideas()
+        self.assertEqual(self.flow.publicacion_ids, old, "Una respuesta mala no borra lo avanzado")
+        self.flow.promtp_respuesta = self._answer("post", "reel")
+        confirmed.crear_ideas()
+        self.assertFalse(old.exists())
+        self.assertFalse(self.flow.ideas_bloqueadas)
+        self.assertEqual(tasks.exists(), tasks, "Las tareas siguen en el proyecto")
+
+    def test_replacing_buttons_ask_first(self):
+        arch = etree.fromstring(self.env.ref("gl_geniolibre.view_gl_contenido_flujo_form").arch_db)
+        buttons = arch.xpath("//button[contains(@context, 'reemplazar_avance')]")
+        self.assertEqual({b.get("name") for b in buttons}, {"crear_ideas", "action_generar_directo_ia"})
+        for button in buttons:
+            self.assertIn("No se puede deshacer", button.get("confirm"))
+        back, = arch.xpath("//button[@name='previous_stage']")
+        self.assertEqual(back.get("invisible"), "etapa == 'ideas'")
 
     def test_progress(self):
         self.flow.promtp_respuesta = self._answer("post", "reel")

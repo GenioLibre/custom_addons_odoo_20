@@ -90,13 +90,13 @@
               <group>
                 <group>
                   <field name="discovery_sources"/>
-                  <field name="discovery_query"/>
-                  <field name="youtube_channel_id"/>
-                  <field name="discovery_region"/>
-                  <field name="discovery_limit"/>
+                  <field name="discovery_query" placeholder="Corto: ramos de flores" invisible="discovery_sources not in ('youtube', 'both')"/>
+                  <field name="youtube_channel_id" invisible="discovery_sources not in ('youtube', 'both')"/>
+                  <field name="discovery_region" invisible="discovery_sources == 'owned'"/>
+                  <field name="discovery_limit" invisible="discovery_sources == 'owned'"/>
                 </group>
                 <group>
-                  <field name="trends_keywords"/>
+                  <field name="trends_keywords" invisible="discovery_sources not in ('trends', 'both')"/>
                   <field name="auto_collect"/>
                   <field name="last_collected_at" readonly="1"/>
                   <field name="imported_social_at" readonly="1"/>
