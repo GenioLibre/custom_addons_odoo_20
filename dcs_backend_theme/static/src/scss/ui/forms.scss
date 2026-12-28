@@ -45,6 +45,9 @@
             border: 0 !important;
             border-radius: 999px !important;
             padding-inline: .9rem !important;
+            // Odoo 20 corta cada etapa en flecha y la monta sobre la vecina.
+            clip-path: none !important;
+            margin-left: 0 !important;
             color: var(--cbt-text-muted);
             background: transparent;
             font-weight: 500;
