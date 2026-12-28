@@ -65,6 +65,11 @@ CF_NEURONS = {
     '@cf/meta/llama-3.2-11b-vision-instruct': (4410, 61493),
     '@cf/meta/llama-3.3-70b-instruct-fp8-fast': (26668, 204805),
     '@cf/qwen/qwen3-30b-a3b-fp8': (4625, 30475),
+    '@cf/zai-org/glm-4.7-flash': (5500, 36400),
+    '@cf/nvidia/nemotron-3-120b-a12b': (45455, 136364),
+    '@cf/moondream/moondream3.1-9B-A2B': (27273, 90909),
+    '@cf/qwen/qwq-32b': (60000, 90909),
+    '@cf/meta/llama-3.1-8b-instruct-fp8-fast': (4119, 34868),
 }
 CF_NEURONS_DEFAULT = (60000, 300000)
 
