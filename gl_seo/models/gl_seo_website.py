@@ -280,10 +280,14 @@ class GlSeoWebsite(models.Model):
                 site._run_cycle(audit=audit)
             except Exception as e:  # noqa: BLE001 - una web no debe frenar a las demás
                 self.env.cr.rollback()
-                _logger.exception('GL SEO: fallo auditando %s', site.url)
-                audit.write({'state': 'error', 'error_message': str(e)[:2000]})
-                site.write({'last_error': str(e)[:2000]})
-                site._notify_audit_end(audit)
+                audit.invalidate_recordset(['state'])
+                if audit.state == 'cancel':  # la canceló el usuario mientras corría
+                    _logger.info('GL SEO: auditoría %s cancelada por el usuario', audit.id)
+                else:
+                    _logger.exception('GL SEO: fallo auditando %s', site.url)
+                    audit.write({'state': 'error', 'error_message': str(e)[:2000]})
+                    site.write({'last_error': str(e)[:2000]})
+                    site._notify_audit_end(audit)
             if not Cron._commit_progress(1):
                 break
 

@@ -11,7 +11,7 @@ class GlSeoAudit(models.Model):
     name = fields.Char(compute='_compute_name', store=True)
     website_id = fields.Many2one('gl.seo.website', required=True, ondelete='cascade', index=True)
     date = fields.Datetime(default=fields.Datetime.now, required=True)
-    state = fields.Selection([('queued', 'En cola'), ('running', 'En curso'), ('done', 'Terminada'), ('error', 'Error')],
+    state = fields.Selection([('queued', 'En cola'), ('running', 'En curso'), ('done', 'Terminada'), ('error', 'Error'), ('cancel', 'Cancelada')],
                              default='running', tracking=True)
     score = fields.Integer(string='Puntuación')
     pages_crawled = fields.Integer(string='Páginas')
@@ -37,6 +37,13 @@ class GlSeoAudit(models.Model):
             rec.issue_count = len(rec.issue_ids)
             rec.critical_count = len(rec.issue_ids.filtered(lambda i: i.severity == 'critical'))
             rec.high_count = len(rec.issue_ids.filtered(lambda i: i.severity == 'high'))
+
+    def action_cancel(self):
+        """Cancela una auditoría en cola o en curso. Si ya estaba corriendo, el proceso en segundo plano
+        falla al intentar guardar el resultado y no sobrescribe la cancelación."""
+        self.filtered(lambda a: a.state in ('queued', 'running')).write({
+            'state': 'cancel', 'error_message': self.env._('Cancelada por %s.', self.env.user.name)})
+        return True
 
     def _add_issues(self, issues, page=None, source='rules'):
         self.ensure_one()
