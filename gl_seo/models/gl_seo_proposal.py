@@ -126,6 +126,15 @@ class GlSeoProposal(models.Model):
             rec.state = 'reverted'
         return True
 
+    def _post_wp_warning(self, res):
+        """El plugin avisa si hay un archivo físico (robots.txt / llms.txt) que tapa lo que escribe."""
+        if res.get('warning'):
+            body = self.env._('⚠️ WordPress: %s Bórralo del servidor (carpeta raíz de WordPress) o desde el '
+                              'editor de robots.txt de Rank Math / Yoast para que se vean los cambios.',
+                              res['warning'])
+            self.message_post(body=body)
+            self.website_id.message_post(body=body, message_type='comment', subtype_xmlid='mail.mt_comment')
+
     def _push(self, rollback=False):
         """Escribe en WordPress. Devuelve los valores previos que reporta el plugin."""
         self.ensure_one()
@@ -147,9 +156,12 @@ class GlSeoProposal(models.Model):
             return wp.update_media(self.wp_object_id, alt=alt).get('previous')
         if self.proposal_type == 'robots':
             if rollback:
-                return wp.set_robots(extra_rules=(prev or {}).get('extra_rules', ''),
-                                     ai_policy=(prev or {}).get('ai_policy', 'unmanaged')).get('previous')
-            return wp.set_robots(extra_rules=self.new_content or '', ai_policy=self.new_ai_policy).get('previous')
+                res = wp.set_robots(extra_rules=(prev or {}).get('extra_rules', ''),
+                                    ai_policy=(prev or {}).get('ai_policy', 'unmanaged'))
+            else:
+                res = wp.set_robots(extra_rules=self.new_content or '', ai_policy=self.new_ai_policy)
+            self._post_wp_warning(res)
+            return res.get('previous')
         if self.proposal_type == 'noindex':
             noindex = bool((prev or {}).get('noindex')) if rollback else True
             res = wp.update_post_seo(self.wp_object_id, noindex=noindex).get('previous') or {}
@@ -160,5 +172,7 @@ class GlSeoProposal(models.Model):
             return res
         if self.proposal_type == 'llms':
             content = (prev or {}).get('content', '') if rollback else self.new_content
-            return wp.set_llms(content or '').get('previous')
+            res = wp.set_llms(content or '')
+            self._post_wp_warning(res)
+            return res.get('previous')
         raise UserError(self.env._('Tipo de propuesta desconocido.'))
