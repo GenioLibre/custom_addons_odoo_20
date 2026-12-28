@@ -137,7 +137,7 @@ class GlSeoReportWizard(models.TransientModel):
                 'more': max(0, len(applied) - MAX_ROWS),
                 'measured': len(measured), 'clicks_gain': sum(measured.mapped('clicks_delta'))}
 
-    def _status_lines(self, audit, limit=8):
+    def _status_lines(self, audit, limit=7):
         """Estado actual en lenguaje simple: problemas de la última auditoría agrupados (reglas y Search
         Console; el análisis IA es interno y usa términos técnicos)."""
         groups = {}
@@ -156,7 +156,9 @@ class GlSeoReportWizard(models.TransientModel):
             if not n:  # problema de toda la web: su mensaje concreto
                 lines.append(g['msg'])
             else:
-                lines.append(self.env._('%(label)s (%(n)s página(s))', label=rules.LABELS.get(code, g['msg']), n=n))
+                label = rules.LABELS.get(code, g['msg'])
+                lines.append(self.env._('%(label)s (1 página)', label=label) if n == 1 else
+                             self.env._('%(label)s (%(n)s páginas)', label=label, n=n))
         return lines
 
     def _pending(self):

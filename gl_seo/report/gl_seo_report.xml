@@ -68,7 +68,7 @@
                         <p t-if="not c['total'] and not c['reverted']">No se aplicaron cambios en este periodo.</p>
                         <t t-else="">
                             <p>
-                                <strong><t t-out="c['total']"/></strong> cambio(s) aplicados<t t-if="c['by_type']">:&#160;<t t-foreach="c['by_type']" t-as="bt"><t t-out="bt[1]"/>&#160;<t t-out="bt[0].lower()"/><t t-if="not bt_last">, </t></t></t>.
+                                <strong><t t-out="c['total']"/></strong> cambio(s) aplicados<t t-if="c['by_type']">:&#160;<t t-foreach="c['by_type']" t-as="bt"><t t-out="bt[1]"/>&#160;<t t-out="bt[0][0].lower() + bt[0][1:]"/><t t-if="not bt_last">, </t></t></t>.
                                 <t t-if="c['reverted']"> <t t-out="c['reverted']"/> revertido(s).</t>
                                 <t t-if="c['measured']"> Impacto medido en <t t-out="c['measured']"/> cambio(s):
                                     <strong><t t-out="'%+d' % c['clicks_gain']"/> clics</strong> en 28 días.</t>
