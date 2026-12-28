@@ -317,10 +317,16 @@ class TestMetricsToContent(TransactionCase):
         self.flow.promtp_respuesta = self._answer("post", "reel")
         self.flow.crear_ideas()
         self.flow.action_aprobar_todas()
-        self.flow.previous_stage()
+        self.assertTrue(self.flow.ideas_bloqueadas)
         with self.assertRaisesRegex(ValidationError, "2 propuestas aprobadas"):
-            self.flow.action_preparar_prompt()
+            self.flow.previous_stage()
+        self.assertEqual(self.flow.etapa, "reunion", "Con propuestas aprobadas se queda en Reunión")
         pubs = self.flow.publicacion_ids
+        pubs.write({"aprobado": False})
+        self.assertFalse(self.flow.ideas_bloqueadas)
+        self.flow.previous_stage()
+        self.assertEqual(self.flow.etapa, "ideas")
+        pubs.write({"aprobado": True})
         self.flow.action_ir_a_propuestas()
         self.assertEqual((self.flow.etapa, self.flow.publicacion_ids), ("reunion", pubs))
         pubs[0].es_historia = True

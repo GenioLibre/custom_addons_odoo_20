@@ -140,6 +140,7 @@ class GeneradorContenidoFlujo(models.Model):
 
     copiar_prompts = fields.Boolean(compute="_compute_screen_settings")
     mostrar_chatter = fields.Boolean(compute="_compute_screen_settings")
+    ideas_bloqueadas = fields.Boolean(compute="_compute_avance")
     avance = fields.Char("Avance", compute="_compute_avance")
     # Respuestas de texto simple: se pegan directo en su campo, sin paso de aplicar.
     prompt_festivos = fields.Text(compute="_compute_prompt_festivos")
@@ -162,10 +163,12 @@ class GeneradorContenidoFlujo(models.Model):
         self.copiar_prompts = params.get_bool("chatgpt.copiar_prompts")
         self.mostrar_chatter = params.get_bool("gl_marketing.mostrar_chatter")
 
-    @api.depends("publicacion_ids.aprobado", "publicacion_ids.es_historia", "plan_historia")
+    @api.depends("publicacion_ids.aprobado", "publicacion_ids.es_historia", "plan_historia",
+                 "publicacion_ids.tarea_id", "publicacion_ids.tarea_historia_id")
     def _compute_avance(self):
         for rec in self:
             pubs = rec.publicacion_ids
+            rec.ideas_bloqueadas = any(p.aprobado or p.tarea_id or p.tarea_historia_id for p in pubs)
             rec.avance = "Aprobadas: %d de %d · Historias: %d de %d" % (
                 len(pubs.filtered("aprobado")), len(pubs),
                 len(pubs.filtered("es_historia")), rec.plan_historia)
@@ -233,13 +236,12 @@ class GeneradorContenidoFlujo(models.Model):
         if con_tarea:
             raise ValidationError(
                 f"Este plan ya tiene {len(con_tarea)} propuestas con tarea creada: crear de nuevo las borraría.\n"
-                "Para otras ideas, crea un plan nuevo. Para seguir con este, toca «Ir a las propuestas».")
+                "Para otras ideas, crea un plan nuevo.")
         aprobadas = self.publicacion_ids.filtered("aprobado")
         if aprobadas:
             raise ValidationError(
                 f"Este plan ya tiene {len(aprobadas)} propuestas aprobadas: crear de nuevo las borraría.\n"
-                "Para seguir con ellas, toca «Ir a las propuestas». Para reemplazarlas, quítales ahí la "
-                "aprobación y vuelve.")
+                "Para reemplazarlas, quítales la aprobación. Para otras ideas, crea un plan nuevo.")
 
     def action_ir_a_propuestas(self):
         """Quien vuelve a Ideas con propuestas hechas necesita cómo regresar sin crear otras."""
@@ -1087,6 +1089,9 @@ class GeneradorContenidoFlujo(models.Model):
         for record in self:
             if record.etapa in etapa_order:
                 idx = etapa_order.index(record.etapa)
+                if idx == 1:
+                    # A Ideas solo se vuelve para crear otras: con propuestas aprobadas el plan quedaba ahí.
+                    record._check_replaceable_ideas()
                 if idx > 0:
                     record.etapa = etapa_order[idx - 1]
 
