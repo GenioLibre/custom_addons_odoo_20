@@ -9,6 +9,9 @@ from ..services import rules
 
 MAX_ROWS = 80
 # Nombres para el cliente (el reporte se le entrega a él).
+MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre',
+          'noviembre', 'diciembre']
+SEVERITY_COLOR = {'critical': '#d93025', 'high': '#f29900', 'medium': '#fbbc04', 'low': '#9aa0a6'}
 CLIENT_TYPES = {
     'post_meta': 'Título y descripción en Google',
     'image_alt': 'Descripción de imagen',
@@ -82,7 +85,7 @@ class GlSeoReportWizard(models.TransientModel):
                 continue  # sin datos de esa fuente: no se muestra
             a = a if start else None
             b = b if end else None
-            rows.append({'label': label, 'start': fmt % a if a is not None else '—',
+            rows.append({'label': label, 'key': fname, 'start': fmt % a if a is not None else '—',
                          'end': fmt % b if b is not None else '—',
                          'delta': self._delta(a, b, lower)})
         return {'rows': rows, 'start_date': start.date if start else False, 'end_date': end.date if end else False,
@@ -153,13 +156,33 @@ class GlSeoReportWizard(models.TransientModel):
         lines = []
         for code, g in top:
             n = len(g['pages'])
-            if not n:  # problema de toda la web: su mensaje concreto
-                lines.append(g['msg'])
-            else:
-                label = rules.LABELS.get(code, g['msg'])
-                lines.append(self.env._('%(label)s (1 página)', label=label) if n == 1 else
-                             self.env._('%(label)s (%(n)s páginas)', label=label, n=n))
+            lines.append({
+                'text': g['msg'] if not n else rules.LABELS.get(code, g['msg']),  # sin páginas: problema de la web
+                'pages': n, 'color': SEVERITY_COLOR.get(g['sev'], '#9aa0a6'),
+                'opportunity': code.startswith('gsc_'),
+            })
         return lines
+
+    def _kpis(self):
+        """Tarjetas del resumen: puntuación y problemas (auditorías) + métricas de Google/GA4/PageSpeed."""
+        a, m = self._audits(), self._metric_rows()
+        cards = []
+        if a['end']:
+            start = a['start']
+            cards.append({'label': self.env._('Puntuación SEO'), 'end': '%s/100' % a['end'].score,
+                          'start': '%s/100' % start.score if start else '—', 'delta': a['score']})
+            cards.append({'label': self.env._('Problemas importantes'),
+                          'end': str(a['end'].critical_count + a['end'].high_count),
+                          'start': str(start.critical_count + start.high_count) if start else '—',
+                          'delta': self._delta(start.critical_count + start.high_count if start else None,
+                                               a['end'].critical_count + a['end'].high_count, True)})
+        cards += m['rows']
+        return [cards[i:i + 4] for i in range(0, len(cards), 4)]
+
+    @api.model
+    def _long_date(self, value):
+        d = fields.Date.to_date(value)
+        return '%s de %s de %s' % (d.day, MONTHS[d.month - 1], d.year) if d else ''
 
     def _pending(self):
         Proposal = self.env['gl.seo.proposal']

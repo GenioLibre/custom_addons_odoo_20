@@ -1,110 +1,193 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <record id="paperformat_gl_seo_report" model="report.paperformat">
+        <field name="name">GL SEO: A4</field>
+        <field name="default" eval="False"/>
+        <field name="format">A4</field>
+        <field name="orientation">Portrait</field>
+        <field name="margin_top">12</field>
+        <field name="margin_bottom">14</field>
+        <field name="margin_left">10</field>
+        <field name="margin_right">10</field>
+        <field name="header_spacing">0</field>
+        <field name="dpi">96</field>
+    </record>
+
     <record id="action_report_gl_seo_website" model="ir.actions.report">
         <field name="name">Reporte SEO</field>
         <field name="model">gl.seo.report.wizard</field>
         <field name="report_type">qweb-pdf</field>
         <field name="report_name">gl_seo.report_gl_seo_website</field>
+        <field name="paperformat_id" ref="paperformat_gl_seo_report"/>
         <field name="print_report_name">'Reporte SEO - %s - %s' % (object.website_id.name, object.date_to)</field>
     </record>
 
     <template id="report_gl_seo_website">
         <t t-call="web.html_container">
             <t t-foreach="docs" t-as="doc">
-                <t t-call="web.external_layout">
+                <t t-call="web.basic_layout">
+                    <style type="text/css">
+                        .gs { font-family: 'Lato', 'Roboto', 'Helvetica', 'Arial', sans-serif; color: #333;
+                              font-size: 13px; line-height: 1.45; -webkit-print-color-adjust: exact; }
+                        .gs-head { width: 100%; margin-bottom: 14px; }
+                        .gs-head td { vertical-align: middle; }
+                        .gs-head img { max-height: 30mm; max-width: 70mm; }
+                        .gs-head h1 { font-size: 30px; font-weight: bold; color: #2c3e50; margin: 0 0 4px; }
+                        .gs-head p { color: #666; font-size: 13px; margin: 0; }
+                        .gs-banner { background: #1a73e8; color: #fff; padding: 14px 22px; margin: 6px 0 18px;
+                                     border-radius: 4px; }
+                        .gs-banner .t { font-size: 30px; font-weight: bold; letter-spacing: .5px; }
+                        .gs-banner .s { font-size: 13px; opacity: .9; }
+                        .gs-g { display: inline-block; font-weight: bold; }
+                        h3.gs-h { font-size: 21px; font-weight: 400; color: #2c3e50; margin: 22px 0 10px;
+                                  padding-bottom: 6px; border-bottom: 1px solid #e0e0e0; }
+                        table.gs-cards { width: 100%; border-collapse: separate; border-spacing: 8px;
+                                         table-layout: fixed; margin: 0 -8px; }
+                        td.gs-card { border: 1px solid #e3e7ee; border-top: 4px solid #1a73e8; border-radius: 4px;
+                                     padding: 10px 6px 8px; text-align: center; vertical-align: top; }
+                        .gs-card .v { font-size: 22px; font-weight: bold; color: #2c3e50; }
+                        .gs-card .l { font-size: 10px; color: #666; text-transform: uppercase; margin-top: 2px; }
+                        .gs-card .b { font-size: 11px; color: #888; margin-top: 4px; }
+                        .gs-up { color: #188038; font-weight: bold; }
+                        .gs-down { color: #d93025; font-weight: bold; }
+                        table.gs-t { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+                        table.gs-t th { background: #1a73e8; color: #fff; font-weight: normal; padding: 7px 8px;
+                                        text-align: left; }
+                        table.gs-t td { padding: 6px 8px; border-bottom: 1px solid #e3e7ee; vertical-align: top; }
+                        table.gs-t tr.alt td { background: #f6f9fe; }
+                        .gs-badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 10.5px;
+                                    background: #e8f0fe; color: #1a56c4; white-space: nowrap; }
+                        .gs-badge.rev { background: #fce8e6; color: #b3261e; }
+                        .gs-dot { display: inline-block; width: 9px; height: 9px; border-radius: 5px;
+                                  margin-right: 8px; }
+                        table.gs-list { width: 100%; border-collapse: collapse; }
+                        table.gs-list td { padding: 6px 4px; border-bottom: 1px solid #eef0f3; }
+                        .gs-note { font-size: 11px; color: #777; margin-top: 6px; }
+                        .gs-hi { background: #e6f4ea; border-left: 4px solid #188038; padding: 8px 12px;
+                                 margin: 6px 0 10px; }
+                        .gs-foot { margin-top: 26px; text-align: center; font-size: 11px; color: #666; }
+                        .gs-foot hr { border: 0; height: 2px; background: #d5d8dc; margin-bottom: 8px; }
+                        .gs-avoid { page-break-inside: avoid; }
+                    </style>
                     <t t-set="site" t-value="doc.website_id"/>
                     <t t-set="m" t-value="doc._metric_rows()"/>
-                    <t t-set="a" t-value="doc._audits()"/>
                     <t t-set="c" t-value="doc._changes()"/>
-                    <div class="page" style="font-size: 12px;">
-                        <h2 class="mb-0">Reporte SEO: <t t-out="site.name"/></h2>
-                        <div class="text-muted mb-3">
-                            <t t-out="site.url"/> · del <t t-out="doc._fmt_date(doc.date_from)"/>
-                            al <t t-out="doc._fmt_date(doc.date_to)"/>
+                    <t t-set="a" t-value="doc._audits()"/>
+                    <div class="page gs">
+                        <!-- Cabecera: logo del cliente + título, como el reporte de marketing -->
+                        <table class="gs-head">
+                            <tr>
+                                <td style="width: 38%;">
+                                    <img t-if="site.partner_id and site.partner_id.image_1024"
+                                         t-att-src="'/web/image/res.partner/%s/image_1024' % site.partner_id.id"
+                                         alt="Logo"/>
+                                </td>
+                                <td style="width: 62%; text-align: center;">
+                                    <h1>Reporte SEO</h1>
+                                    <p>Del <t t-out="doc._long_date(doc.date_from)"/> al
+                                        <t t-out="doc._long_date(doc.date_to)"/></p>
+                                </td>
+                            </tr>
+                        </table>
+
+                        <div class="gs-banner">
+                            <table style="width: 100%;"><tr>
+                                <td><div class="t">SEO · Google</div>
+                                    <div class="s"><t t-out="site.name"/> · <t t-out="site.url"/></div></td>
+                                <td style="text-align: right;">
+                                    <span style="background: #fff; border-radius: 22px; padding: 6px 16px; font-size: 24px; font-weight: bold;"><span style="color:#4285f4;">G</span><span style="color:#ea4335;">o</span><span style="color:#fbbc05;">o</span><span style="color:#4285f4;">g</span><span style="color:#34a853;">l</span><span style="color:#ea4335;">e</span></span>
+                                </td>
+                            </tr></table>
                         </div>
 
-                        <h4>Resumen</h4>
-                        <table class="table table-sm table-bordered">
-                            <thead><tr><th>Indicador</th><th class="text-end">Inicio</th>
-                                <th class="text-end">Ahora</th><th class="text-end">Cambio</th></tr></thead>
-                            <tbody>
-                                <tr t-if="a['end']">
-                                    <td>Puntuación SEO (0-100)</td>
-                                    <td class="text-end"><t t-out="a['start'].score if a['start'] else '—'"/></td>
-                                    <td class="text-end"><t t-out="a['end'].score"/></td>
-                                    <td t-attf-class="text-end #{a['score']['cls']}"><t t-out="a['score']['text']"/></td>
-                                </tr>
-                                <tr t-if="a['end']">
-                                    <td>Problemas críticos</td>
-                                    <td class="text-end"><t t-out="a['start'].critical_count if a['start'] else '—'"/></td>
-                                    <td class="text-end"><t t-out="a['end'].critical_count"/></td>
-                                    <td t-attf-class="text-end #{a['critical']['cls']}"><t t-out="a['critical']['text']"/></td>
-                                </tr>
-                                <tr t-if="a['end']">
-                                    <td>Problemas importantes</td>
-                                    <td class="text-end"><t t-out="a['start'].high_count if a['start'] else '—'"/></td>
-                                    <td class="text-end"><t t-out="a['end'].high_count"/></td>
-                                    <td t-attf-class="text-end #{a['high']['cls']}"><t t-out="a['high']['text']"/></td>
-                                </tr>
-                                <tr t-foreach="m['rows']" t-as="r">
-                                    <td><t t-out="r['label']"/></td>
-                                    <td class="text-end"><t t-out="r['start']"/></td>
-                                    <td class="text-end"><t t-out="r['end']"/></td>
-                                    <td t-attf-class="text-end #{r['delta']['cls']}"><t t-out="r['delta']['text']"/></td>
-                                </tr>
-                            </tbody>
+                        <!-- Resumen en tarjetas -->
+                        <h3 class="gs-h">Resumen</h3>
+                        <table class="gs-cards" t-foreach="doc._kpis()" t-as="row">
+                            <tr>
+                                <td class="gs-card" t-foreach="row" t-as="k">
+                                    <div class="v"><t t-out="k['end']"/></div>
+                                    <div class="l"><t t-out="k['label']"/></div>
+                                    <div class="b">
+                                        antes <t t-out="k['start']"/>
+                                        <t t-if="k['delta']['cls'] == 'text-success'"> · <span class="gs-up">▲ <t t-out="k['delta']['text']"/></span></t>
+                                        <t t-elif="k['delta']['cls'] == 'text-danger'"> · <span class="gs-down">▼ <t t-out="k['delta']['text']"/></span></t>
+                                        <t t-elif="k['delta']['text'] == '='"> · igual</t>
+                                    </div>
+                                </td>
+                                <t t-foreach="range(4 - len(row))" t-as="pad"><td/></t>
+                            </tr>
                         </table>
-                        <p class="text-muted small">
-                            Auditorías en el periodo: <t t-out="a['count']"/>.
-                            <t t-if="m['end_date']">Datos de Google: últimos 28 días al
-                                <t t-out="doc._fmt_date(m['start_date'])"/> (inicio) y al
+                        <div class="gs-note">
+                            <t t-if="m['end_date']">Datos de Google de los últimos 28 días al
+                                <t t-out="doc._fmt_date(m['start_date'])"/> (antes) y al
                                 <t t-out="doc._fmt_date(m['end_date'])"/> (ahora).</t>
-                            <t t-if="m['same']"> Aún no hay dos mediciones distintas: la comparación saldrá en el
-                                próximo reporte.</t>
-                            Google tarda unos días en reflejar los cambios; el efecto completo se ve en 4 a 8 semanas.
-                        </p>
+                            <t t-if="m['same']"> Aún hay una sola medición: la comparación saldrá en el próximo reporte.</t>
+                            Google tarda en reflejar los cambios: el efecto completo se ve en 4 a 8 semanas.
+                        </div>
 
-                        <h4>Qué se hizo</h4>
-                        <p t-if="not c['total'] and not c['reverted']">No se aplicaron cambios en este periodo.</p>
-                        <t t-else="">
-                            <p>
-                                <strong><t t-out="c['total']"/></strong> cambio(s) aplicados<t t-if="c['by_type']">:&#160;<t t-foreach="c['by_type']" t-as="bt"><t t-out="bt[1]"/>&#160;<t t-out="bt[0][0].lower() + bt[0][1:]"/><t t-if="not bt_last">, </t></t></t>.
-                                <t t-if="c['reverted']"> <t t-out="c['reverted']"/> revertido(s).</t>
-                                <t t-if="c['measured']"> Impacto medido en <t t-out="c['measured']"/> cambio(s):
-                                    <strong><t t-out="'%+d' % c['clicks_gain']"/> clics</strong> en 28 días.</t>
-                            </p>
-                            <table class="table table-sm table-striped" style="font-size: 11px;">
-                                <thead><tr><th>Fecha</th><th>Tipo</th><th>Página</th><th>Cambio</th>
-                                    <th class="text-end">Δ clics</th></tr></thead>
-                                <tbody>
-                                    <tr t-foreach="c['rows']" t-as="r">
-                                        <td><t t-out="doc._fmt_date(r['date'])"/></td>
-                                        <td><t t-out="r['type']"/></td>
-                                        <td><t t-out="r['target']"/></td>
-                                        <td><t t-out="r['change']"/><t t-if="r['reverted']">&#160;<em>(revertido)</em></t></td>
-                                        <td class="text-end"><t t-out="r['impact']"/></td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                            <p t-if="c['more']" class="text-muted small">… y <t t-out="c['more']"/> más.</p>
-                        </t>
-
-                        <t t-if="a['end']">
-                            <t t-set="status" t-value="doc._status_lines(a['end'])"/>
-                            <t t-if="status">
-                                <h4>Qué falta mejorar</h4>
-                                <ul>
-                                    <li t-foreach="status" t-as="line"><t t-out="line"/></li>
-                                </ul>
+                        <!-- Qué se hizo -->
+                        <div class="gs-avoid">
+                            <h3 class="gs-h">Qué se hizo</h3>
+                            <p t-if="not c['total'] and not c['reverted']">No se aplicaron cambios en este periodo.</p>
+                            <t t-else="">
+                                <div class="gs-hi">
+                                    <strong><t t-out="c['total']"/> mejora(s) aplicadas</strong><t t-if="c['by_type']">:&#160;<t t-foreach="c['by_type']" t-as="bt"><t t-out="bt[1]"/>&#160;<t t-out="bt[0][0].lower() + bt[0][1:]"/><t t-if="not bt_last">, </t></t></t>.
+                                    <t t-if="c['reverted']"> <t t-out="c['reverted']"/> revertido(s).</t>
+                                    <t t-if="c['measured']"> Efecto medido: <strong><t t-out="'%+d' % c['clicks_gain']"/> clics</strong> en 28 días.</t>
+                                </div>
+                                <table class="gs-t">
+                                    <thead><tr><th style="width: 13%;">Fecha</th><th style="width: 22%;">Mejora</th>
+                                        <th style="width: 23%;">Página</th><th>Nuevo valor</th>
+                                        <th style="width: 8%; text-align: right;">Δ clics</th></tr></thead>
+                                    <tbody>
+                                        <tr t-foreach="c['rows']" t-as="r" t-att-class="'alt' if r_index % 2 else ''">
+                                            <td><t t-out="doc._fmt_date(r['date'])"/></td>
+                                            <td><span t-attf-class="gs-badge #{'rev' if r['reverted'] else ''}"><t t-out="r['type']"/></span></td>
+                                            <td><t t-out="r['target']"/></td>
+                                            <td><t t-out="r['change']"/><t t-if="r['reverted']">&#160;<em>(revertido)</em></t></td>
+                                            <td style="text-align: right;"><t t-out="r['impact']"/></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                                <div t-if="c['more']" class="gs-note">… y <t t-out="c['more']"/> más.</div>
                             </t>
-                        </t>
+                        </div>
 
-                        <h4 class="mt-3">Siguientes pasos</h4>
-                        <ul>
-                            <li t-if="doc._pending()"><t t-out="doc._pending()"/> mejora(s) propuestas pendientes de aplicar.</li>
-                            <li>La web se audita automáticamente cada <t t-out="site.audit_interval_days or 7"/> días.</li>
-                            <li>Algunas mejoras (contenido, encabezados, diseño) se hacen a mano en la web.</li>
-                        </ul>
+                        <!-- Qué falta -->
+                        <t t-set="status" t-value="doc._status_lines(a['end']) if a['end'] else []"/>
+                        <div t-if="status" class="gs-avoid">
+                            <h3 class="gs-h">Qué falta mejorar</h3>
+                            <table class="gs-list">
+                                <tr t-foreach="status" t-as="s">
+                                    <td><span class="gs-dot" t-attf-style="background: #{s['color']};"/>
+                                        <t t-out="s['text']"/>
+                                        <span t-if="s['opportunity']" class="gs-badge" style="margin-left: 6px;">oportunidad</span></td>
+                                    <td style="width: 18%; text-align: right; color: #666;">
+                                        <t t-if="s['pages'] == 1">1 página</t>
+                                        <t t-elif="s['pages']"><t t-out="s['pages']"/> páginas</t>
+                                        <t t-else="">toda la web</t>
+                                    </td>
+                                </tr>
+                            </table>
+                            <div class="gs-note">
+                                <span class="gs-dot" style="background:#d93025;"/>crítico
+                                <span class="gs-dot" style="background:#f29900; margin-left: 10px;"/>importante
+                                <span class="gs-dot" style="background:#fbbc04; margin-left: 10px;"/>medio
+                                <span class="gs-dot" style="background:#9aa0a6; margin-left: 10px;"/>bajo
+                            </div>
+                        </div>
+
+                        <!-- Siguientes pasos -->
+                        <div class="gs-avoid">
+                            <h3 class="gs-h">Siguientes pasos</h3>
+                            <table class="gs-list">
+                                <tr t-if="doc._pending()"><td>✔ <t t-out="doc._pending()"/> mejora(s) preparadas, pendientes de aplicar.</td></tr>
+                                <tr><td>✔ La web se revisa automáticamente cada <t t-out="site.audit_interval_days or 7"/> días.</td></tr>
+                                <tr><td>✔ Algunas mejoras (contenido, encabezados, diseño) se hacen a mano en la web.</td></tr>
+                            </table>
+                        </div>
+
+                        <div class="gs-foot"><hr/>Desarrollado por GenioLibre</div>
                     </div>
                 </t>
             </t>

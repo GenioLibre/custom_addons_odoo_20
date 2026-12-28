@@ -67,6 +67,8 @@ class GlSeoWebsite(models.Model):
     search_engines_blocked = fields.Boolean(readonly=True, help='"Disuadir a los motores de búsqueda" activo.')
 
     # -------------------------------------------------- Contexto de negocio
+    partner_id = fields.Many2one('res.partner', string='Cliente',
+                                 help='Su logo sale en el reporte PDF.')
     business_description = fields.Text(string='Descripción del negocio',
                                        help='Qué vende, a quién, diferenciales. La IA lo usa como contexto.')
     target_keywords = fields.Text(string='Keywords objetivo', help='Una por línea, de más a menos importante.')

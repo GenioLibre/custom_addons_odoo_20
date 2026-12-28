@@ -77,6 +77,7 @@
                     <notebook>
                         <page string="Negocio" name="business">
                             <group>
+                                <field name="partner_id"/>
                                 <field name="business_description" placeholder="Qué vendes, a quién, en qué te diferencias..."/>
                                 <field name="target_keywords" placeholder="hotel en tarapoto&#10;bungalows tarapoto"/>
                                 <field name="location"/>
