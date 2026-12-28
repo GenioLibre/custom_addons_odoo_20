@@ -431,16 +431,34 @@
                         <page string="Vista previa" name="vista_previa">
                             <field name="falta_guia_marca" invisible="1"/>
                             <div class="alert alert-info" role="status">
-                                <p class="mb-2">Copia el prompt, pégalo en un chat nuevo dentro del Proyecto de ChatGPT del
-                                cliente y sube aquí la imagen. Al generar tareas pasa a los adjuntos: ahí el
-                                diseñador la cambia por el diseño final.</p>
+                                <p class="mb-2" invisible="tipo == 'reel'">Copia el prompt, pégalo en un chat nuevo dentro del Proyecto
+                                de ChatGPT del cliente y sube aquí la imagen.</p>
+                                <p class="mb-2" invisible="tipo != 'reel'"><strong>1. Miniatura.</strong> Copia el prompt y pégalo en
+                                un chat nuevo dentro del Proyecto de ChatGPT del cliente.</p>
                                 <field name="prompt_imagen" nolabel="1" widget="CopyClipboardButton"
                                        string="Copiar prompt de imagen"/>
                                 <p class="mt-2 mb-0" invisible="not falta_guia_marca"><strong>Este cliente aún no tiene guía de marca.</strong>
                                 Complétala en su contacto, pestaña Marca.</p>
                             </div>
-                            <field name="vista_previa_ids" nolabel="1" widget="many2many_binary"
-                                   string="Subir vista previa" options="{'accepted_file_extensions': 'image/*'}"/>
+                            <div class="alert alert-info" role="status" invisible="tipo != 'reel'">
+                                <p class="mb-2"><strong>2. Video.</strong> Cada botón copia una toma. En Flow u otra IA de video elige
+                                vertical 9:16, genera un clip por botón y únelos en orden. Descarga el MP4.</p>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <field name="prompt_clip_1" nolabel="1" widget="CopyClipboardButton" string="Clip 1"/>
+                                    <field name="prompt_clip_2" nolabel="1" widget="CopyClipboardButton" string="Clip 2"/>
+                                    <field name="prompt_clip_3" nolabel="1" widget="CopyClipboardButton" string="Clip 3"/>
+                                    <field name="prompt_clip_4" nolabel="1" widget="CopyClipboardButton" string="Clip 4"/>
+                                    <field name="prompt_clip_5" nolabel="1" widget="CopyClipboardButton" string="Clip 5"/>
+                                    <field name="prompt_clip_6" nolabel="1" widget="CopyClipboardButton" string="Clip 6"/>
+                                    <field name="prompt_clip_7" nolabel="1" widget="CopyClipboardButton" string="Clip 7"/>
+                                </div>
+                            </div>
+                            <p class="text-muted mb-1" invisible="tipo == 'reel'">Al generar tareas pasa a los adjuntos: ahí el
+                            diseñador la cambia por el diseño final.</p>
+                            <p class="text-muted mb-1" invisible="tipo != 'reel'">Sube la miniatura y el MP4 ya unido. Al generar tareas,
+                            la miniatura pasa a la portada y el video a los adjuntos.</p>
+                            <field name="vista_previa_ids" nolabel="1" widget="gl_many2many_binary_progress"
+                                   string="Subir vista previa" options="{'accepted_file_extensions': 'image/*,video/mp4'}"/>
                         </page>
                         <page string="Cambios Solicitados">
                             <group col="2">

@@ -32,7 +32,7 @@ MATERIAL_RULES = """MATERIAL (va en `recomendaciones`)
 Es el encargo para quien diseña, graba o usa una IA generativa. Un solo texto, con saltos de línea. Sé concreto: nada de «imagen llamativa» o «estilo moderno».
 - Post o story: «Escena:» quién, qué hace y dónde. «Encuadre y luz:». «Composición:» dónde va la foto y dónde el texto.
 - Carrusel: «Estilo:» común a todas y luego una línea por lámina, «Lámina 1: escena». De 3 a 6 láminas.
-- Reel: «Portada: escena vertical». Luego de 4 a 7 tomas que sigan el guion, «Toma 1 (0-3 s): qué se ve, movimiento de cámara, texto en pantalla y voz». Al final «Audio:» y la duración total.
+- Reel: «Portada: escena vertical». «Siempre igual:» personaje, ropa y lugar, bien descritos, porque cada toma se genera por separado. Luego de 3 a 5 tomas que sigan el guion, una por línea y de 4, 6 u 8 segundos: «Toma 1 (8 s): qué se ve, movimiento de cámara, sonido y la frase que se dice». Al final «Audio:» y la duración total.
 - Escenas que el cliente pueda fotografiar o grabar. No inventes resultados, personas reales ni instalaciones. No repitas la misma escena entre publicaciones ni describas logos.
 
 """

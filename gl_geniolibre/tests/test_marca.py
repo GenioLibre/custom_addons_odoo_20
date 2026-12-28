@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
 """Marca del cliente → prompt de imagen → vista previa en la tarea."""
+import os
+import subprocess
+import tempfile
 from io import BytesIO
 
 from PIL import Image
@@ -62,7 +65,7 @@ class TestMarca(TransactionCase):
         self.flow.generate_prompt()
         self.flow.generate_prompt_reunion()
         for prompt in (self.flow.promtp_ideas, self.flow.promtp_refinamiento):
-            for text in ("Escena:", "Lámina 1", "Toma 1 (0-3 s)", "#E4002B"):
+            for text in ("Escena:", "Lámina 1", "Toma 1 (8 s)", "#E4002B"):
                 self.assertIn(text, prompt)
             self.assertTrue(prompt.index("MATERIAL (") < prompt.index("Responde SOLO este JSON"))
 
@@ -123,6 +126,54 @@ Dos", "texto_en_diseno": ["Lámina 1: Hola", "Lámina 2: Chau"],
         story = self.post.tarea_historia_id
         with self.assertRaisesRegex(ValidationError, "MP4"):
             story.state = "03_approved"
+
+    def test_one_video_prompt_per_shot(self):
+        self.assertFalse(self.post.prompt_clip_1, "Solo los reels")
+        self.post.write({"tipo": "reel", "recomendaciones": (
+            "Portada: ramo gigante\n**Siempre igual:** florista de 40 años\nmandil verde\n"
+            "- Toma 1 (8 s): arma un ramo.\nDice: «Hola».\nToma 2: entrega el ramo\nAudio: piano\nDuración total: 16 s")})
+        first, second = self.post.prompt_clip_1, self.post.prompt_clip_2
+        self.assertIn("TOMA\n(8 s): arma un ramo.\nDice: «Hola».\n\n", first)
+        self.assertIn("TOMA\nentrega el ramo\n\n", second)
+        for clip in (first, second):
+            for text in ("9:16", "florista de 40 años mandil verde", "Fotos oscuras", "Fondo blanco", "Sin subtítulos"):
+                self.assertIn(text, clip)
+            for text in ("ramo gigante", "piano", "16 s"):
+                self.assertNotIn(text, clip)
+        self.assertFalse(self.post.prompt_clip_3)
+        self.post.recomendaciones = "Video del taller"
+        self.assertIn("Video del taller", self.post.prompt_clip_1)
+        self.assertFalse(self.post.prompt_clip_2)
+
+    def test_reel_cover_and_video_reach_the_task(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "reel.mp4")
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=90x160:d=1", path],
+                           check=True)
+            with open(path, "rb") as video_file:
+                raw = video_file.read()
+        cover = self._image(self.post, (255, 0, 0, 255))
+        video = self.env["ir.attachment"].create({
+            "name": "reel.mp4", "raw": raw, "mimetype": "video/mp4", "res_model": self.post._name, "res_id": self.post.id})
+        self.post.write({"tipo": "reel", "vista_previa_ids": [(6, 0, (video | cover).ids)]})
+        self.assertEqual(self.post.vista_previa_url, f"/web/image/{cover.id}")
+        user = new_test_user(self.env, "reel_user",
+                             groups="project.group_project_user,gl_geniolibre.group_project_task_user")
+        self.flow.with_user(user).generar_tareas()
+        task, story = self.post.tarea_id, self.post.tarea_historia_id
+        self.assertEqual(task.tipo, "video_reels")
+        self.assertTrue(task.imagen_portada)
+        for record in (task, story):
+            self.assertEqual(record.adjuntos_ids.mapped("mimetype"), ["video/mp4"])
+            self.assertNotEqual(record.adjuntos_ids, video, "Es una copia: no depende de la propuesta")
+        task.state = "03_approved"
+
+    def test_reel_with_only_the_cover(self):
+        self.post.tipo = "reel"
+        self.post.vista_previa_ids = self._image(self.post, (255, 0, 0, 255))
+        self.flow.generar_tareas()
+        self.assertTrue(self.post.tarea_id.imagen_portada)
+        self.assertFalse(self.post.tarea_id.adjuntos_ids)
 
     def test_a_file_that_is_not_an_image_is_skipped(self):
         self.post.vista_previa_ids = self.env["ir.attachment"].create({"name": "nota.txt", "raw": b"hola"})

@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """Marca del cliente y vistas previas de las propuestas, copiando y pegando con la IA del equipo."""
+import re
 from io import BytesIO
 
 from PIL import Image
 
 from odoo import api, fields, models
+from odoo.tools.binary import BinaryBytes
 
 from .gl_contenido_flujo import titulo_sin_numero
 
@@ -24,6 +26,8 @@ Reglas:
 - No describas el logo ni sus versiones: lo agrega el diseñador.
 - Escribe instrucciones concretas, útiles para generar una imagen.
 - Responde solo la guía, en texto simple y en español, con un máximo de 3500 caracteres."""
+
+MAX_CLIPS = 7
 
 FORMATOS = {
     "post": "Post vertical 4:5 (1080 x 1350)",
@@ -70,6 +74,14 @@ class GeneradorContenidoPropuesta(models.Model):
         "ir.attachment", "gl_propuesta_vista_previa_rel", "propuesta_id", "attachment_id",
         string="Vista previa", copy=False,
         help="Muestra para el cliente y el diseñador. Al generar tareas pasa a los adjuntos de la tarea.")
+    # Uno por toma, para copiarlos de a uno en Flow u otra IA de video.
+    prompt_clip_1 = fields.Text(compute="_compute_prompt_clips")
+    prompt_clip_2 = fields.Text(compute="_compute_prompt_clips")
+    prompt_clip_3 = fields.Text(compute="_compute_prompt_clips")
+    prompt_clip_4 = fields.Text(compute="_compute_prompt_clips")
+    prompt_clip_5 = fields.Text(compute="_compute_prompt_clips")
+    prompt_clip_6 = fields.Text(compute="_compute_prompt_clips")
+    prompt_clip_7 = fields.Text(compute="_compute_prompt_clips")
     vista_previa_url = fields.Char("Imagen", compute="_compute_vista_previa_url")
 
     @api.depends(
@@ -108,28 +120,84 @@ class GeneradorContenidoPropuesta(models.Model):
     @api.depends("vista_previa_ids")
     def _compute_vista_previa_url(self):
         for pub in self:
-            image = pub.vista_previa_ids[:1]
+            image = pub.vista_previa_ids.filtered(lambda a: (a.mimetype or "").startswith("image/"))[:1]
             pub.vista_previa_url = f"/web/image/{image.id}" if image else False
 
-    def _pasar_vista_previa(self, task):
-        """Copia la muestra a los adjuntos de la tarea, en JPG: es lo que aceptan la tarea e Instagram.
-        No toca una tarea que ya tiene archivos o está aprobada."""
+    @api.depends("tipo", "titulo", "descripcion", "recomendaciones", "cambios", "flujo_id.evitar")
+    def _compute_prompt_clips(self):
+        for pub in self:
+            clips = pub._clips() if pub.tipo == "reel" else []
+            for number in range(1, MAX_CLIPS + 1):
+                pub[f"prompt_clip_{number}"] = clips[number - 1] if number <= len(clips) else False
+
+    def _clips(self):
+        """Un prompt por toma: las IA de video hacen clips cortos y no recuerdan el anterior."""
         self.ensure_one()
-        if not self.vista_previa_ids or task.adjuntos_ids or task.state == "03_approved":
+        common, shots, target = [], [], None
+        for line in (self.recomendaciones or "").splitlines():
+            line = line.strip(" -•*\t").replace("**", "")
+            if re.match(r"toma\s*\d+", line, re.IGNORECASE):
+                shots.append([re.sub(r"^toma\s*\d+\s*[:.\-–]?\s*", "", line, flags=re.IGNORECASE)])
+                target = shots[-1]
+            elif re.match(r"(portada|audio|duración)\b", line, re.IGNORECASE):
+                target = []  # La portada va en su propio prompt; audio y duración son de la edición.
+            elif re.match(r"(siempre igual|personajes?|lugar|estilo)\b", line, re.IGNORECASE):
+                target = common
+                common.append(re.sub(r"^siempre igual\s*:?\s*", "", line, flags=re.IGNORECASE))
+            elif line and target is not None:
+                target.append(line)
+        if not shots:  # Propuestas anteriores, sin tomas.
+            shots = [[self.descripcion or titulo_sin_numero(self.titulo), self.recomendaciones or ""]]
+            common = []
+        flujo = self.flujo_id
+        return [
+            "Video vertical 9:16, realista, de un solo plano continuo.\n\n"
+            + "TOMA\n" + "\n".join(filter(None, shot)).strip() + "\n\n"
+            + flujo._prompt_section("CONTEXTO", [
+                ("Siempre igual en todos los clips", " ".join(common)),
+                ("Cambios pedidos, tienen prioridad", self.cambios),
+                ("Evitar", flujo.evitar),
+            ])
+            + "REGLAS\n"
+              "- Si alguien habla, lo hace en español latino y dice solo la frase indicada.\n"
+              "- Sin subtítulos, textos, letreros ni logos: se agregan en la edición.\n"
+              "- Movimiento natural; manos y rostros correctos."
+            for shot in shots[:MAX_CLIPS]]
+
+    def _pasar_vista_previa(self, task):
+        """Copia las muestras a la tarea, sin tocar una que ya tiene archivos o está aprobada.
+        Reel: la miniatura va de portada y el MP4 a los adjuntos. Lo demás, a los adjuntos en JPG,
+        que es lo que aceptan la tarea e Instagram."""
+        self.ensure_one()
+        if task.state == "03_approved":
             return
-        files = []
-        for attachment in self.vista_previa_ids.sorted("id"):
-            try:
-                with Image.open(BytesIO(attachment.raw or b"")) as source:
-                    image = source.convert("RGBA")
-            except (OSError, ValueError):
-                continue  # No es una imagen: queda solo en la propuesta.
-            page = Image.new("RGB", image.size, "white")
-            page.paste(image, mask=image.getchannel("A"))
-            output = BytesIO()
-            page.save(output, "JPEG", quality=92)
-            files.append({
-                "name": f"vista_previa_{len(files) + 1}.jpg", "raw": output.getvalue(),
-                "mimetype": "image/jpeg", "res_model": "project.task", "res_id": task.id})
-        if files:
-            task.adjuntos_ids = self.env["ir.attachment"].create(files)
+        previews = self.vista_previa_ids.sorted("id")
+        videos = previews.filtered(lambda a: a.mimetype == "video/mp4") if task.tipo != "feed" else previews.browse()
+        images = [image for image in map(self._vista_previa_jpg, previews - videos) if image]
+        if task.tipo == "video_reels":
+            if images and not task.imagen_portada:
+                task.imagen_portada = BinaryBytes(images[0])
+            images = []
+        if task.adjuntos_ids:
+            return
+        owner = {"res_model": "project.task", "res_id": task.id}
+        if videos:
+            task.adjuntos_ids = self.env["ir.attachment"].union(
+                *(video.copy({"name": video.name, **owner}) for video in videos))
+        elif images:
+            task.adjuntos_ids = self.env["ir.attachment"].create([
+                {"name": f"vista_previa_{number}.jpg", "raw": image, "mimetype": "image/jpeg", **owner}
+                for number, image in enumerate(images, start=1)])
+
+    @staticmethod
+    def _vista_previa_jpg(attachment):
+        try:
+            with Image.open(BytesIO(attachment.raw or b"")) as source:
+                image = source.convert("RGBA")
+        except (OSError, ValueError):
+            return None  # No es una imagen: queda solo en la propuesta.
+        page = Image.new("RGB", image.size, "white")
+        page.paste(image, mask=image.getchannel("A"))
+        output = BytesIO()
+        page.save(output, "JPEG", quality=92)
+        return output.getvalue()
