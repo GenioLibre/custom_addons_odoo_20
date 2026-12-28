@@ -158,7 +158,7 @@
                         </setting>
                     </block>
                     <block title="ChatGPT / OpenAI">
-                        <setting help="Muestra los prompts en Inteligencia de Marketing y Creador de Contenido, para copiarlos a otra IA y pegar su respuesta. No necesita API Key.">
+                        <setting help="Encendido: en Inteligencia de Marketing y Creador de Contenido copias el prompt a otra IA y pegas su respuesta; no necesita API Key. Apagado: salen los botones que usan la API Key.">
                             <field name="chatgpt_copiar_prompts"/>
                         </setting>
                         <p class="text-muted">La API Key es necesaria para los botones que usan la IA directamente.</p>

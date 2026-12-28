@@ -143,14 +143,14 @@
                                 invisible="etapa == 'ideas'"/>
                         <button name="action_generar_directo_ia" type="object"
                                 string="Generar con IA" class="btn-primary"
-                                invisible="etapa != 'ideas' or publicacion_ids"/>
+                                invisible="copiar_prompts or etapa != 'ideas' or publicacion_ids"/>
                         <button name="action_ir_a_propuestas" type="object"
                                 string="Ir a las propuestas" class="btn-primary"
                                 invisible="etapa != 'ideas' or not publicacion_ids"/>
                         <button name="action_generar_directo_ia" type="object"
                                 string="Volver a generar con IA" class="btn-secondary"
                                 confirm="Se reemplazan las propuestas actuales por otras nuevas. ¿Continuar?"
-                                invisible="etapa != 'ideas' or not publicacion_ids"/>
+                                invisible="copiar_prompts or etapa != 'ideas' or not publicacion_ids"/>
                         <button name="etapa_perfeccionamiento"
                                 type="object"
                                 string="Pasar a Refinamiento"
@@ -221,14 +221,14 @@
                                     <field name="publico_objetivo"/>
                                     <field name="nivel_contenido"/>
                                     <field name="dias_festivos_referencia" colspan="1"
-                                           placeholder="Escríbelos, sugiérelos con IA o pega aquí su respuesta."/>
+                                           placeholder="Escríbelos o pega aquí la respuesta de la IA."/>
                                     <button colspan="2" name="sugerir_dias_festivos"
                                             type="object"
                                             string="Sugerir Festivos"
                                             class="btn-secondary"
-                                            icon="calendar_today"/>
+                                            icon="calendar_today" invisible="copiar_prompts"/>
                                     <field name="prompt_festivos" nolabel="1" colspan="2" widget="CopyClipboardButton"
-                                           string="Copiar prompt de festivos" options="{'btn_class': 'secondary'}" invisible="not copiar_prompts"/>
+                                           string="Copiar prompt de festivos" invisible="not copiar_prompts"/>
                                 </group>
                                 <group>
                                     <button colspan="2" name="action_cargar_metricas" type="object"
@@ -265,11 +265,12 @@
                                 <field name="feedback_cliente"/>
                                 <button colspan="2" name="convertir_a_instrucciones" type="object"
                                         string="Convertir feedback en instrucciones" class="btn-secondary"
-                                        icon="oi_android"/>
+                                        invisible="copiar_prompts"/>
+                                <p class="text-muted" colspan="2" invisible="not copiar_prompts or feedback_cliente">Escribe arriba el feedback y sale el botón para copiar el prompt.</p>
                                 <field name="prompt_instrucciones" nolabel="1" colspan="2" widget="CopyClipboardButton"
-                                       string="Copiar prompt de instrucciones" options="{'btn_class': 'secondary'}" invisible="not copiar_prompts"/>
+                                       string="Copiar prompt de instrucciones" invisible="not copiar_prompts"/>
                                 <field name="anotaciones_cliente"
-                                       placeholder="Escríbelas, genéralas con IA o pega aquí su respuesta."/>
+                                       placeholder="Escríbelas o pega aquí la respuesta de la IA."/>
                                 <separator string="Propuestas de Publicaciones"/>
                                 <field name="avance"/>
                                 <field name="publicacion_ids" nolabel="1" colspan="2"/>
@@ -279,7 +280,7 @@
                                         class="btn-secondary"
                                         icon="calendar_today"/>
                                 <button colspan="2" name="action_refinar_directo_ia" type="object"
-                                        string="Refinar con IA" class="btn-primary"/>
+                                        string="Refinar con IA" class="btn-primary" invisible="copiar_prompts"/>
                             </group>
                         </page>
                         <page string="Prompt para copiar" invisible="not copiar_prompts">

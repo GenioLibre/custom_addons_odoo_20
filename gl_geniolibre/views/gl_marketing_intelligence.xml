@@ -40,7 +40,7 @@
                   help="Trae los datos, sin usar IA: métricas y anuncios del cliente, y los competidores de Instagram que escribiste. Pide solo los días que faltan. Los guarda en la tabla de Competencia, videos y tendencias. Sin fechas usa los últimos 90 días. Puedes repetirlo: actualiza y no toca lo que escribiste a mano."
                   invisible="state != 'draft'"/>
           <button name="action_analyze_ai" type="object" string="Analizar con IA"
-                  class="btn-primary" invisible="state == 'approved' or not reference_ids"/>
+                  class="btn-primary" invisible="copiar_prompts or state == 'approved' or not reference_ids"/>
           <button name="action_approve" type="object" string="Aprobar investigación"
                   class="btn-success" invisible="state != 'analyzed'"/>
           <button name="action_create_content_plan" type="object" string="Crear plan de contenido"
@@ -132,7 +132,7 @@
                   <header>
                     <button name="action_analyze_video_ai" type="object"
                             string="Analizar referencia con IA" class="btn-primary"
-                            invisible="research_state == 'approved' or (kind != 'viral' and video_analysis_state != 'analyzed' and not transcript_text and not visual_description)"/>
+                            invisible="copiar_prompts or research_state == 'approved' or (kind != 'viral' and video_analysis_state != 'analyzed' and not transcript_text and not visual_description)"/>
                   </header>
                   <sheet>
                     <field name="research_state" invisible="1"/>

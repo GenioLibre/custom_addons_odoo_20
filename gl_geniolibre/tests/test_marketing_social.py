@@ -97,6 +97,20 @@ class TestGlMarketingSocial(TransactionCase):
                 self.assertTrue(nodes, name)
                 for node in nodes:
                     self.assertTrue(node.xpath("ancestor-or-self::*[contains(@invisible, 'not copiar_prompts')]"), name)
+        # Nunca las dos formas a la vez: al copiar y pegar se ocultan los botones que usan la API.
+        api = {
+            "view_gl_marketing_intelligence_form": ("action_analyze_ai", "action_analyze_video_ai"),
+            "view_gl_contenido_flujo_form": (
+                "action_generar_directo_ia", "sugerir_dias_festivos", "convertir_a_instrucciones",
+                "action_refinar_directo_ia"),
+        }
+        for xmlid, names in api.items():
+            arch = etree.fromstring(self.env.ref(f"gl_geniolibre.{xmlid}").arch_db)
+            for name in names:
+                nodes = arch.xpath(f"//button[@name='{name}']")
+                self.assertTrue(nodes, name)
+                for node in nodes:
+                    self.assertTrue(node.get("invisible", "").startswith("copiar_prompts"), name)
         flow = self.env["gl.contenido.flujo"].create({"name": "Plan", "partner_id": self.partner.id})
         self.assertFalse(self.research.copiar_prompts or flow.copiar_prompts)
         self.env["res.config.settings"].create({"chatgpt_copiar_prompts": True}).execute()
