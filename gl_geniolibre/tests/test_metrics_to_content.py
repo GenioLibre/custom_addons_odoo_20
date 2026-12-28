@@ -311,6 +311,23 @@ class TestMetricsToContent(TransactionCase):
         self.flow.publicacion_ids.write({"tarea_id": False, "tarea_historia_id": False})
         self.assertIn(other, Task.search(self.flow.action_ver_tareas()["domain"]), "Plan antiguo: las del proyecto")
 
+    def test_back_to_proposals_from_ideas(self):
+        self.flow.action_ir_a_propuestas()
+        self.assertEqual(self.flow.etapa, "ideas", "Sin propuestas no hay a dónde ir")
+        self.flow.promtp_respuesta = self._answer("post", "reel")
+        self.flow.crear_ideas()
+        self.flow.action_aprobar_todas()
+        self.flow.previous_stage()
+        with self.assertRaisesRegex(ValidationError, "2 propuestas aprobadas"):
+            self.flow.action_preparar_prompt()
+        pubs = self.flow.publicacion_ids
+        self.flow.action_ir_a_propuestas()
+        self.assertEqual((self.flow.etapa, self.flow.publicacion_ids), ("reunion", pubs))
+        pubs[0].es_historia = True
+        self.flow.generar_tareas()
+        with self.assertRaisesRegex(ValidationError, "con tarea creada"):
+            self.flow.action_preparar_prompt()
+
     def test_progress(self):
         self.flow.promtp_respuesta = self._answer("post", "reel")
         self.flow.crear_ideas()

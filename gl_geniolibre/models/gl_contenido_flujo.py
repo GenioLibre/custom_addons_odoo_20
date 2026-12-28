@@ -229,11 +229,24 @@ class GeneradorContenidoFlujo(models.Model):
 
     def _check_replaceable_ideas(self):
         self.ensure_one()
-        aprobadas = self.publicacion_ids.filtered(lambda p: p.aprobado or p.tarea_id)
+        con_tarea = self.publicacion_ids.filtered(lambda p: p.tarea_id or p.tarea_historia_id)
+        if con_tarea:
+            raise ValidationError(
+                f"Este plan ya tiene {len(con_tarea)} propuestas con tarea creada: crear de nuevo las borraría.\n"
+                "Para otras ideas, crea un plan nuevo. Para seguir con este, toca «Ir a las propuestas».")
+        aprobadas = self.publicacion_ids.filtered("aprobado")
         if aprobadas:
             raise ValidationError(
-                f"Hay {len(aprobadas)} propuestas aprobadas o con tarea: crear de nuevo las borraría. "
-                "Quítales la aprobación o usa otro plan.")
+                f"Este plan ya tiene {len(aprobadas)} propuestas aprobadas: crear de nuevo las borraría.\n"
+                "Para seguir con ellas, toca «Ir a las propuestas». Para reemplazarlas, quítales ahí la "
+                "aprobación y vuelve.")
+
+    def action_ir_a_propuestas(self):
+        """Quien vuelve a Ideas con propuestas hechas necesita cómo regresar sin crear otras."""
+        for record in self:
+            if record.etapa == "ideas" and record.publicacion_ids:
+                record.etapa = "reunion"
+        return True
 
     def _check_plan(self):
         self.ensure_one()

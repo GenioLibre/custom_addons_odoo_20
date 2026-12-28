@@ -144,8 +144,11 @@
                         <button name="action_generar_directo_ia" type="object"
                                 string="Generar con IA" class="btn-primary"
                                 invisible="etapa != 'ideas' or publicacion_ids"/>
+                        <button name="action_ir_a_propuestas" type="object"
+                                string="Ir a las propuestas" class="btn-primary"
+                                invisible="etapa != 'ideas' or not publicacion_ids"/>
                         <button name="action_generar_directo_ia" type="object"
-                                string="Volver a generar con IA" class="btn-primary"
+                                string="Volver a generar con IA" class="btn-secondary"
                                 confirm="Se reemplazan las propuestas actuales por otras nuevas. ¿Continuar?"
                                 invisible="etapa != 'ideas' or not publicacion_ids"/>
                         <button name="etapa_perfeccionamiento"
