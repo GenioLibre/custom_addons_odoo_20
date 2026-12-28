@@ -27,6 +27,13 @@ HOLIDAYS_ROLE = (
 )
 
 
+def titulo_sin_numero(title):
+    """«Post 01 (Carrusel) - Rosas» → «Rosas»."""
+    title = (title or "").strip()
+    return re.sub(r"^(Post|Reel|Story|Historia)\s+\d+(?:\s+\(Carrusel\))?\s*-\s*", "", title,
+                  flags=re.IGNORECASE) or "Sin título"
+
+
 class GeneradorContenidoPropuesta(models.Model):
     _name = "gl.contenido.propuesta"
     _description = "Publicación generada desde IA"
@@ -922,14 +929,8 @@ class GeneradorContenidoFlujo(models.Model):
                 return " ".join(h.strip() for h in hashtags if h)
             return str(hashtags).strip()
 
-        def _extract_base_title(title):
-            title = (title or "").strip()
-            if not title:
-                return "Sin título"
-            return re.sub(r"^(Post|Reel|Story|Historia)\s+\d+(?:\s+\(Carrusel\))?\s*-\s*", "", title, flags=re.IGNORECASE)
-
         def _build_task_name(prop, index_by_type):
-            base_title = _extract_base_title(prop.titulo)
+            base_title = titulo_sin_numero(prop.titulo)
             tipo = (prop.tipo or "").strip().lower()
 
             if tipo == "reel":
@@ -1001,7 +1002,7 @@ class GeneradorContenidoFlujo(models.Model):
 
             story_props = propuestas.filtered(lambda p: p.es_historia)
             for index, story_prop in enumerate(story_props, start=1):
-                story_name_map[story_prop.id] = f"Historia {index:02d} - {_extract_base_title(story_prop.titulo)}"
+                story_name_map[story_prop.id] = f"Historia {index:02d} - {titulo_sin_numero(story_prop.titulo)}"
 
             for prop in propuestas:
                 if not prop.fecha_publicacion:
@@ -1048,6 +1049,9 @@ class GeneradorContenidoFlujo(models.Model):
                         "tipo": "video_stories",
                     })
                     prop.tarea_historia_id = _existing_task(historia_vals) or Task.create(historia_vals)
+
+                for task in prop.tarea_id | prop.tarea_historia_id:
+                    prop._pasar_vista_previa(task)
 
             record.etapa = "publicaciones"
 

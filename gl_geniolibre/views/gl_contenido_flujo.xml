@@ -428,6 +428,20 @@
                                 <field name="recomendaciones" colspan="2"/>
                             </group>
                         </page>
+                        <page string="Vista previa" name="vista_previa">
+                            <field name="falta_guia_marca" invisible="1"/>
+                            <div class="alert alert-info" role="note">
+                                <p class="mb-2">Copia el prompt, pégalo en un chat nuevo dentro del Proyecto de ChatGPT del
+                                cliente y sube aquí la imagen. Al generar tareas pasa a los adjuntos: ahí el
+                                diseñador la cambia por el diseño final.</p>
+                                <field name="prompt_imagen" nolabel="1" widget="CopyClipboardButton"
+                                       string="Copiar prompt de imagen"/>
+                                <p class="mt-2 mb-0" invisible="not falta_guia_marca"><strong>Este cliente aún no tiene guía de marca.</strong>
+                                Complétala en su contacto, pestaña Marca.</p>
+                            </div>
+                            <field name="vista_previa_ids" nolabel="1" widget="many2many_binary"
+                                   string="Subir vista previa" options="{'accepted_file_extensions': 'image/*'}"/>
+                        </page>
                         <page string="Cambios Solicitados">
                             <group col="2">
                                 <field name="cambios" colspan="2"/>
@@ -453,6 +467,8 @@
                       color="tipo"
                       mode="month"
                       event_open_popup="false">
+                <field name="vista_previa_url" widget="image_url" invisible="not vista_previa_url"
+                       options="{'noLabel': True, 'size': [0, 260]}"/>
                 <field name="titulo"/>
                 <field name="tipo"/>
                 <field name="texto_en_diseno"/>

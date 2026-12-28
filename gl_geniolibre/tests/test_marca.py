@@ -1,0 +1,92 @@
+# -*- coding: utf-8 -*-
+"""Marca del cliente → prompt de imagen → vista previa en la tarea."""
+from io import BytesIO
+
+from PIL import Image
+
+from odoo.exceptions import ValidationError
+from odoo.tests import tagged
+from odoo.tests.common import TransactionCase, new_test_user
+
+
+@tagged("post_install", "-at_install")
+class TestMarca(TransactionCase):
+
+    def setUp(self):
+        super().setUp()
+        self.partner = self.env["res.partner"].create({"name": "Florería Rosa"})
+        project = self.env["project.project"].create({
+            "name": "Marketing", "partner_id": self.partner.id, "project_type": "marketing",
+            "plan_post": 2, "plan_reel": 0, "plan_historia": 1})
+        self.flow = self.env["gl.contenido.flujo"].create({
+            "name": "Plan", "partner_id": self.partner.id, "project_id": project.id,
+            "publico_objetivo": "Parejas", "evitar": "Fotos oscuras"})
+        self.post, self.carousel = self.env["gl.contenido.propuesta"].create([{
+            "flujo_id": self.flow.id, "titulo": "Post 01 - Rosas frescas", "tipo": "post",
+            "fecha_publicacion": "2027-01-05 15:00:00", "texto_en_diseno": "Rosas en 2 horas",
+            "cambios": "Fondo blanco", "es_historia": True, "aprobado": True,
+        }, {
+            "flujo_id": self.flow.id, "titulo": "Post 02 (Carrusel) - Tulipanes", "tipo": "carrusel",
+            "fecha_publicacion": "2027-01-06 15:00:00", "aprobado": True}])
+
+    def test_project_instructions_need_the_guide(self):
+        self.assertIn("HEX", self.partner.prompt_leer_manual)
+        self.assertFalse(self.partner.instrucciones_proyecto)
+        self.assertTrue(self.post.falta_guia_marca)
+        self.partner.guia_marca = "COLORES: #E4002B"
+        self.assertIn("#E4002B", self.partner.instrucciones_proyecto)
+        self.assertIn("Florería Rosa", self.partner.instrucciones_proyecto)
+        self.assertFalse(self.post.falta_guia_marca)
+
+    def test_image_prompt(self):
+        prompt = self.post.prompt_imagen
+        for text in ("4:5", "Idea: Rosas frescas\n", "TEXTO EN LA IMAGEN\nRosas en 2 horas\n", "Fondo blanco",
+                     "Parejas", "Fotos oscuras", "No dibujes logotipos"):
+            self.assertIn(text, prompt)
+        self.assertNotIn("lámina, en orden", prompt)
+        self.assertNotIn("False", prompt)
+        self.assertIn("lámina, en orden", self.carousel.prompt_imagen)
+        self.assertIn("TEXTO EN LA IMAGEN\nNinguno.", self.carousel.prompt_imagen)
+        self.post.tipo = "story"
+        self.assertIn("9:16", self.post.prompt_imagen)
+
+    def _image(self, pub, color):
+        output = BytesIO()
+        Image.new("RGBA", (8, 10), color).save(output, "PNG")
+        return self.env["ir.attachment"].create({
+            "name": "chatgpt.png", "raw": output.getvalue(), "res_model": pub._name, "res_id": pub.id})
+
+    def test_preview_goes_to_the_task_files(self):
+        self.assertFalse(self.post.vista_previa_url)
+        self.post.vista_previa_ids = self._image(self.post, (255, 0, 0, 255))
+        self.assertEqual(self.post.vista_previa_url, f"/web/image/{self.post.vista_previa_ids.id}")
+        self.carousel.vista_previa_ids = (
+            self._image(self.carousel, (0, 0, 0, 0)) | self._image(self.carousel, (0, 0, 255, 255)))
+        user = new_test_user(self.env, "marca_user", groups="project.group_project_user,gl_geniolibre.group_project_task_user")
+        self.flow.with_user(user).generar_tareas()
+        for task in (self.post.tarea_id, self.post.tarea_historia_id):
+            self.assertEqual(task.adjuntos_ids.mapped("mimetype"), ["image/jpeg"], task.name)
+        slides = self.carousel.tarea_id._get_ordered_attachments()
+        self.assertEqual(slides.mapped("name"), ["vista_previa_1.jpg", "vista_previa_2.jpg"])
+        with Image.open(BytesIO(slides[0].raw)) as image:
+            self.assertEqual(image.getpixel((0, 0)), (255, 255, 255), "Lo transparente queda blanco, no negro")
+        # El diseño final no se pisa si se generan tareas otra vez, y la copia no depende de la propuesta.
+        final = self.env["ir.attachment"].create({"name": "final.jpg", "raw": b"x"})
+        task = self.post.tarea_id
+        task.adjuntos_ids = final
+        self.flow.generar_tareas()
+        self.assertEqual(task.adjuntos_ids, final)
+        self.carousel.unlink()
+        self.assertEqual(len(slides.exists()), 2)
+
+    def test_video_task_is_not_approved_with_the_preview(self):
+        self.post.vista_previa_ids = self._image(self.post, (255, 0, 0, 255))
+        self.flow.generar_tareas()
+        story = self.post.tarea_historia_id
+        with self.assertRaisesRegex(ValidationError, "MP4"):
+            story.state = "03_approved"
+
+    def test_a_file_that_is_not_an_image_is_skipped(self):
+        self.post.vista_previa_ids = self.env["ir.attachment"].create({"name": "nota.txt", "raw": b"hola"})
+        self.flow.generar_tareas()
+        self.assertFalse(self.post.tarea_id.adjuntos_ids)

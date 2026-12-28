@@ -8,6 +8,27 @@
             <field name="inherit_id" ref="base.view_partner_form"/>
             <field name="arch" type="xml">
                 <xpath expr="//page[@name='contact_addresses']" position="after">
+                    <page string="Marca" name="marca" groups="base.group_user">
+                        <group>
+                            <field name="manual_marca" filename="manual_marca_nombre" options="{'accepted_file_extensions': '.pdf'}"/>
+                            <field name="manual_marca_nombre" invisible="1"/>
+                        </group>
+                        <div class="alert alert-info" role="note">
+                            <p class="mb-2"><strong>1. Leer el manual.</strong> Crea un Proyecto en ChatGPT para este cliente y sube ahí
+                            el manual y 3 a 5 diseños aprobados. Pega este prompt en un chat de ese Proyecto.</p>
+                            <field name="prompt_leer_manual" nolabel="1" widget="CopyClipboardButton"
+                                   string="Copiar prompt para leer el manual"/>
+                        </div>
+                        <p class="mb-1"><strong>2. Guía de marca.</strong> Pega aquí la respuesta y revísala.</p>
+                        <field name="guia_marca" nolabel="1" placeholder="Pega aquí la guía que respondió la IA."/>
+                        <div class="alert alert-info mt-3" role="note">
+                            <p class="mb-2"><strong>3. Instrucciones del Proyecto.</strong> Pégalas en las instrucciones del Proyecto
+                            de ChatGPT. Si cambias la guía, cópialas de nuevo.</p>
+                            <field name="instrucciones_proyecto" nolabel="1" widget="CopyClipboardButton"
+                                   string="Copiar instrucciones del Proyecto"/>
+                            <strong invisible="guia_marca">Falta la guía de marca para que salga el botón.</strong>
+                        </div>
+                    </page>
                     <page string="Credenciales" name="credenciales">
                         <group>
                             <group string="Redes Sociales">

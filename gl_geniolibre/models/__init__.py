@@ -14,6 +14,7 @@ from . import gl_social_reports
 from . import gl_social_report_pdf
 from . import gl_social_ai
 from . import gl_contenido_flujo
+from . import gl_marca
 from . import gl_marketing_intelligence
 from . import gl_marketing_discovery
 from . import gl_marketing_video_analysis
