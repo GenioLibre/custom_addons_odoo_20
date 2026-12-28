@@ -161,6 +161,13 @@ class TestGlMarketingSocial(TransactionCase):
             with self.assertRaisesRegex(ValidationError, "Primero pega la respuesta"):
                 action()
 
+    def test_collect_button_is_next_to_what_it_reads(self):
+        arch = etree.fromstring(self.env.ref("gl_geniolibre.view_gl_marketing_intelligence_form").arch_db)
+        page, = arch.xpath("//page[@string='Redes y recopilación']")
+        for name in ("action_collect_research", "competitor_accounts", "social_facebook", "discovery_sources"):
+            self.assertEqual(len(arch.xpath(f"//*[@name='{name}']")), 1, name)
+            self.assertTrue(page.xpath(f".//*[@name='{name}']"), name)
+
     def test_marketing_has_its_own_app(self):
         root = self.env.ref("gl_geniolibre.menu_gl_marketing_root")
         project = self.env.ref("project.menu_main_pm")

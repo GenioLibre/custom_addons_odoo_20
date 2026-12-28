@@ -35,10 +35,6 @@
     <field name="arch" type="xml">
       <form string="Inteligencia de Marketing" class="gl_form_ancho">
         <header>
-          <button name="action_collect_research" type="object"
-                  string="Investigar automáticamente" class="btn-primary"
-                  help="Trae los datos, sin usar IA: métricas y anuncios del cliente, y los competidores de Instagram que escribiste. Pide solo los días que faltan. Los guarda en la tabla de Competencia, videos y tendencias. Sin fechas usa los últimos 90 días. Puedes repetirlo: actualiza y no toca lo que escribiste a mano."
-                  invisible="state != 'draft'"/>
           <button name="action_analyze_ai" type="object" string="Analizar con IA"
                   class="btn-primary" invisible="copiar_prompts or state == 'approved' or not reference_ids"/>
           <button name="action_approve" type="object" string="Aprobar investigación"
@@ -75,12 +71,21 @@
           </group>
           <notebook>
             <page string="Redes y recopilación">
+              <button name="action_collect_research" type="object"
+                      string="Investigar automáticamente" class="btn-primary"
+                      help="Trae los datos, sin usar IA: métricas y anuncios del cliente, y los competidores de Instagram que escribiste. Pide solo los días que faltan. Los guarda en la tabla de Competencia, videos y tendencias. Sin fechas usa los últimos 90 días. Puedes repetirlo: actualiza y no toca lo que escribiste a mano."
+                      invisible="state != 'draft'"/>
+              <p class="text-muted" invisible="state == 'draft'">Para traer datos otra vez, toca «Reabrir» arriba.</p>
               <group string="Redes sociales del cliente">
                 <field name="social_facebook"/>
                 <field name="social_instagram"/>
                 <field name="social_tiktok"/>
                 <field name="social_linkedin"/>
                 <field name="include_ads"/>
+              </group>
+              <group>
+                <field name="competitor_accounts" readonly="state != 'draft'"
+                       placeholder="@competidor, uno por línea."/>
               </group>
               <group>
                 <group>
@@ -102,17 +107,14 @@
                 Fuente principal: Métricas Sociales del cliente (Facebook, Instagram, TikTok, LinkedIn,
                 Meta Ads y Google Ads). Pide solo los días que faltan. Sin fechas, o con fechas
                 futuras, usa los últimos 90 días.
-                En la siguiente pestaña escribe los usuarios de Instagram de los competidores: sus
-                datos públicos llegan solos. Los de otras redes se agregan como enlaces.
+                De los competidores de Instagram que escribas arriba llegan sus datos públicos; los de
+                otras redes se agregan como enlaces. Todo se guarda en la pestaña «Competencia, videos y
+                tendencias».
                 YouTube y Google Trends siguen disponibles como fuentes complementarias.
                 La actualización semanal se activa por separado desde Acciones planificadas.
               </div>
             </page>
             <page string="Competencia, videos y tendencias">
-              <group>
-                <field name="competitor_accounts" readonly="state != 'draft'"
-                       placeholder="@competidor, uno por línea. Luego toca «Investigar automáticamente»."/>
-              </group>
               <!-- Sin esto, los botones de una fuente nueva fallan: aún no sabe de qué investigación es. -->
               <field name="reference_ids" context="{'default_research_id': id}">
                 <list>
@@ -195,7 +197,7 @@
               </field>
             </page>
             <page string="Prompt para copiar" invisible="not copiar_prompts">
-              <p class="text-muted" invisible="reference_ids">Primero toca «Investigar automáticamente» o agrega una fuente.</p>
+              <p class="text-muted" invisible="reference_ids">Primero toca «Investigar automáticamente» en «Redes y recopilación», o agrega una fuente.</p>
               <p class="text-muted" invisible="state != 'approved'">La investigación está aprobada. Toca «Reabrir» arriba para preparar otro prompt.</p>
               <button name="action_prepare_prompt" type="object" string="Preparar prompt"
                       class="btn-primary me-2" invisible="state == 'approved' or not reference_ids"/>
