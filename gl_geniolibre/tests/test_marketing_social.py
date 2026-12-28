@@ -101,7 +101,7 @@ class TestGlMarketingSocial(TransactionCase):
         api = {
             "view_gl_marketing_intelligence_form": ("action_analyze_ai", "action_analyze_video_ai"),
             "view_gl_contenido_flujo_form": (
-                "action_generar_directo_ia", "convertir_a_instrucciones",
+                "action_generar_directo_ia", "sugerir_dias_festivos", "convertir_a_instrucciones",
                 "action_refinar_directo_ia"),
         }
         for xmlid, names in api.items():
@@ -111,9 +111,6 @@ class TestGlMarketingSocial(TransactionCase):
                 self.assertTrue(nodes, name)
                 for node in nodes:
                     self.assertTrue(node.get("invisible", "").startswith("copiar_prompts"), name)
-        holidays, = etree.fromstring(self.env.ref("gl_geniolibre.view_gl_contenido_flujo_form").arch_db).xpath(
-            "//button[@name='sugerir_dias_festivos']")
-        self.assertFalse(holidays.get("invisible"), "Sugerir Festivos se queda siempre")
         flow = self.env["gl.contenido.flujo"].create({"name": "Plan", "partner_id": self.partner.id})
         self.assertFalse(self.research.copiar_prompts or flow.copiar_prompts)
         self.env["res.config.settings"].create({"chatgpt_copiar_prompts": True}).execute()
