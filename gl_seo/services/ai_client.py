@@ -50,6 +50,9 @@ def slop_hits(text):
     return [t for t in SLOP_TERMS if t in low]
 
 
+REASONING_MODEL = re.compile(r'gpt-oss|qwq|deepseek-r1|qwen3|reasoner', re.I)
+
+
 class AiError(Exception):
     pass
 
@@ -100,7 +103,10 @@ class AiClient:
             payload['max_completion_tokens'] = max_tokens + self.REASONING_HEADROOM
             payload['reasoning_effort'] = self.EFFORT[tier]
         else:
-            payload['max_tokens'] = max_tokens
+            # Modelos que razonan antes de responder (GPT-OSS, QwQ, DeepSeek R1, Qwen3): el razonamiento
+            # cuenta en max_tokens, así que necesitan margen para no quedarse sin respuesta.
+            extra = self.REASONING_HEADROOM if REASONING_MODEL.search(model or '') else 0
+            payload['max_tokens'] = max_tokens + extra
             payload['temperature'] = self.temperature
         return payload
 
