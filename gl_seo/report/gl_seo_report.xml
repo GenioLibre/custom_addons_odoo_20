@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_report_gl_seo_website" model="ir.actions.report">
+        <field name="name">Reporte SEO</field>
+        <field name="model">gl.seo.report.wizard</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">gl_seo.report_gl_seo_website</field>
+        <field name="report_file">gl_seo.report_gl_seo_website</field>
+        <field name="print_report_name">'Reporte SEO - %s - %s' % (object.website_id.name, object.date_to)</field>
+    </record>
+
+    <template id="report_gl_seo_website">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <t t-call="web.external_layout">
+                    <t t-set="site" t-value="doc.website_id"/>
+                    <t t-set="m" t-value="doc._metric_rows()"/>
+                    <t t-set="a" t-value="doc._audits()"/>
+                    <t t-set="c" t-value="doc._changes()"/>
+                    <div class="page" style="font-size: 12px;">
+                        <h2 class="mb-0">Reporte SEO: <t t-out="site.name"/></h2>
+                        <div class="text-muted mb-3">
+                            <t t-out="site.url"/> · del <t t-out="doc._fmt_date(doc.date_from)"/>
+                            al <t t-out="doc._fmt_date(doc.date_to)"/>
+                        </div>
+
+                        <h4>Resumen</h4>
+                        <table class="table table-sm table-bordered">
+                            <thead><tr><th>Indicador</th><th class="text-end">Inicio</th>
+                                <th class="text-end">Ahora</th><th class="text-end">Cambio</th></tr></thead>
+                            <tbody>
+                                <tr t-if="a['end']">
+                                    <td>Puntuación SEO (0-100)</td>
+                                    <td class="text-end"><t t-out="a['start'].score if a['start'] else '—'"/></td>
+                                    <td class="text-end"><t t-out="a['end'].score"/></td>
+                                    <td t-attf-class="text-end #{a['score']['cls']}"><t t-out="a['score']['text']"/></td>
+                                </tr>
+                                <tr t-if="a['end']">
+                                    <td>Problemas críticos</td>
+                                    <td class="text-end"><t t-out="a['start'].critical_count if a['start'] else '—'"/></td>
+                                    <td class="text-end"><t t-out="a['end'].critical_count"/></td>
+                                    <td t-attf-class="text-end #{a['critical']['cls']}"><t t-out="a['critical']['text']"/></td>
+                                </tr>
+                                <tr t-if="a['end']">
+                                    <td>Problemas importantes</td>
+                                    <td class="text-end"><t t-out="a['start'].high_count if a['start'] else '—'"/></td>
+                                    <td class="text-end"><t t-out="a['end'].high_count"/></td>
+                                    <td t-attf-class="text-end #{a['high']['cls']}"><t t-out="a['high']['text']"/></td>
+                                </tr>
+                                <tr t-foreach="m['rows']" t-as="r">
+                                    <td><t t-out="r['label']"/></td>
+                                    <td class="text-end"><t t-out="r['start']"/></td>
+                                    <td class="text-end"><t t-out="r['end']"/></td>
+                                    <td t-attf-class="text-end #{r['delta']['cls']}"><t t-out="r['delta']['text']"/></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p class="text-muted small">
+                            Auditorías en el periodo: <t t-out="a['count']"/>.
+                            <t t-if="m['end_date']">Datos de Google: últimos 28 días al
+                                <t t-out="doc._fmt_date(m['start_date'])"/> (inicio) y al
+                                <t t-out="doc._fmt_date(m['end_date'])"/> (ahora).</t>
+                            <t t-if="m['same']"> Aún no hay dos mediciones distintas: la comparación saldrá en el
+                                próximo reporte.</t>
+                            Google tarda unos días en reflejar los cambios; el efecto completo se ve en 4 a 8 semanas.
+                        </p>
+
+                        <h4>Qué se hizo</h4>
+                        <p t-if="not c['total'] and not c['reverted']">No se aplicaron cambios en este periodo.</p>
+                        <t t-else="">
+                            <p>
+                                <strong><t t-out="c['total']"/></strong> cambio(s) aplicados<t t-if="c['by_type']">:
+                                <t t-foreach="c['by_type']" t-as="bt"><t t-out="bt[1]"/> <t t-out="bt[0]"/><t t-if="not bt_last">, </t></t></t>.
+                                <t t-if="c['reverted']"> <t t-out="c['reverted']"/> revertido(s).</t>
+                                <t t-if="c['measured']"> Impacto medido en <t t-out="c['measured']"/> cambio(s):
+                                    <strong><t t-out="'%+d' % c['clicks_gain']"/> clics</strong> en 28 días.</t>
+                            </p>
+                            <table class="table table-sm table-striped" style="font-size: 11px;">
+                                <thead><tr><th>Fecha</th><th>Tipo</th><th>Página</th><th>Cambio</th>
+                                    <th class="text-end">Δ clics</th></tr></thead>
+                                <tbody>
+                                    <tr t-foreach="c['rows']" t-as="r">
+                                        <td><t t-out="doc._fmt_date(r['date'])"/></td>
+                                        <td><t t-out="r['type']"/></td>
+                                        <td><t t-out="r['target']"/></td>
+                                        <td><t t-out="r['change']"/><t t-if="r['reverted']"> <em>(revertido)</em></t></td>
+                                        <td class="text-end"><t t-out="r['impact']"/></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <p t-if="c['more']" class="text-muted small">… y <t t-out="c['more']"/> más.</p>
+                        </t>
+
+                        <t t-if="a['end'] and a['end'].summary">
+                            <h4>Estado actual</h4>
+                            <div style="white-space: pre-line;"><t t-out="a['end'].summary"/></div>
+                        </t>
+
+                        <h4 class="mt-3">Siguientes pasos</h4>
+                        <ul>
+                            <li t-if="doc._pending()"><t t-out="doc._pending()"/> mejora(s) propuestas pendientes de aplicar.</li>
+                            <li>La web se audita automáticamente cada <t t-out="site.audit_interval_days or 7"/> días.</li>
+                            <li>Algunas mejoras (contenido, encabezados, diseño) se hacen a mano en la web.</li>
+                        </ul>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'GenioLibre - Odoo SEO',
-    'version': '20.0.1.6.2',
+    'version': '20.0.1.7.0',
     'author': 'GenioLibre',
     'website': 'https://geniolibre.com',
     'summary': 'Auditoría SEO con IA local para webs WordPress.',
@@ -18,7 +18,7 @@ Odoo SEO
     'application': True,
     'license': 'LGPL-3',
     'category': 'Marketing',
-    'depends': ['base', 'base_setup', 'mail'],
+    'depends': ['base', 'base_setup', 'mail', 'web'],
     'external_dependencies': {'python': ['requests', 'google-auth']},
     'data': [
         'security/gl_seo_security.xml',
@@ -30,6 +30,8 @@ Odoo SEO
         'views/gl_seo_proposal_views.xml',
         'views/res_config_settings_views.xml',
         'views/gl_seo_menus.xml',
+        'wizard/gl_seo_report_wizard_views.xml',
+        'report/gl_seo_report.xml',
     ],
     'assets': {
         'web.assets_backend': [

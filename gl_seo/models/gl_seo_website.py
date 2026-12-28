@@ -320,6 +320,12 @@ class GlSeoWebsite(models.Model):
         return {'type': 'ir.actions.act_window', 'res_model': 'gl.seo.audit', 'res_id': audit.id,
                 'view_mode': 'form'} if audit else True
 
+    def action_open_report(self):
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'name': self.env._('Reporte SEO'),
+                'res_model': 'gl.seo.report.wizard', 'view_mode': 'form', 'target': 'new',
+                'context': {'default_website_id': self.id}}
+
     def action_view_proposals(self):
         self.ensure_one()
         return {

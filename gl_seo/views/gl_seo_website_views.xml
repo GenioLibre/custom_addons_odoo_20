@@ -42,6 +42,8 @@
                     <button name="action_run_audit" type="object" string="Auditar ahora" class="btn-primary"
                             invisible="connection_state != 'ok'" groups="gl_seo.group_gl_seo_manager"
                             confirm="La auditoría puede tardar varios minutos. ¿Continuar?"/>
+                    <button name="action_open_report" type="object" string="Reporte PDF" class="btn-secondary"
+                            icon="picture_as_pdf"/>
                     <div class="ms-auto">
                         <field name="connection_state" widget="badge" decoration-success="connection_state == 'ok'"
                                decoration-danger="connection_state == 'error'"

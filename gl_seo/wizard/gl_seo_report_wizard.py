@@ -1,0 +1,134 @@
+# -*- coding: utf-8 -*-
+"""Reporte PDF de lo que se hizo en una web y cómo le afectó, entre dos fechas (por defecto, el mes en curso)."""
+from datetime import datetime, time
+
+from odoo import api, fields, models
+from odoo.exceptions import UserError
+
+MAX_ROWS = 80
+
+
+class GlSeoReportWizard(models.TransientModel):
+    _name = 'gl.seo.report.wizard'
+    _description = 'GL SEO: reporte de la web'
+
+    website_id = fields.Many2one('gl.seo.website', string='Web', required=True)
+    date_from = fields.Date(string='Desde', required=True,
+                            default=lambda self: fields.Date.context_today(self).replace(day=1))
+    date_to = fields.Date(string='Hasta', required=True, default=fields.Date.context_today)
+
+    def action_print(self):
+        self.ensure_one()
+        if self.date_from > self.date_to:
+            raise UserError(self.env._('La fecha "Desde" debe ser anterior a "Hasta".'))
+        return self.env.ref('gl_seo.action_report_gl_seo_website').report_action(self)
+
+    # ------------------------------------------------------------ datos
+    def _period(self):
+        return (datetime.combine(self.date_from, time.min), datetime.combine(self.date_to, time.max))
+
+    @staticmethod
+    def _delta(start, end, lower_is_better=False):
+        """Texto y color de la variación entre dos valores."""
+        if start in (None, False) or end in (None, False):
+            return {'text': '—', 'cls': ''}
+        diff = end - start
+        if not diff:
+            return {'text': '=', 'cls': ''}
+        good = diff < 0 if lower_is_better else diff > 0
+        if start:
+            text = '%+.0f%%' % (100.0 * diff / abs(start))
+        else:
+            text = '%+g' % round(diff, 1)
+        return {'text': text, 'cls': 'text-success' if good else 'text-danger'}
+
+    def _metric_rows(self):
+        """Métricas al inicio (la última antes o en el día de inicio; si no hay, la primera del periodo) y al final."""
+        Metric = self.env['gl.seo.metric']
+        site = self.website_id
+        start = Metric.search([('website_id', '=', site.id), ('date', '<=', self.date_from)], order='date desc', limit=1) \
+            or Metric.search([('website_id', '=', site.id), ('date', '>=', self.date_from),
+                              ('date', '<=', self.date_to)], order='date asc', limit=1)
+        end = Metric.search([('website_id', '=', site.id), ('date', '<=', self.date_to)], order='date desc', limit=1)
+        _ = self.env._
+        spec = [
+            (_('Clics en Google (28 días)'), 'clicks', False, '%d'),
+            (_('Impresiones en Google (28 días)'), 'impressions', False, '%d'),
+            (_('CTR'), 'ctr', False, '%.2f%%'),
+            (_('Posición media en Google'), 'position', True, '%.1f'),
+            (_('Sesiones orgánicas (GA4)'), 'organic_sessions', False, '%d'),
+            (_('Conversiones orgánicas (GA4)'), 'organic_conversions', False, '%d'),
+            (_('PageSpeed móvil (0-100)'), 'psi_performance', False, '%d'),
+            (_('LCP (ms)'), 'lcp_ms', True, '%d'),
+        ]
+        rows = []
+        for label, fname, lower, fmt in spec:
+            a = start[fname] if start else None
+            b = end[fname] if end else None
+            if fname == 'ctr':
+                a = a * 100 if a not in (None, False) else a
+                b = b * 100 if b not in (None, False) else b
+            if not a and not b:
+                continue  # sin datos de esa fuente: no se muestra
+            rows.append({'label': label, 'start': fmt % a if a not in (None, False) else '—',
+                         'end': fmt % b if b not in (None, False) else '—',
+                         'delta': self._delta(a, b, lower)})
+        return {'rows': rows, 'start_date': start.date if start else False, 'end_date': end.date if end else False,
+                'same': bool(start and end and start == end)}
+
+    def _audits(self):
+        Audit = self.env['gl.seo.audit']
+        site = self.website_id
+        date_from, date_to = self._period()
+        dom = [('website_id', '=', site.id), ('state', '=', 'done')]
+        start = Audit.search(dom + [('date', '<=', date_from)], order='date desc', limit=1) \
+            or Audit.search(dom + [('date', '>=', date_from), ('date', '<=', date_to)], order='date asc', limit=1)
+        end = Audit.search(dom + [('date', '<=', date_to)], order='date desc', limit=1)
+        count = Audit.search_count(dom + [('date', '>=', date_from), ('date', '<=', date_to)])
+        return {'start': start, 'end': end, 'count': count,
+                'score': self._delta(start.score if start else None, end.score if end else None),
+                'critical': self._delta(start.critical_count if start else None,
+                                        end.critical_count if end else None, True),
+                'high': self._delta(start.high_count if start else None, end.high_count if end else None, True)}
+
+    def _changes(self):
+        Proposal = self.env['gl.seo.proposal']
+        date_from, date_to = self._period()
+        applied = Proposal.search([('website_id', '=', self.website_id.id), ('state', 'in', ('applied', 'reverted')),
+                                   ('applied_date', '>=', date_from), ('applied_date', '<=', date_to)],
+                                  order='applied_date asc')
+        types = dict(Proposal._fields['proposal_type'].selection)
+        by_type = {}
+        for p in applied.filtered(lambda p: p.state == 'applied'):
+            by_type[types.get(p.proposal_type, p.proposal_type)] = by_type.get(
+                types.get(p.proposal_type, p.proposal_type), 0) + 1
+        measured = applied.filtered(lambda p: p.state == 'applied' and p.impact_measured)
+        rows = []
+        for p in applied[:MAX_ROWS]:
+            if p.proposal_type == 'post_meta':
+                change = p.new_seo_title or ''
+            elif p.proposal_type == 'image_alt':
+                change = p.new_alt or ''
+            elif p.proposal_type == 'robots':
+                change = self.env._('Política de bots de IA y reglas')
+            elif p.proposal_type == 'noindex':
+                change = self.env._('Fuera de Google (página técnica)')
+            else:
+                change = self.env._('Archivo para buscadores de IA')
+            rows.append({'date': p.applied_date, 'type': types.get(p.proposal_type, p.proposal_type),
+                         'target': (p.page_id.url or p.target_url or '').replace(self.website_id.url or '', '') or '/',
+                         'change': change[:110], 'reverted': p.state == 'reverted',
+                         'impact': ('%+d' % p.clicks_delta) if p.impact_measured else ''})
+        return {'total': len(applied.filtered(lambda p: p.state == 'applied')),
+                'reverted': len(applied.filtered(lambda p: p.state == 'reverted')),
+                'by_type': sorted(by_type.items(), key=lambda kv: -kv[1]), 'rows': rows,
+                'more': max(0, len(applied) - MAX_ROWS),
+                'measured': len(measured), 'clicks_gain': sum(measured.mapped('clicks_delta'))}
+
+    def _pending(self):
+        Proposal = self.env['gl.seo.proposal']
+        return Proposal.search_count([('website_id', '=', self.website_id.id), ('state', '=', 'proposed')])
+
+    @api.model
+    def _fmt_date(self, value):
+        return fields.Date.to_date(value).strftime('%d/%m/%Y') if value else '—'
