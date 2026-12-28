@@ -210,7 +210,7 @@
                                     <field name="marketing_research_id"
                                            domain="[('partner_id','=',partner_id),('state','=','approved')]"/>
                                     <button colspan="2" name="action_open_marketing_research" type="object"
-                                            string="Inteligencia de Marketing" class="btn-secondary"
+                                            string="Inteligencia de Marketing" class="btn-primary"
                                             icon="search"/>
                                     <field name="orientacion_comunicacion"/>
                                     <field name="tono_comunicacion"/>
