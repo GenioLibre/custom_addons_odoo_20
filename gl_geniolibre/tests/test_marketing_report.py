@@ -10,6 +10,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qsl, urlsplit
 
 from freezegun import freeze_time
+from markupsafe import Markup
 from PIL import Image
 
 from odoo.exceptions import AccessError, ValidationError
@@ -17,6 +18,7 @@ from odoo.tests import tagged
 from odoo.tests.common import TransactionCase, new_test_user
 from odoo.tools import mute_logger
 
+from ..services.report_text import report_text
 from ..models.gl_social_metrics import _facebook_paid_values, _instagram_paid_views, download_picture
 from ..models.project_marketing import META_SYSTEM_USER_TOKEN_KEY
 from .test_project_marketing_flow import FakeResponse
@@ -338,6 +340,17 @@ class TestMarketingReport(TransactionCase):
             "gl_geniolibre.gl_social_report_template", report.ids)[0].decode()
         self.assertIn("Personas únicas por tramo", html)
         self.assertNotIn("1240", html)
+
+    def test_report_text(self):
+        html = report_text("⚽🔥 ¿𝗤𝘂𝗶𝗲𝗿𝗲𝘀 ❤️ <b>más</b>? 🇵🇪 S/.48 #1 ™")
+        self.assertIsInstance(html, Markup)
+        self.assertEqual(html.count('src="data:image/png;base64,'), 5)
+        self.assertEqual(" ".join(re.sub(r"<img[^>]*>", "", html).split()),
+                         "¿Quieres &lt;b&gt;más&lt;/b&gt;? S/.48 #1")
+        self.assertEqual(report_text("uno dos tres", 9), "uno dos…")
+        self.assertEqual(report_text("uno dos", 9), "uno dos")
+        self.assertEqual(report_text("𝗖" * 3 + " i\u0301" * 3, 9), "CCC í í…", "Cortado antes de unir acentos")
+        self.assertEqual(report_text(None), "")
 
     def test_monthly_pdf_compares_both_months(self):
         self.partner.sudo().write({

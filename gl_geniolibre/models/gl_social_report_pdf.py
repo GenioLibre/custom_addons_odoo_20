@@ -7,9 +7,12 @@ import json
 from odoo import fields, models, _
 from odoo.exceptions import ValidationError
 
+from ..services.report_text import report_text
 from .gl_social_metrics import NETWORKS
 
 TOP_POSTS = 5
+# Largo del texto de una publicación en el PDF.
+COPY_LENGTH = 100
 
 
 def _value(record, metric):
@@ -215,6 +218,9 @@ class GlSocialReportPdf(models.Model):
             for post in data[f"{network}_data"].get("top_posts", []):
                 url = picture(self.env["gl.social.post"].browse(post["post_row_id"]).exists())
                 post.update(picture_url=url, media_url=url, thumbnail_url=url)
+                for key in ("message", "caption"):
+                    if key in post:
+                        post[key] = report_text(post[key], COPY_LENGTH)
         adsets = data["meta_ads_data"].get("adsets", [])
         previews = {preview.external_id: preview for preview in self.env["gl.ads.adset"].search([
             ("external_id", "in", [adset["adset_id"] for adset in adsets])])}
@@ -226,6 +232,11 @@ class GlSocialReportPdf(models.Model):
                     f"{i}. {' '.join(words[:10])}{'...' if len(words) > 10 else ''}"
                     for i, words in enumerate(names, 1)]
                 adset["thumbnail_url"] = picture(preview)
+            adset["ad_names"] = [report_text(name) for name in adset.get("ad_names", [])]
+            adset["campaign_name"] = report_text(adset.get("campaign_name"))
+        for item in [*adsets, *data["meta_ads_data"].get("campaigns", []),
+                     *data["google_ads_data"].get("campaigns", [])]:
+            item["name"] = report_text(item["name"])
         return data
 
 
