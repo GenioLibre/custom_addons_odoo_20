@@ -155,6 +155,12 @@ desde entonces, con la parte de `gl_seo` que hay que revisar. Para actualizar:
 
 Los umbrales son criterio de ese proyecto, no de Google: sirven para priorizar.
 
+## Cloudflare Workers AI y límite gratis
+Endpoint `https://api.cloudflare.com/client/v4/accounts/ID/ai/v1`, modelos p. ej. `@cf/openai/gpt-oss-120b` (potente) y
+`@cf/meta/llama-4-scout-17b-16e-instruct` (económico, ve imágenes). El módulo estima las neuronas de cada llamada
+(tabla `CF_NEURONS` en `services/ai_client.py`) y al llegar a *Ajustes > SEO > Límite diario de neuronas* (10 000 =
+solo lo gratis) detiene la IA hasta las 00:00 UTC y avisa en el chatter de la web.
+
 ## IA manual (temporal, sin API)
 Para probar sin pagar API: activar *Ajustes > SEO > Habilitar copiar prompts* y en la página, pestaña **IA manual (temporal)** > **Generar prompt**. Se copia el
 prompt a ChatGPT, DeepSeek u otro chat, se pega la respuesta (JSON) y **Procesar respuesta**. Guarda lo mismo que

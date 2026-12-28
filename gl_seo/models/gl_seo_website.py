@@ -3,7 +3,7 @@ import json
 import logging
 import re
 import time
-from datetime import time as day_time, timedelta, timezone
+from datetime import datetime, time as day_time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import requests
@@ -12,7 +12,7 @@ from odoo import api, fields, models
 from odoo.exceptions import UserError
 
 from ..services import gsc_insights, rules, rules_source
-from ..services.ai_client import AiClient, AiError, slop_hits
+from ..services.ai_client import AiBudgetError, AiClient, AiError, cf_neurons, slop_hits
 from ..services.crawler import Crawler
 from ..services.google_client import GoogleClient, GoogleError
 from ..services.wp_client import WpClient, WpError
@@ -135,13 +135,60 @@ class GlSeoWebsite(models.Model):
     @api.model
     def _get_ai_client(self):
         icp = self.env['ir.config_parameter'].sudo()
-        return AiClient(
+        client = AiClient(
             icp.get_str('gl_seo.ai_base_url'),
             icp.get_str('gl_seo.ai_model'),
             api_key=icp.get_str('gl_seo.ai_api_key'),
             cheap_model=icp.get_str('gl_seo.ai_cheap_model'),
             send_images=(icp.get_str('gl_seo.ai_send_images') or '').lower() in ('true', '1'),
         )
+        if client.is_cloudflare:
+            client.before_call = self._ai_budget_check
+            client.after_call = self._ai_budget_add
+        return client
+
+    # ---- límite diario de neuronas (Cloudflare Workers AI). Se reinicia a las 00:00 UTC, como Cloudflare.
+    @api.model
+    def _ai_neurons_today(self):
+        icp = self.env['ir.config_parameter'].sudo()
+        if icp.get_str('gl_seo.ai_neurons_day') != str(datetime.now(timezone.utc).date()):
+            return 0.0
+        try:
+            return float(icp.get_str('gl_seo.ai_neurons_used') or 0)
+        except ValueError:
+            return 0.0
+
+    @api.model
+    def _ai_neurons_limit(self):
+        try:
+            return int(self.env['ir.config_parameter'].sudo().get_str('gl_seo.ai_daily_neurons') or 0) or 10000
+        except ValueError:
+            return 10000
+
+    def _ai_budget_check(self):
+        limit = self._ai_neurons_limit()
+        # Margen de una llamada grande (~300 neuronas) para no pasarse del límite con la última.
+        if self._ai_neurons_today() >= limit - 300:
+            raise AiBudgetError(self.env._(
+                'Se alcanzó el límite diario de IA: %(limit)s neuronas de Cloudflare (las gratis son 10 000). '
+                'La IA se detiene hasta mañana a las 00:00 UTC. Para seguir pagando, sube el límite en '
+                'Ajustes > SEO > Límite diario de neuronas (necesita el plan Workers Paid de Cloudflare).',
+                limit=limit))
+
+    def _ai_budget_add(self, model, prompt_tokens, completion_tokens):
+        icp = self.env['ir.config_parameter'].sudo()
+        used = self._ai_neurons_today() + cf_neurons(model, prompt_tokens, completion_tokens)
+        icp.set_str('gl_seo.ai_neurons_day', str(datetime.now(timezone.utc).date()))
+        icp.set_str('gl_seo.ai_neurons_used', '%.1f' % used)
+
+    def _ai_budget_notify(self, ai, audit=None):
+        """Avisa (una vez por web y auditoría) de que la IA se paró por el límite."""
+        if not (ai and ai.budget_hit):
+            return
+        body = self.env._('⚠️ IA detenida: %s', ai.budget_hit)
+        if audit:
+            audit.message_post(body=body)
+        self.message_post(body=body, message_type='comment', subtype_xmlid='mail.mt_comment')
 
     @api.model
     def _get_google_client(self):
@@ -322,6 +369,7 @@ class GlSeoWebsite(models.Model):
                 'duration': round(time.time() - t0),
                 'tokens_used': ai.tokens_used if ai else 0,
             })
+            self._ai_budget_notify(ai, audit)
             if ai and ai.tokens_by_model:
                 audit.message_post(body=self.env._('Tokens IA por modelo: %s', ', '.join(
                     '%s: %s' % kv for kv in sorted(ai.tokens_by_model.items()))))
@@ -648,6 +696,8 @@ class GlSeoWebsite(models.Model):
             done += 1
         if done:
             audit.message_post(body=self.env._('Análisis IA de %s página(s).', done))
+        if ai.budget_hit and not done:
+            raise UserError(ai.budget_hit)
         return done
 
     def _add_gsc_issues(self, audit, content, gsc_rows):

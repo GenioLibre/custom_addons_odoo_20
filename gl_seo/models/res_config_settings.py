@@ -25,6 +25,14 @@ class ResConfigSettings(models.TransientModel):
         string='Enviar imágenes al modelo económico', config_parameter='gl_seo.ai_send_images',
         help='El alt se escribe viendo la imagen (el modelo debe aceptar imágenes). '
              'Si no, se deduce del nombre del archivo y la página.', groups=MANAGER)
+    gl_seo_ai_daily_neurons = fields.Integer(
+        string='Límite diario de neuronas', config_parameter='gl_seo.ai_daily_neurons', default=10000,
+        groups=MANAGER,
+        help='Solo Cloudflare Workers AI. 10 000 = solo lo gratis. Al llegar al límite la IA se detiene hasta '
+             'las 00:00 UTC y avisa en el chatter de la web. Para pagar el exceso (plan Workers Paid), súbelo. '
+             'Vacío o 0 = 10 000.')
+    gl_seo_ai_neurons_today = fields.Char(string='Usado hoy (estimado)', compute='_compute_gl_seo_neurons',
+                                          groups=MANAGER)
     gl_seo_manual_ai = fields.Boolean(
         string='Habilitar copiar prompts', config_parameter='gl_seo.manual_ai', groups=MANAGER,
         help='Muestra en cada página la pestaña "IA manual": genera el prompt para pegarlo en un chat '
@@ -45,6 +53,13 @@ class ResConfigSettings(models.TransientModel):
     gl_seo_rules_check_date = fields.Char(string='Última comprobación', compute='_compute_gl_seo_rules',
                                           groups=MANAGER)
     gl_seo_rules_check_result = fields.Text(string='Resultado', compute='_compute_gl_seo_rules', groups=MANAGER)
+
+    def _compute_gl_seo_neurons(self):
+        Website = self.env['gl.seo.website']
+        for rec in self:
+            used, limit = Website._ai_neurons_today(), Website._ai_neurons_limit()
+            rec.gl_seo_ai_neurons_today = '%s / %s neuronas (%s%%)' % (
+                f'{used:,.0f}'.replace(',', '.'), f'{limit:,}'.replace(',', '.'), round(100 * used / limit))
 
     def _compute_gl_seo_rules(self):
         icp = self.env['ir.config_parameter'].sudo()

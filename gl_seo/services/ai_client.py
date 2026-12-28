@@ -53,8 +53,33 @@ def slop_hits(text):
 REASONING_MODEL = re.compile(r'gpt-oss|qwq|deepseek-r1|qwen3|reasoner', re.I)
 
 
+# Cloudflare Workers AI: neuronas por millón de tokens (entrada, salida), de su página de precios (2026-12).
+# Sirve para no pasar de las 10 000 neuronas gratis al día. Modelo no listado: valor alto, por prudencia.
+CF_NEURONS = {
+    '@cf/openai/gpt-oss-120b': (31818, 68182),
+    '@cf/openai/gpt-oss-20b': (18182, 27273),
+    '@cf/meta/llama-4-scout-17b-16e-instruct': (24545, 77273),
+    '@cf/google/gemma-3-12b-it': (31371, 50560),
+    '@cf/google/gemma-4-26b-a4b-it': (9091, 27273),
+    '@cf/mistralai/mistral-small-3.1-24b-instruct': (31876, 50488),
+    '@cf/meta/llama-3.2-11b-vision-instruct': (4410, 61493),
+    '@cf/meta/llama-3.3-70b-instruct-fp8-fast': (26668, 204805),
+    '@cf/qwen/qwen3-30b-a3b-fp8': (4625, 30475),
+}
+CF_NEURONS_DEFAULT = (60000, 300000)
+
+
+def cf_neurons(model, prompt_tokens, completion_tokens):
+    rate_in, rate_out = CF_NEURONS.get(model, CF_NEURONS_DEFAULT)
+    return (prompt_tokens * rate_in + completion_tokens * rate_out) / 1e6
+
+
 class AiError(Exception):
     pass
+
+
+class AiBudgetError(AiError):
+    """Se alcanzó el límite diario de uso de IA (p. ej. neuronas gratis de Cloudflare)."""
 
 
 class AiClient:
@@ -90,6 +115,12 @@ class AiClient:
             self.headers['Authorization'] = 'Bearer %s' % api_key
         self.tokens_used = 0
         self.tokens_by_model = {}
+        self.is_cloudflare = 'api.cloudflare.com' in self.base_url
+        # Ganchos opcionales para controlar el gasto: before_call() puede lanzar AiBudgetError;
+        # after_call(model, prompt_tokens, completion_tokens) registra el consumo.
+        self.before_call = None
+        self.after_call = None
+        self.budget_hit = ''
 
     def _payload(self, messages, model, max_tokens, tier):
         payload = {
@@ -129,6 +160,12 @@ class AiClient:
     def _chat(self, messages, tier='strong', max_tokens=600):
         model = self.model if tier == 'strong' else self.cheap_model
         payload = self._payload(messages, model, max_tokens, tier)
+        if self.before_call:
+            try:
+                self.before_call()
+            except AiBudgetError as e:
+                self.budget_hit = str(e)
+                raise
         for _attempt in range(4):
             try:
                 resp = requests.post(self.base_url + '/chat/completions', json=payload, headers=self.headers,
@@ -139,9 +176,18 @@ class AiClient:
                 continue
             break
         if resp.status_code >= 400:
+            if self.is_cloudflare and (resp.status_code == 429 or 'free allocation' in resp.text.lower()
+                                       or 'neurons' in resp.text.lower()):
+                self.budget_hit = ('Cloudflare rechazó la llamada por límite de uso (HTTP %s). Si usas el plan '
+                                   'gratuito, se agotaron las 10 000 neuronas del día: vuelve mañana (00:00 UTC) '
+                                   'o pasa a Workers Paid.' % resp.status_code)
+                raise AiBudgetError(self.budget_hit)
             raise AiError('IA HTTP %s (%s): %s' % (resp.status_code, model, resp.text[:300]))
         data = resp.json()
-        used = (data.get('usage') or {}).get('total_tokens') or 0
+        usage = data.get('usage') or {}
+        if self.after_call:
+            self.after_call(model, usage.get('prompt_tokens') or 0, usage.get('completion_tokens') or 0)
+        used = usage.get('total_tokens') or 0
         self.tokens_used += used
         self.tokens_by_model[model] = self.tokens_by_model.get(model, 0) + used
         choice = data['choices'][0]

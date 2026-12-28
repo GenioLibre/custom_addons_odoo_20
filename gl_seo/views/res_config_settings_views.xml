@@ -52,6 +52,15 @@
                             <button name="action_gl_seo_test_ai" type="object" string="Probar IA" class="btn-link"
                                     icon="arrow_forward"/>
                         </setting>
+                        <setting string="Límite diario (Cloudflare)"
+                                 help="Solo si usas Cloudflare Workers AI. 10 000 neuronas al día son gratis. Al llegar al límite la IA se detiene hasta las 00:00 UTC y avisa en el chatter de la web. Súbelo solo si tienes el plan Workers Paid y quieres pagar el exceso.">
+                            <div class="content-group">
+                                <div class="row"><label for="gl_seo_ai_daily_neurons" class="col-lg-4 o_light_label"/>
+                                    <field name="gl_seo_ai_daily_neurons"/></div>
+                                <div class="row"><label for="gl_seo_ai_neurons_today" class="col-lg-4 o_light_label"/>
+                                    <field name="gl_seo_ai_neurons_today"/></div>
+                            </div>
+                        </setting>
                         <setting string="Habilitar copiar prompts"
                                  help="Muestra en cada página la pestaña &quot;IA manual&quot;: copias el prompt a un chat (ChatGPT, DeepSeek...) y pegas la respuesta. Sin API ni coste.">
                             <field name="gl_seo_manual_ai"/>
