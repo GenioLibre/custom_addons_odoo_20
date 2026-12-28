@@ -18,7 +18,7 @@ Odoo SEO
     'application': True,
     'license': 'LGPL-3',
     'category': 'Marketing',
-    'depends': ['base', 'base_setup', 'mail', 'web'],
+    'depends': ['base', 'base_setup', 'mail', 'web', 'website'],
     'external_dependencies': {'python': ['requests', 'google-auth']},
     'data': [
         'security/gl_seo_security.xml',
