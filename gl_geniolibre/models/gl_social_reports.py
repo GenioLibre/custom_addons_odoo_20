@@ -201,16 +201,29 @@ class gl_social_reports(models.Model):
     def _render_summary(self, networks):
         compare = self._report_data().get('compare') or {}
 
+        def from_posts(key, data):
+            """La red no da el total de la cuenta, pero sí el de cada publicación."""
+            return key not in data['totals'] and f"posts_{key}" in data['totals']
+
+        def has_row(key):
+            if key.startswith("posts_"):  # Si ya salió arriba en todas las redes, no se repite.
+                return any(key in d['totals'] and key[6:] in d['totals'] for _name, d in networks)
+            return any(key in d['totals'] or from_posts(key, d) for _name, d in networks)
+
         def cell(key, name, data):
+            mark = Markup("<br/><small class='text-muted'>de sus publicaciones</small>") if from_posts(
+                key, data) else ""
+            if mark:
+                key = f"posts_{key}"
             if key not in data['totals']:
                 return "—"
             value = data['totals'][key]
             network = next(k for k, label in NETWORKS if label == name)
             delta = change(key, value, (compare.get('totals') or {}).get(network, {}).get(key))
             if not delta:
-                return f"{value:,}"
-            return Markup("%s<br/><small class='text-muted'>antes %s</small> <small class='%s'>%s</small>") % (
-                f"{value:,}", f"{delta['before']:,}",
+                return Markup("%s%s") % (f"{value:,}", mark)
+            return Markup("%s%s<br/><small class='text-muted'>antes %s</small> <small class='%s'>%s</small>") % (
+                f"{value:,}", mark, f"{delta['before']:,}",
                 {"up": "text-success", "down": "text-danger"}.get(delta['trend'], "text-muted"), delta['text'])
 
         def row(tag, label, cells):
@@ -218,7 +231,7 @@ class gl_social_reports(models.Model):
                 label, Markup().join(Markup("<{0} class='text-end'>%s</{0}>".format(tag)) % cell for cell in cells))
 
         rows = [row('td', label, [cell(key, name, d) for name, d in networks])
-                for key, label in TOTAL_LABELS if any(key in d['totals'] for _name, d in networks)]
+                for key, label in TOTAL_LABELS if has_row(key)]
         rows.append(row('td', "Publicaciones", [d.get('publicaciones', 0) for _name, d in networks]))
         rows.append(row('td', "Días con datos", [
             f"{d.get('dias_con_datos', 0)} de {d.get('dias_del_periodo', 0)}" for _name, d in networks]))
@@ -226,6 +239,7 @@ class gl_social_reports(models.Model):
         return title + Markup(
             "<table class='table table-sm'><thead>%s</thead><tbody>%s</tbody></table>"
             "<p class='text-muted'>— : la red no entrega ese dato o no se pudo guardar. No es cero. "
+            "Seguidores: los del último día guardado del período; el cambio es contra el cierre del período anterior. "
             "Lo de publicaciones es el total acumulado de las publicadas en el período%s.</p>") % (
             row('th', "", [name for name, _data in networks]), Markup().join(rows),
             "; las del mes anterior tuvieron más tiempo para crecer" if compare else "")

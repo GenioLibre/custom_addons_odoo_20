@@ -33,6 +33,8 @@ HISTORY_DAYS = {"facebook": 365, "instagram": 90, "linkedin": 360, "tiktok": 1}
 CHUNK_DAYS = {"facebook": 85, "instagram": 10, "linkedin": 85, "tiktok": 1}
 # Las redes ajustan los números recientes: un día se da por cerrado a los 3 días.
 SETTLE_DAYS = 3
+# Noches sin guardar que se toleran al buscar los seguidores del cierre de un período.
+FOLLOWERS_MARGIN_DAYS = 4
 POST_SETTLE_DAYS = 30
 # Una publicación recién consultada no se repite: así un corte por tiempo avanza al reintentar.
 POST_FRESH_HOURS = 6
@@ -648,6 +650,21 @@ class GlSocialDaily(models.Model):
         )
 
     @api.model
+    def _followers_change(self, partner, network, rows, date_from):
+        """Seguidores del último día del período menos los del cierre del anterior.
+
+        Sin ese cierre se resta el comienzo del período; si tampoco está, no hay dato."""
+        known = rows.filtered(lambda r: r._has("followers")).sorted("date")
+        margin = timedelta(days=FOLLOWERS_MARGIN_DAYS)
+        before = self.sudo().search([
+            ("partner_id", "=", partner.id), ("network", "=", network),
+            ("date", "<", date_from), ("date", ">=", date_from - margin),
+        ], order="date desc").filtered(lambda r: r._has("followers"))[:1]
+        if not before and len(known) > 1 and known[0].date < date_from + margin:
+            before = known[0]
+        return known[-1].followers - before.followers if known and before else None
+
+    @api.model
     def _range_summary(self, partner, date_from, date_to, networks=None):
         """Resumen por red con lo guardado. El alcance va como promedio y máximo
         diario: sumar personas únicas de varios días daría un número falso."""
@@ -677,8 +694,9 @@ class GlSocialDaily(models.Model):
             followers = [r.followers for r in rows if r._has("followers")]
             if followers:
                 totals["followers"] = followers[-1]
-                if len(followers) > 1:
-                    totals["followers_change"] = followers[-1] - followers[0]
+                gained = self._followers_change(partner, network, rows, date_from)
+                if gained is not None:
+                    totals["followers_change"] = gained
             by_type = {}
             for post in posts:
                 stats = by_type.setdefault(post.post_type or "otro", {"posts": 0, "views": 0, "interactions": 0})

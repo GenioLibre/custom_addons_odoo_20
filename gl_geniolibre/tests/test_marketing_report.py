@@ -259,7 +259,8 @@ class TestMarketingReport(TransactionCase):
         facebook = data["facebook_data"]
         self.assertEqual(facebook["totals"]["page_media_view"], 200)
         self.assertEqual((facebook["totals"]["views_organic"], facebook["totals"]["views_paid"]), (120, 80))
-        self.assertEqual((facebook["totals"]["followers_diff"], facebook["totals"]["engagement_rate"]), (1, 10.0))
+        self.assertEqual(facebook["totals"]["engagement_rate"], 10.0)
+        self.assertIsNone(facebook["totals"]["followers_diff"], "Sin el cierre anterior ni el comienzo no hay cambio")
         self.assertEqual([p["views"] for p in facebook["top_posts"]], [350, 300, 250, 200, 150])
         self.assertEqual(facebook["post_type_summary"]["photo"]["posts"], 7)
         self.assertEqual(data["instagram_data"]["totals"]["reach"], 321)

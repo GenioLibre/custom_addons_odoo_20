@@ -348,6 +348,34 @@ class TestSocialMetrics(TransactionCase):
         self.assertEqual(self.partner.tiktok_nickname, "Tithor")
         self.assertIn("nuevo", self.partner.tiktok_avatar_proxy_url)
 
+    def test_tiktok_column_uses_its_videos(self):
+        self.partner.sudo().write({"facebook_page_id": False, "tiktok_access_token": "TT"})
+        self._sync(5)
+        report = self.env["gl.social.reports"].create({
+            "partner_id": self.partner.id, "date_start": self._day(5), "date_end": self.last})
+        report.action_generate()
+        html = str(report.summary_html)
+        self.assertRegex(html, r">Visualizaciones</th><td[^>]*>50<br/?><small[^>]*>de sus publicaciones")
+        self.assertRegex(html, r">Me gusta</th><td[^>]*>4<br/?>")
+        self.assertNotIn("Visualizaciones de publicaciones", html, "No se repite abajo")
+        self.assertNotIn("Guardados", html, "TikTok no los da")
+
+    def test_followers_change_is_against_the_previous_close(self):
+        def save(ago, followers):
+            self.Daily._store_days(self.partner.sudo(), "tiktok", {self._day(ago): {"followers": followers}},
+                                   self._day(ago), self._day(ago))
+
+        def totals():
+            return self.Daily._range_summary(self.partner, self._day(9), self.last)["tiktok"]["totals"]
+        save(3, 120)
+        save(0, 130)
+        self.assertEqual(totals()["followers"], 130)
+        self.assertNotIn("followers_change", totals(), "Empezó a guardarse a mitad del período")
+        save(9, 110)
+        self.assertEqual(totals()["followers_change"], 20)
+        save(10, 100)
+        self.assertEqual(totals()["followers_change"], 30)
+
     def test_linkedin_days_and_both_post_kinds(self):
         self.env["ir.config_parameter"].sudo().set_str("linkedin.access_token", "LI")
         self.partner.sudo().write({
