@@ -15,7 +15,6 @@ from odoo.tests.common import TransactionCase, new_test_user
 from odoo.tools import mute_logger
 
 from ..models.gl_social_metrics import META_TZ
-from ..models.project_project import merge_final_linkedin_data
 from .test_project_marketing_flow import FakeResponse
 
 LOGGER = "odoo.addons.gl_geniolibre.models.gl_social_metrics"
@@ -445,9 +444,3 @@ class TestSocialMetrics(TransactionCase):
         cron = self.env.ref("gl_geniolibre.ir_cron_sync_social_metrics")
         self.assertEqual((cron.nextcall.hour, cron.nextcall.minute), (3, 0), "22:00 en Lima son las 03:00 UTC")
         self.assertGreater(cron.nextcall, datetime.now(timezone.utc).replace(tzinfo=None))
-
-    def test_linkedin_followers_are_not_added_between_blocks(self):
-        merged = merge_final_linkedin_data([
-            {"totals": {"page_followers": 100, "page_views_total": 5}},
-            {"totals": {"page_followers": 101, "page_views_total": 6}}])
-        self.assertEqual(merged["totals"], {"page_followers": 101, "page_views_total": 11})

@@ -181,6 +181,13 @@ class TestGlMarketingSocial(TransactionCase):
             "trends": {"trends_keywords", "discovery_region"},
             "both": {"discovery_query", "youtube_channel_id", "trends_keywords", "discovery_region"}})
 
+    def test_old_project_report_is_gone(self):
+        arch = self.env["project.project"].get_view(self.env.ref("project.edit_project").id, "form")["arch"]
+        self.assertNotIn("action_generate_report", arch)
+        self.assertNotIn("red_social_report_ids", self.env["project.project"]._fields)
+        self.assertIn("fetch_campaigns", arch)
+        self.assertTrue(self.env.ref("gl_geniolibre.gl_print_marketing_report"), "Lo usan Resúmenes y Publicaciones Pagas")
+
     def test_marketing_has_its_own_app(self):
         root = self.env.ref("gl_geniolibre.menu_gl_marketing_root")
         project = self.env.ref("project.menu_main_pm")

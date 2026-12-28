@@ -47,19 +47,11 @@
                     <field name="google_ad_campaigns_ids" widget="many2many_tags"
                            invisible="project_type != 'marketing'"/>
 
-
-                    <field name="red_social_report_ids" widget="many2many_tags" placeholder="Selecciona las redes sociales..." invisible="project_type != 'marketing'"/>
-
                     <button name="fetch_campaigns"
                             string="Campañas"
                             icon="refresh"
                             type="object"
                             class="btn-secondary" invisible="project_type != 'marketing'"/>
-                    <button name="action_generate_report"
-                            string="Generar Reporte de Marketing"
-                            type="object"
-                            icon="show_chart"
-                            class="btn-success" invisible="project_type != 'marketing'"/>
                 </xpath>
                 <xpath expr="//page[@name='description']" position="after">
                     <page name="marketing_plan" string="Plan de Marketing" invisible="project_type != 'marketing'">
