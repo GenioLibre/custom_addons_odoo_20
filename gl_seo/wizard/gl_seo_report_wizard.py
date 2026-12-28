@@ -5,7 +5,17 @@ from datetime import datetime, time
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
+from ..services import rules
+
 MAX_ROWS = 80
+# Nombres para el cliente (el reporte se le entrega a él).
+CLIENT_TYPES = {
+    'post_meta': 'Título y descripción en Google',
+    'image_alt': 'Descripción de imagen',
+    'robots': 'Reglas para buscadores',
+    'llms': 'Guía para buscadores de IA',
+    'noindex': 'Página técnica fuera de Google',
+}
 
 
 class GlSeoReportWizard(models.TransientModel):
@@ -57,7 +67,7 @@ class GlSeoReportWizard(models.TransientModel):
             (_('CTR'), 'ctr', False, '%.2f%%'),
             (_('Posición media en Google'), 'position', True, '%.1f'),
             (_('Sesiones orgánicas (GA4)'), 'organic_sessions', False, '%d'),
-            (_('Conversiones orgánicas (GA4)'), 'organic_conversions', False, '%d'),
+            (_('Eventos clave orgánicos (GA4)'), 'organic_conversions', False, '%d'),
             (_('PageSpeed móvil (0-100)'), 'psi_performance', False, '%d'),
             (_('LCP (ms)'), 'lcp_ms', True, '%d'),
         ]
@@ -99,7 +109,7 @@ class GlSeoReportWizard(models.TransientModel):
         applied = Proposal.search([('website_id', '=', self.website_id.id), ('state', 'in', ('applied', 'reverted')),
                                    ('applied_date', '>=', date_from), ('applied_date', '<=', date_to)],
                                   order='applied_date asc')
-        types = dict(Proposal._fields['proposal_type'].selection)
+        types = CLIENT_TYPES
         by_type = {}
         for p in applied.filtered(lambda p: p.state == 'applied'):
             by_type[types.get(p.proposal_type, p.proposal_type)] = by_type.get(
@@ -126,6 +136,28 @@ class GlSeoReportWizard(models.TransientModel):
                 'by_type': sorted(by_type.items(), key=lambda kv: -kv[1]), 'rows': rows,
                 'more': max(0, len(applied) - MAX_ROWS),
                 'measured': len(measured), 'clicks_gain': sum(measured.mapped('clicks_delta'))}
+
+    def _status_lines(self, audit, limit=8):
+        """Estado actual en lenguaje simple: problemas de la última auditoría agrupados (reglas y Search
+        Console; el análisis IA es interno y usa términos técnicos)."""
+        groups = {}
+        for issue in audit.issue_ids.filtered(lambda i: i.source in ('rules', 'gsc')):
+            g = groups.setdefault(issue.code, {'sev': issue.severity, 'pages': set(), 'site': False,
+                                               'msg': issue.message})
+            if issue.page_id:
+                g['pages'].add(issue.page_id.id)
+            else:
+                g['site'] = True
+        top = sorted(groups.items(), key=lambda kv: (-rules.SEVERITY_WEIGHT.get(kv[1]['sev'], 0),
+                                                      -len(kv[1]['pages'])))[:limit]
+        lines = []
+        for code, g in top:
+            n = len(g['pages'])
+            if not n:  # problema de toda la web: su mensaje concreto
+                lines.append(g['msg'])
+            else:
+                lines.append(self.env._('%(label)s (%(n)s página(s))', label=rules.LABELS.get(code, g['msg']), n=n))
+        return lines
 
     def _pending(self):
         Proposal = self.env['gl.seo.proposal']

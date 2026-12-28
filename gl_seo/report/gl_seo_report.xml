@@ -68,8 +68,7 @@
                         <p t-if="not c['total'] and not c['reverted']">No se aplicaron cambios en este periodo.</p>
                         <t t-else="">
                             <p>
-                                <strong><t t-out="c['total']"/></strong> cambio(s) aplicados<t t-if="c['by_type']">:
-                                <t t-foreach="c['by_type']" t-as="bt"><t t-out="bt[1]"/> <t t-out="bt[0]"/><t t-if="not bt_last">, </t></t></t>.
+                                <strong><t t-out="c['total']"/></strong> cambio(s) aplicados<t t-if="c['by_type']">:&#160;<t t-foreach="c['by_type']" t-as="bt"><t t-out="bt[1]"/>&#160;<t t-out="bt[0].lower()"/><t t-if="not bt_last">, </t></t></t>.
                                 <t t-if="c['reverted']"> <t t-out="c['reverted']"/> revertido(s).</t>
                                 <t t-if="c['measured']"> Impacto medido en <t t-out="c['measured']"/> cambio(s):
                                     <strong><t t-out="'%+d' % c['clicks_gain']"/> clics</strong> en 28 días.</t>
@@ -82,7 +81,7 @@
                                         <td><t t-out="doc._fmt_date(r['date'])"/></td>
                                         <td><t t-out="r['type']"/></td>
                                         <td><t t-out="r['target']"/></td>
-                                        <td><t t-out="r['change']"/><t t-if="r['reverted']"> <em>(revertido)</em></t></td>
+                                        <td><t t-out="r['change']"/><t t-if="r['reverted']">&#160;<em>(revertido)</em></t></td>
                                         <td class="text-end"><t t-out="r['impact']"/></td>
                                     </tr>
                                 </tbody>
@@ -90,9 +89,14 @@
                             <p t-if="c['more']" class="text-muted small">… y <t t-out="c['more']"/> más.</p>
                         </t>
 
-                        <t t-if="a['end'] and a['end'].summary">
-                            <h4>Estado actual</h4>
-                            <div style="white-space: pre-line;"><t t-out="a['end'].summary"/></div>
+                        <t t-if="a['end']">
+                            <t t-set="status" t-value="doc._status_lines(a['end'])"/>
+                            <t t-if="status">
+                                <h4>Qué falta mejorar</h4>
+                                <ul>
+                                    <li t-foreach="status" t-as="line"><t t-out="line"/></li>
+                                </ul>
+                            </t>
                         </t>
 
                         <h4 class="mt-3">Siguientes pasos</h4>

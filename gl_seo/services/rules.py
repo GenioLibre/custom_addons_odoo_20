@@ -339,6 +339,12 @@ LABELS = {
     'dup_title': 'Títulos repetidos', 'dup_desc': 'Meta descriptions repetidas', 'dup_h1': 'H1 repetidos',
     'canonical_to_noindex': 'Canonical hacia páginas con noindex',
     'hidden_ai_instructions': 'Texto oculto con órdenes para IA',
+    'gsc_striking': 'Páginas cerca de la primera página de Google',
+    'gsc_low_ctr': 'Páginas que aparecen en Google pero reciben pocos clics',
+    'gsc_zero_clicks': 'Páginas que aparecen en Google sin ningún clic',
+    'gsc_title_gap': 'Títulos que no usan las palabras con que la gente busca',
+    'gsc_lead_gap': 'Primer párrafo que no responde a la búsqueda',
+    'gsc_decay': 'Páginas que perdieron clics', 'gsc_cannibal': 'Páginas que compiten entre sí en Google',
     'heading_skip': 'Saltos de nivel en encabezados', 'heading_empty': 'Encabezados vacíos',
 }
 
