@@ -58,6 +58,7 @@ class gl_social_reports(models.Model):
     # Metadata
     report_generated = fields.Boolean(string="Reporte generado", default=False, copy=False)
     generated_at = fields.Datetime(string="Generado el", readonly=True, copy=False)
+    last_scan_at = fields.Datetime(related='partner_id.social_metrics_scanned_at', string="Último escaneo")
     notes = fields.Text(string="Avisos", readonly=True, copy=False)
     data_json = fields.Text(string="Datos del reporte", copy=False)
     report_json = fields.Text(string="Datos del PDF", copy=False)

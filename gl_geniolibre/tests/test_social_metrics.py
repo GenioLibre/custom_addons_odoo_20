@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 import requests
+from freezegun import freeze_time
 
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
@@ -368,20 +369,23 @@ class TestSocialMetrics(TransactionCase):
         other.sudo().facebook_page_access_token = "PAGE-TOKEN"
         self.env["project.project"].create({
             "name": "Marketing", "partner_id": self.partner.id, "project_type": "marketing"})
-        with patch.object(type(self.env["ir.cron"]), "_commit_progress", MagicMock(return_value=60.0)):
+        with patch.object(type(self.env["ir.cron"]), "_commit_progress", MagicMock(return_value=60.0)), \
+                patch.object(type(self.Daily), "_in_scan_window", return_value=True):
             self.Daily._cron_sync_social_metrics()
         self.assertEqual(len(self._rows()), 90)
         self.assertFalse(self.Daily.search([("partner_id", "=", other.id)]))
 
-    def _cron_turn(self, seconds, times):
+    def _cron_turn(self, seconds, times, window=None):
         """Un turno de la tarea: `times` es el tiempo que queda tras cada avance."""
         synced = []
         sync = MagicMock(side_effect=lambda partner, *args, **kw: synced.append(partner) or time.sleep(seconds))
         progress = MagicMock(side_effect=times)
         with patch.object(type(self.env["ir.cron"]), "_commit_progress", progress), \
+                patch.object(type(self.Daily), "_in_scan_window", side_effect=window or [True] * 9), \
                 patch.object(type(self.Daily), "_sync_range", sync):
             self.Daily._cron_sync_social_metrics()
-        return synced, progress.call_args_list[0].kwargs["remaining"]
+        self.last_progress = progress.call_args
+        return synced, progress.call_args_list and progress.call_args_list[0].kwargs["remaining"]
 
     def _cron_clients(self):
         self.env["project.project"].search([("project_type", "=", "marketing")]).partner_id = False
@@ -401,18 +405,39 @@ class TestSocialMetrics(TransactionCase):
         self.assertEqual((len(second), pending), (1, 1), "No repite los clientes ya hechos")
         self.assertEqual({c.id for c in first + second}, set(clients.ids))
         self.assertEqual(self._cron_turn(0, [60.0]), ([], 0), "Sin pendientes, Odoo la pasa a mañana")
-        clients.social_metrics_day = self.last - timedelta(days=1)
-        self.assertEqual(self._cron_turn(0, [60.0] * 4)[1], 3, "La noche siguiente entran todos")
+        for days, client in enumerate(clients, start=1):
+            client.social_metrics_scanned_at = datetime.now() - timedelta(days=days)
+        synced, _pending = self._cron_turn(0, [60.0] * 4)
+        self.assertEqual([c.id for c in synced], clients.ids[::-1], "Primero el escaneo más antiguo")
+
+    def test_cron_stops_when_window_closes(self):
+        clients = self._cron_clients()
+        self.assertEqual(self._cron_turn(0, [], [False]), ([], []), "De día no hace nada")
+        synced, _pending = self._cron_turn(0, [60.0] * 3, [True, True, False])
+        self.assertEqual(len(synced), 1)
+        self.assertEqual(self.last_progress.kwargs, {"remaining": 0}, "Odoo no debe reintentar hasta mañana")
+        report = self.env["gl.social.reports"].create({"partner_id": synced[0].id})
+        self.assertTrue(report.last_scan_at)
+        synced[0].social_metrics_scanned_at = datetime.now() - timedelta(days=1)
+        following, _pending = self._cron_turn(0, [60.0] * 4)
+        self.assertEqual(following[-1], synced[0], "Los que faltaron van primero")
+        self.assertEqual({c.id for c in following}, set(clients.ids))
+
+    def test_scan_window_uses_admin_timezone(self):
+        self.env.ref("base.user_admin").tz = "America/Lima"
+        for utc, expected in (("02:59", False), ("03:00", True), ("03:54", True), ("03:55", False), ("17:00", False)):
+            with freeze_time(f"2027-01-15 {utc}:00"):
+                self.assertEqual(self.Daily._in_scan_window(), expected, utc)
 
     def test_cron_client_out_of_time(self):
         clients = self._cron_clients()
         synced, _pending = self._cron_turn(0.02, [60.0, 0.001])
         self.assertEqual(len(synced), 2)
-        self.assertEqual(synced[0].social_metrics_day, self.last)
-        self.assertFalse(synced[1].social_metrics_day, "Quedó a medias: repite con un turno entero")
+        self.assertTrue(synced[0].social_metrics_scanned_at)
+        self.assertFalse(synced[1].social_metrics_scanned_at, "Quedó a medias: repite con un turno entero")
         synced, _pending = self._cron_turn(0.02, [0.001, 0])
-        self.assertEqual(synced[0].social_metrics_day, self.last, "Con un turno entero no bloquea a los demás")
-        self.assertEqual(len(clients.filtered("social_metrics_day")), 2)
+        self.assertTrue(synced[0].social_metrics_scanned_at, "Con un turno entero no bloquea a los demás")
+        self.assertEqual(len(clients.filtered("social_metrics_scanned_at")), 2)
 
     def test_cron_scheduled_at_ten_pm_local(self):
         self.env.ref("base.user_admin").tz = "America/Lima"

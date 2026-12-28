@@ -69,9 +69,9 @@ class Partner(models.Model):
     facebook_page_access_token = fields.Char(readonly=True, copy=False, groups=TOKEN_GROUPS)
     facebook_page_connected = fields.Boolean(
         string="Página de Facebook conectada", compute='_compute_social_connections', compute_sudo=True)
-    social_metrics_day = fields.Date(
-        string="Métricas completas hasta", readonly=True, copy=False,
-        help="Último día que ya procesó la tarea nocturna de métricas sociales.")
+    social_metrics_scanned_at = fields.Datetime(
+        string="Último escaneo de métricas", readonly=True, copy=False,
+        help="Última vez que la tarea nocturna revisó las métricas de este cliente.")
     facebook_page_token_renewed_at = fields.Datetime(
         string="Token del sistema renovado", readonly=True, copy=False,
         help="Última vez que el token de la página se obtuvo con el usuario del sistema de Meta. "
