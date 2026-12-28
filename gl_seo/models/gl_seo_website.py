@@ -272,6 +272,10 @@ class GlSeoWebsite(models.Model):
         Cron._commit_progress(remaining=len(queued))
         for audit in queued:
             site = audit.website_id
+            # Se marca "En curso" y se guarda ya: si el servidor corta la tarea por tiempo, no se reintenta
+            # en bucle (gastando IA); queda "En curso" y a las 3 h se da por colgada.
+            audit.write({'state': 'running', 'date': fields.Datetime.now()})
+            self.env.cr.commit()  # noqa: B012 - commit explícito en cron, a propósito
             try:
                 site._run_cycle(audit=audit)
             except Exception as e:  # noqa: BLE001 - una web no debe frenar a las demás
