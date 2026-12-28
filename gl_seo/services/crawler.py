@@ -212,6 +212,9 @@ class Crawler:
             'h2_count': len(doc.xpath('//h2')),
             'h2': [re.sub(r'\s+', ' ', h.text_content()).strip()[:120] for h in doc.xpath('//h2')][:20],
             'og_title': first('//meta[@property="og:title"]/@content'),
+            'og_title_count': len(doc.xpath('//meta[@property="og:title"]')),
+            'og_desc_count': len(doc.xpath('//meta[@property="og:description"]')),
+            'theme': theme_name(doc),
             'og_image': first('//meta[@property="og:image"]/@content'),
             'lang': first('//html/@lang'),
             'hreflang_count': len(doc.xpath('//link[@rel="alternate"][@hreflang]')),
@@ -232,6 +235,18 @@ class Crawler:
             'content_hash': hashlib.sha1(text.encode('utf-8', 'ignore')).hexdigest(),
         })
         return data
+
+
+THEME_RE = re.compile(r'/wp-content/themes/([a-z0-9_-]+)/', re.I)
+
+
+def theme_name(doc):
+    """Tema de WordPress según las rutas de sus CSS/JS (sin el sufijo -child)."""
+    for url in doc.xpath('//link/@href|//script/@src'):
+        m = THEME_RE.search(url)
+        if m:
+            return re.sub(r'[-_]child$', '', m.group(1).lower())
+    return ''
 
 
 def soft404_evidence(title, h1s, text):

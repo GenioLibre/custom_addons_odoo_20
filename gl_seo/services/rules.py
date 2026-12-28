@@ -256,6 +256,15 @@ def page_rules(page):
     if page.get('title_count', 1) > 1 or page.get('description_count', 1) > 1:
         issues.append(_issue('meta_multiple', 'low', 'Varias etiquetas title o meta description en la página.',
                              'Suele ser un tema o plugin duplicando la de Yoast: dejar solo una.'))
+    if page.get('og_title_count', 1) > 1 or page.get('og_desc_count', 1) > 1:
+        theme = page.get('theme') or ''
+        issues.append(_issue(
+            'og_duplicate', 'medium',
+            'Etiquetas Open Graph duplicadas (%s og:title): al compartir en WhatsApp o Facebook puede salir el '
+            'título o la descripción equivocados.' % page.get('og_title_count'),
+            'Suele ser el tema%s añadiendo su propio SEO/Open Graph además de Rank Math o Yoast: desactivar la '
+            'opción de SEO u Open Graph del tema y dejar solo la del plugin SEO.' % (
+                ' (%s)' % theme if theme else '')))
     if 'viewport' in page and not page.get('viewport'):
         issues.append(_issue('viewport_missing', 'medium', 'Sin meta viewport: la página no se adapta al móvil.',
                              'Revisar el tema: debe incluir <meta name="viewport" content="width=device-width">.'))
@@ -324,7 +333,7 @@ LABELS = {
     'img_alt': 'Imágenes sin texto alternativo', 'og_image': 'Páginas sin imagen Open Graph',
     'slow_ttfb': 'Páginas que responden lento', 'few_internal_links': 'Páginas con pocos enlaces internos',
     'soft_404': 'Páginas "no encontrada" que responden 200', 'nosnippet': 'Páginas con nosnippet',
-    'meta_multiple': 'Varias etiquetas title o description', 'viewport_missing': 'Páginas sin viewport',
+    'meta_multiple': 'Varias etiquetas title o description', 'og_duplicate': 'Open Graph duplicado (tema + plugin SEO)', 'viewport_missing': 'Páginas sin viewport',
     'canonical_relative': 'Canonical relativo', 'canonical_http': 'Canonical en http://',
     'author_missing': 'Artículos sin autor', 'date_missing': 'Artículos sin fecha',
     'dup_title': 'Títulos repetidos', 'dup_desc': 'Meta descriptions repetidas', 'dup_h1': 'H1 repetidos',
