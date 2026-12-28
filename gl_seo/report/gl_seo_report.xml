@@ -79,9 +79,9 @@
                         <!-- Cabecera: logo del cliente + título, como el reporte de marketing -->
                         <div class="gs-row gs-head">
                                 <div class="gs-cell" style="width: 38%;">
-                                    <img t-if="site.partner_id and site.partner_id.image_1024"
-                                         t-att-src="'/web/image/res.partner/%s/image_1024' % site.partner_id.id"
-                                         alt="Logo"/>
+                                    <!-- logo del cliente; si no hay, el de la empresa. Va incrustado: no depende de la URL -->
+                                    <t t-set="logo" t-value="site.partner_id.image_1024 or doc.env.company.logo"/>
+                                    <img t-if="logo" t-att-src="image_data_uri(logo)" alt="Logo"/>
                                 </div>
                                 <div class="gs-cell" style="width: 62%; text-align: center;">
                                     <h1>Reporte SEO</h1>
