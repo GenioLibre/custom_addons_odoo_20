@@ -700,20 +700,29 @@ class GlSocialDaily(models.Model):
     @api.model
     def _cron_sync_social_metrics(self):
         """Cada noche completa los últimos 90 días de los clientes con proyecto de
-        marketing activo. La primera vez trae el histórico; después, solo lo nuevo."""
+        marketing activo. La primera vez trae el histórico; después, solo lo nuevo.
+
+        Odoo corta cada turno a los dos minutos: el siguiente sigue con los clientes que faltan."""
         Ads = self.env["gl.ads.daily"]
+        last = self._last_closed_day()
         partners = self.env["project.project"].sudo().search([
             ("project_type", "=", "marketing"), ("partner_id", "!=", False),
-        ]).partner_id.filtered(lambda p: self._connected_networks(p) or Ads._connected_platforms(p))
+        ]).partner_id.filtered(
+            lambda p: (not p.social_metrics_day or p.social_metrics_day < last)
+            and (self._connected_networks(p) or Ads._connected_platforms(p)))
         Cron = self.env["ir.cron"]
         remaining = Cron._commit_progress(remaining=len(partners))
-        last = self._last_closed_day()
-        for partner in partners:
+        for index, partner in enumerate(partners):
             if not remaining:
                 break
             deadline = time.monotonic() + remaining
             Ads._sync_ads(partner, last - timedelta(days=89), last, deadline=deadline)
             self._sync_range(partner, last - timedelta(days=89), last, deadline=deadline)
+            if index and time.monotonic() > deadline:
+                # Quedó a medias: abre el próximo turno, con todo el tiempo para él.
+                break
+            # El que ya tuvo un turno entero no se repite: lo que le falte sigue la noche siguiente.
+            partner.social_metrics_day = last
             remaining = Cron._commit_progress(1)
 
 
