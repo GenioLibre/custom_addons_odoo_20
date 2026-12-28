@@ -26,7 +26,7 @@ _MAX_SUBMISSIONS_PER_IP = 30
 _SUBMISSIONS_WINDOW = 600
 _submissions = defaultdict(deque)
 
-# What each position chooses on the public form; every other position chooses a cell.
+# The lowest level each position chooses on the public form; every other position goes down to a cell.
 _POSITION_SCOPE_FIELDS = {"pastor": "red_id", "obrero": "red_id", "discipulador": "discipulado_id"}
 
 

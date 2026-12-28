@@ -1,6 +1,6 @@
 {
     "name": "IEM Church Management",
-    "version": "20.0.1.1.25",
+    "version": "20.0.1.1.26",
     "category": "Industries",
     "summary": "Church membership and organizational structure management",
     "author": "IEM",

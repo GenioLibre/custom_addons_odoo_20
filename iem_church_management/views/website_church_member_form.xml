@@ -204,7 +204,7 @@
                                     <select name="discipulado_id" class="form-select" required="required">
                                         <option value="">Selecciona</option>
                                         <t t-foreach="discipulados" t-as="discipulado">
-                                            <option t-att-value="discipulado.id" t-att-data-red-id="discipulado.red_id.id or ''" t-att-data-parent-name="discipulado.red_id.name" t-att-selected="form.get('discipulado_id') == str(discipulado.id)" t-att-label="discipulado.name" t-out="discipulado.name"></option>
+                                            <option t-att-value="discipulado.id" t-att-data-red-id="discipulado.red_id.id or ''" t-att-selected="form.get('discipulado_id') == str(discipulado.id)" t-att-label="discipulado.name" t-out="discipulado.name"></option>
                                         </t>
                                     </select>
                                 </div>
@@ -368,23 +368,26 @@
                         }
                     }
 
-                    // The position decides what is asked: a red, a discipulado, or the whole path to a cell.
+                    // The position decides how far down the path goes: red, discipulado or cell.
                     function applyStep3Filters() {
                         const path = [predioSelect, redSelect, discipuladoSelect, celulaSelect];
                         const parentAttrs = ["", "predioId", "redId", "discipuladoId"];
                         const option = positionSelect.selectedOptions[0];
                         const scope = (option &amp;&amp; option.dataset.scope) || "";
+                        const last = path.findIndex((select) => select.name === scope);
+                        // The predio is only asked on the way to a cell.
+                        const first = scope === "celula_id" ? 0 : 1;
                         path.forEach((select, index) => {
-                            const visible = scope === "celula_id" || select.name === scope;
+                            const visible = index &gt;= first &amp;&amp; index &lt;= last;
                             select.closest(".mb-3").classList.toggle("d-none", !visible);
                             // Disabled fields are neither validated nor sent.
                             select.disabled = !visible;
                             if (!visible) {
                                 return;
                             }
-                            if (scope !== "celula_id") {
+                            if (index === first) {
                                 showAllOptions(select);
-                            } else if (index) {
+                            } else {
                                 Array.from(select.options).forEach((opt) => {
                                     opt.label = opt.textContent;
                                 });
