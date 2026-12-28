@@ -21,6 +21,12 @@ _logger = logging.getLogger(__name__)
 MANAGER = 'gl_seo.group_gl_seo_manager'
 
 MEDIA_URL = re.compile(r'\.(jpe?g|png|gif|webp|avif|svg|bmp|ico|pdf|mp4|webm|mp3|zip)(\?.*)?$', re.I)
+# Páginas legales: tienen que existir, pero no compiten en Google; no merecen propuestas de título ni análisis IA.
+LEGAL_URL = re.compile(r'/(t[eé]rminos|condiciones|terms|privacidad|privacy|cookies?|aviso-legal|legal|'
+                       r'politica|pol[ií]tica|policy|reclamaciones|libro-de-reclamaciones|devoluciones|'
+                       r'refund|shipping-policy)([-/]|$)', re.I)
+TITLE_MAX = 60
+DESC_MAX = 160
 META_CODES = {'title_missing', 'title_short', 'title_long', 'desc_missing', 'desc_length', 'dup_title', 'dup_desc',
               'gsc_low_ctr', 'gsc_zero_clicks', 'gsc_title_gap'}
 ROBOTS_CODES = {'ai_policy_mismatch', 'ai_search_blocked', 'ai_user_blocked', 'robots_no_sitemap', 'robots_missing'}
@@ -598,7 +604,8 @@ class GlSeoWebsite(models.Model):
 
         # 1) Títulos y metas (Yoast o Rank Math) — solo páginas editables, con issues, priorizadas por impresiones
         meta_pages = audit.issue_ids.filtered(lambda i: i.code in META_CODES and i.page_id.wp_id).page_id
-        meta_pages = meta_pages.filtered(lambda p: not self._page_in_cooldown(p, 'post_meta'))
+        meta_pages = meta_pages.filtered(lambda p: not self._page_in_cooldown(p, 'post_meta')
+                                         and not LEGAL_URL.search(p.url or ''))
         meta_pages = meta_pages.sorted(lambda p: (p.gsc_impressions, p.content_changed), reverse=True)
         used_titles = {(t or '').lower() for t in self.page_ids.mapped('title') if t}
         for page in (meta_pages[:self.ai_page_limit] if ai else []):
@@ -616,6 +623,20 @@ class GlSeoWebsite(models.Model):
                        problemas=page_issues.mapped('message'))
             try:
                 res = ai.page_meta(ctx)
+                # La IA cuenta mal los caracteres: se cuentan aquí y, si se pasa, se le pide acortar una vez.
+                long_title = len((res.get('seo_title') or '').strip()) > TITLE_MAX
+                long_desc = len((res.get('meta_description') or '').strip()) > DESC_MAX
+                if long_title or long_desc:
+                    fix = []
+                    if long_title:
+                        fix.append('el título propuesto ("%s") tiene %s caracteres: déjalo en %s o menos' % (
+                            res['seo_title'].strip(), len(res['seo_title'].strip()), TITLE_MAX))
+                    if long_desc:
+                        fix.append('la meta description tiene %s caracteres: déjala en %s o menos' % (
+                            len(res['meta_description'].strip()), DESC_MAX))
+                    res2 = ai.page_meta(dict(ctx, correccion='; '.join(fix)))
+                    if res2.get('seo_title') or res2.get('meta_description'):
+                        res = res2
             except AiError as e:
                 _logger.warning('GL SEO: IA falló en %s: %s', page.url, e)
                 continue
@@ -718,11 +739,19 @@ class GlSeoWebsite(models.Model):
         })
 
     def _meta_reason(self, reason, title, desc):
+        # La IA a veces dice "58 caracteres" sin acertar: esas cuentas se quitan, las reales están en la ficha.
+        reason = re.sub(r'\s*\(?(con |de |a |cumpliendo con )?\d+ caracteres\)?', '', reason or '')
+        reason = re.sub(r'\s*,\s*([.;])', r'\1', reason)
         hits = slop_hits('%s %s' % (title or '', desc or ''))
         if hits:
-            reason = '%s\n%s' % (reason or '', self.env._('Revisar: contiene expresiones genéricas (%s).',
-                                                         ', '.join(hits)))
-        return reason
+            reason = '%s\n%s' % (reason, self.env._('Revisar: contiene expresiones genéricas (%s).', ', '.join(hits)))
+        if len(title or '') > TITLE_MAX:
+            reason = '%s\n%s' % (reason, self.env._('Revisar: el título tiene %(n)s caracteres (máx. %(max)s): '
+                                                     'Google lo cortará.', n=len(title), max=TITLE_MAX))
+        if len(desc or '') > DESC_MAX:
+            reason = '%s\n%s' % (reason, self.env._('Revisar: la meta tiene %(n)s caracteres (máx. %(max)s).',
+                                                     n=len(desc), max=DESC_MAX))
+        return reason.strip()
 
     # ------------------------------------------------------ análisis IA
     def _ai_audit_candidates(self, audit):
@@ -730,6 +759,7 @@ class GlSeoWebsite(models.Model):
         limit = fields.Datetime.now() - timedelta(days=self.cooldown_days or 30)
         pages = self.page_ids.filtered(lambda p: p.last_audit_id == audit and not p.is_technical
                                        and p.status_code == 200 and not p.robots_noindex)
+        pages = pages.filtered(lambda p: not LEGAL_URL.search(p.url or ''))
         pages = pages.filtered(lambda p: not p.ai_audit_date or p.ai_audit_date < limit
                                or p.ai_audited_hash != p.content_hash)
         pages = pages.sorted(lambda p: (p.gsc_impressions, p.gsc_clicks, p.word_count), reverse=True)

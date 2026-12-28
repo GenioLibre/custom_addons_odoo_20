@@ -266,6 +266,7 @@ META_RULES = (
 def page_meta_prompt(ctx):
     return (
         "Propón título SEO y meta description para esta página.\nReglas:\n" + META_RULES +
+        ("- CORRECCIÓN de tu respuesta anterior: %s.\n" % ctx['correccion'] if ctx.get('correccion') else '') +
         "reason: 1-2 frases, en qué búsqueda o problema te basas.\n"
         'Formato: {"seo_title": "", "meta_description": "", "focus_keyword": "", "reason": ""}\n'
         "Contexto:\n%s" % json.dumps(ctx, ensure_ascii=False)
