@@ -4,6 +4,7 @@ from odoo.exceptions import UserError
 
 from ..services import rules_source
 from ..services.ai_client import AiError
+from ..services.google_client import GoogleClient, GoogleError
 
 MANAGER = 'gl_seo.group_gl_seo_manager'
 
@@ -86,6 +87,44 @@ class ResConfigSettings(models.TransientModel):
 
     def action_gl_seo_download_plugin(self):
         return {'type': 'ir.actions.act_url', 'url': '/gl_seo/plugin/download', 'target': 'download'}
+
+    def action_gl_seo_test_google(self):
+        """Prueba la cuenta de servicio (lista sus propiedades de Search Console) y la key de PageSpeed."""
+        self.ensure_one()
+        self.set_values()
+        icp = self.env['ir.config_parameter'].sudo()
+        lines, ok = [], True
+        sa_json, psi_key = icp.get_str('gl_seo.google_sa_json'), icp.get_str('gl_seo.psi_api_key')
+        if sa_json:
+            try:
+                client = GoogleClient(sa_json)
+                sites = client.gsc_sites()
+                lines.append(self.env._('✅ Cuenta de servicio %(email)s: acceso a %(n)s propiedad(es) de Search '
+                                        'Console%(list)s.', email=client.email, n=len(sites),
+                                        list=(': ' + ', '.join(sites[:5])) if sites else ''))
+                if not sites:
+                    lines.append(self.env._('   Añade ese email como usuario en Search Console > Ajustes > '
+                                            'Usuarios y permisos.'))
+            except GoogleError as e:
+                ok = False
+                lines.append(self.env._('❌ Cuenta de servicio: %s', str(e)))
+        else:
+            lines.append(self.env._('— Cuenta de servicio: sin configurar.'))
+        if psi_key:
+            try:
+                score = GoogleClient(psi_api_key=psi_key).check_psi_key()
+                lines.append(self.env._('✅ PageSpeed: la API key funciona (prueba en example.com: %s/100).', score))
+            except GoogleError as e:
+                ok = False
+                lines.append(self.env._('❌ PageSpeed: %s', str(e)))
+        else:
+            lines.append(self.env._('— PageSpeed: sin API key.'))
+        if not ok:
+            raise UserError('\n'.join(lines))  # el diálogo respeta los saltos de línea
+        return {
+            'type': 'ir.actions.client', 'tag': 'display_notification',
+            'params': {'type': 'success', 'sticky': True, 'message': ' | '.join(l.strip() for l in lines)},
+        }
 
     def action_gl_seo_test_ai(self):
         self.ensure_one()

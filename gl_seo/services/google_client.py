@@ -37,6 +37,7 @@ class GoogleClient:
         self.timeout = timeout
         self.psi_api_key = psi_api_key
         self.session = None
+        self.email = ''
         if service_account_json:
             if service_account is None:
                 raise GoogleError('Falta la librería python "google-auth" en el servidor.')
@@ -44,8 +45,12 @@ class GoogleClient:
                 info = json.loads(service_account_json)
             except ValueError:
                 raise GoogleError('El JSON de la cuenta de servicio no es válido.')
-            creds = service_account.Credentials.from_service_account_info(info, scopes=SCOPES)
+            try:
+                creds = service_account.Credentials.from_service_account_info(info, scopes=SCOPES)
+            except (ValueError, KeyError) as e:
+                raise GoogleError('El JSON no es de una cuenta de servicio válida: %s' % e)
             self.session = AuthorizedSession(creds)
+            self.email = info.get('client_email') or ''
 
     def _need_session(self):
         if not self.session:
@@ -136,6 +141,18 @@ class GoogleClient:
         return [{'name': t.get('name'), 'type': t.get('type')} for t in data.get('tag') or []]
 
     # ------------------------------------------------------ PageSpeed Insights
+    def gsc_sites(self):
+        """Propiedades de Search Console a las que tiene acceso la cuenta de servicio."""
+        data = self._get('https://www.googleapis.com/webmasters/v3/sites')
+        return [s.get('siteUrl') for s in data.get('siteEntry') or [] if s.get('siteUrl')]
+
+    def check_psi_key(self):
+        """Prueba la API key de PageSpeed con una página pequeña. Devuelve la nota de rendimiento."""
+        if not self.psi_api_key:
+            raise GoogleError('No hay API key de PageSpeed (sin key funciona, pero con muy pocas consultas).')
+        res = self.pagespeed('https://example.com/')
+        return res.get('performance')
+
     def pagespeed(self, url, strategy='mobile'):
         params = {'url': url, 'strategy': strategy, 'category': 'performance'}
         if self.psi_api_key:

@@ -73,6 +73,10 @@
                         </setting>
                         <setting string="PageSpeed Insights" help="API key de Google Cloud con PageSpeed Insights API habilitada.">
                             <field name="gl_seo_psi_api_key" password="True"/>
+                            <div>
+                                <button name="action_gl_seo_test_google" type="object" string="Probar Google"
+                                        class="btn-link" icon="arrow_forward"/>
+                            </div>
                         </setting>
                     </block>
                 </app>
