@@ -29,6 +29,7 @@
                     <style type="text/css">
                         .gs { font-family: 'Lato', 'Roboto', 'Helvetica', 'Arial', sans-serif; color: #333;
                               font-size: 13px; line-height: 1.45; -webkit-print-color-adjust: exact; }
+                        .gs table, .gs tr, .gs td, .gs th { border: 0 !important; }
                         .gs-head { width: 100%; margin-bottom: 14px; }
                         .gs-head td { vertical-align: middle; }
                         .gs-head img { max-height: 30mm; max-width: 70mm; }
@@ -40,13 +41,13 @@
                         .gs-banner .t { font-size: 30px; font-weight: bold; letter-spacing: .5px; }
                         .gs-banner .s { font-size: 13px; opacity: .9; }
                         .gs-g { display: inline-block; font-weight: bold; }
-                        h3.gs-h { font-size: 21px; font-weight: 400; color: #2c3e50; margin: 22px 0 10px;
+                        h3.gs-h { font-size: 20px; font-weight: 400; color: #2c3e50; margin: 16px 0 8px;
                                   padding-bottom: 6px; border-bottom: 1px solid #e0e0e0; }
                         table.gs-cards { width: 100%; border-collapse: separate; border-spacing: 8px;
                                          table-layout: fixed; margin: 0 -8px; }
-                        td.gs-card { border: 1px solid #e3e7ee; border-top: 4px solid #1a73e8; border-radius: 4px;
-                                     padding: 10px 6px 8px; text-align: center; vertical-align: top; }
-                        .gs-card .v { font-size: 22px; font-weight: bold; color: #2c3e50; }
+                        td.gs-card { border: 1px solid #e3e7ee !important; border-top: 4px solid #1a73e8 !important; border-radius: 4px;
+                                     padding: 8px 4px 6px; text-align: center; vertical-align: top; }
+                        .gs-card .v { font-size: 20px; font-weight: bold; color: #2c3e50; }
                         .gs-card .l { font-size: 10px; color: #666; text-transform: uppercase; margin-top: 2px; }
                         .gs-card .b { font-size: 11px; color: #888; margin-top: 4px; }
                         .gs-up { color: #188038; font-weight: bold; }
@@ -54,7 +55,7 @@
                         table.gs-t { width: 100%; border-collapse: collapse; font-size: 11.5px; }
                         table.gs-t th { background: #1a73e8; color: #fff; font-weight: normal; padding: 7px 8px;
                                         text-align: left; }
-                        table.gs-t td { padding: 6px 8px; border-bottom: 1px solid #e3e7ee; vertical-align: top; }
+                        table.gs-t td { padding: 6px 8px; border-bottom: 1px solid #e3e7ee !important; vertical-align: top; }
                         table.gs-t tr.alt td { background: #f6f9fe; }
                         .gs-badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 10.5px;
                                     background: #e8f0fe; color: #1a56c4; white-space: nowrap; }
@@ -62,7 +63,7 @@
                         .gs-dot { display: inline-block; width: 9px; height: 9px; border-radius: 5px;
                                   margin-right: 8px; }
                         table.gs-list { width: 100%; border-collapse: collapse; }
-                        table.gs-list td { padding: 6px 4px; border-bottom: 1px solid #eef0f3; }
+                        table.gs-list td { padding: 5px 4px; border-bottom: 1px solid #eef0f3 !important; }
                         .gs-note { font-size: 11px; color: #777; margin-top: 6px; }
                         .gs-hi { background: #e6f4ea; border-left: 4px solid #188038; padding: 8px 12px;
                                  margin: 6px 0 10px; }
@@ -92,11 +93,11 @@
                         </table>
 
                         <div class="gs-banner">
-                            <table style="width: 100%;"><tr>
-                                <td><div class="t" style="color: #ffffff !important;">SEO · Google</div>
+                            <table style="width: 100%; margin: 0;"><tr>
+                                <td style="padding: 0;"><div class="t" style="color: #ffffff !important;">SEO · Google</div>
                                     <div class="s" style="color: #ffffff !important;"><t t-out="site.name"/> · <t t-out="site.url"/></div></td>
-                                <td style="text-align: right;">
-                                    <span style="background: #fff; border-radius: 22px; padding: 6px 16px; font-size: 24px; font-weight: bold;"><span style="color:#4285f4;">G</span><span style="color:#ea4335;">o</span><span style="color:#fbbc05;">o</span><span style="color:#4285f4;">g</span><span style="color:#34a853;">l</span><span style="color:#ea4335;">e</span></span>
+                                <td style="text-align: right; padding: 0 4px 0 0; width: 130px;">
+                                    <span style="background: #fff; border-radius: 22px; padding: 4px 14px; font-size: 22px; font-weight: bold;"><span style="color:#4285f4;">G</span><span style="color:#ea4335;">o</span><span style="color:#fbbc05;">o</span><span style="color:#4285f4;">g</span><span style="color:#34a853;">l</span><span style="color:#ea4335;">e</span></span>
                                 </td>
                             </tr></table>
                         </div>
@@ -115,7 +116,7 @@
                                         <t t-elif="k['delta']['text'] == '='"> · igual</t>
                                     </div>
                                 </td>
-                                <t t-foreach="range(4 - len(row))" t-as="pad"><td/></t>
+                                <t t-foreach="range(len(doc._kpis()[0]) - len(row))" t-as="pad"><td/></t>
                             </tr>
                         </table>
                         <div class="gs-note">

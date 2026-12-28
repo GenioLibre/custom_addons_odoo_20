@@ -177,7 +177,11 @@ class GlSeoReportWizard(models.TransientModel):
                           'delta': self._delta(start.critical_count + start.high_count if start else None,
                                                a['end'].critical_count + a['end'].high_count, True)})
         cards += m['rows']
-        return [cards[i:i + 4] for i in range(0, len(cards), 4)]
+        if not cards:
+            return []
+        rows = -(-len(cards) // 5)        # filas necesarias con hasta 5 por fila
+        per = -(-len(cards) // rows)      # repartir parejo: 9 → 5 + 4, 8 → 4 + 4
+        return [cards[i:i + per] for i in range(0, len(cards), per)]
 
     @api.model
     def _long_date(self, value):
