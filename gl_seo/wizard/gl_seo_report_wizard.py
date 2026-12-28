@@ -30,7 +30,7 @@ class GlSeoReportWizard(models.TransientModel):
     @staticmethod
     def _delta(start, end, lower_is_better=False):
         """Texto y color de la variación entre dos valores."""
-        if start in (None, False) or end in (None, False):
+        if start is None or start is False or end is None or end is False:  # 0 sí es un valor
             return {'text': '—', 'cls': ''}
         diff = end - start
         if not diff:
