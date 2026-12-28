@@ -19,7 +19,10 @@ TONO VISUAL: tres a cinco palabras.
 PROHIBIDO: lo que el manual no permite.
 
 Reglas:
-- Usa solo lo que dice o muestra el manual. Si algo no aparece, escribe "No indicado". No inventes códigos de color.
+- Lo que dice o muestra el manual va tal cual. No inventes códigos de color.
+- Lo que el manual no trae, complétalo mirando los diseños de ejemplo de este Proyecto. Si no hay, propón algo que combine con los colores y el rubro. Empieza cada una de esas líneas con "Sugerido:". No escribas "No indicado".
+- No describas el logo ni sus versiones: lo agrega el diseñador.
+- Escribe instrucciones concretas, útiles para generar una imagen.
 - Responde solo la guía, en texto simple y en español, con un máximo de 3500 caracteres."""
 
 FORMATOS = {

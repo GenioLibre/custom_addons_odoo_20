@@ -233,7 +233,7 @@
                                             string="Sugerir Festivos"
                                             class="btn-secondary"
                                             icon="calendar_today" invisible="copiar_prompts"/>
-                                    <div class="alert alert-info" role="note" colspan="2" invisible="not copiar_prompts">
+                                    <div class="alert alert-info" role="status" colspan="2" invisible="not copiar_prompts">
                                         <p class="mb-2"><strong>Festivos del cliente:</strong> copia este prompt en tu IA y pega
                                         su respuesta en la casilla de arriba. Ya lleva la industria, el país y las fechas del plan.</p>
                                         <field name="prompt_festivos" nolabel="1" widget="CopyClipboardButton"
@@ -430,7 +430,7 @@
                         </page>
                         <page string="Vista previa" name="vista_previa">
                             <field name="falta_guia_marca" invisible="1"/>
-                            <div class="alert alert-info" role="note">
+                            <div class="alert alert-info" role="status">
                                 <p class="mb-2">Copia el prompt, pégalo en un chat nuevo dentro del Proyecto de ChatGPT del
                                 cliente y sube aquí la imagen. Al generar tareas pasa a los adjuntos: ahí el
                                 diseñador la cambia por el diseño final.</p>

@@ -155,7 +155,7 @@
                     <!-- Solo para videos; si otra fuente ya tenía material o análisis, se sigue viendo. -->
                     <notebook invisible="kind != 'viral' and video_analysis_state != 'analyzed' and not transcript_text and not visual_description">
                       <page string="Material del video">
-                        <div class="alert alert-info" role="note" invisible="not copiar_prompts">
+                        <div class="alert alert-info" role="status" invisible="not copiar_prompts">
                           <p class="mb-2"><strong>Para no escribirlo a mano:</strong> copia este prompt en una IA que
                           pueda ver videos (por ejemplo Gemini) y sube el video. De YouTube basta el enlace, si ya está
                           en la URL de arriba. Pega cada parte de la respuesta en su casilla y revísala.</p>

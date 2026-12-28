@@ -31,6 +31,7 @@ class TestMarca(TransactionCase):
 
     def test_project_instructions_need_the_guide(self):
         self.assertIn("HEX", self.partner.prompt_leer_manual)
+        self.assertIn("Sugerido:", self.partner.prompt_leer_manual)
         self.assertFalse(self.partner.instrucciones_proyecto)
         self.assertTrue(self.post.falta_guia_marca)
         self.partner.guia_marca = "COLORES: #E4002B"
