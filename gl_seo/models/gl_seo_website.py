@@ -27,10 +27,11 @@ LEGAL_URL = re.compile(r'/(t[eé]rminos|condiciones|terms|privacidad|privacy|coo
                        r'refund|shipping-policy)([-/]|$)', re.I)
 TITLE_MAX = 60
 # Promesas que la IA tiende a inventar: si salen en el título/meta y no en la página, se avisa (texto sin tildes).
-CLAIM_TERMS = [('envío', r'\benvio'), ('delivery', r'\bdelivery\b'),
-               ('todo el país', r'todo el pais|todo (el )?peru|a nivel nacional'), ('gratis', r'\bgratis\b'),
-               ('garantía', r'\bgarantia'), ('entrega en 24 h / el mismo día', r'\b24 ?h|\bmismo dia\b'),
-               ('descuento', r'\bdescuento|\b\d+ ?% ?(off|dto)'), ('stock', r'\bstock\b')]
+CLAIM_TERMS = [('envío', r'\benvio|\bshipping\b'), ('delivery', r'\bdelivery\b'),
+               ('todo el país', r'todo el pais|a nivel nacional|nationwide|a tod[oa] (el |la )?[a-z]{4,}'),
+               ('gratis', r'\bgratis\b|\bfree\b'), ('garantía', r'\bgarantia|\bwarranty\b|\bguarantee'),
+               ('entrega en 24 h / el mismo día', r'\b24 ?h|\bmismo dia\b|same[- ]day'),
+               ('descuento', r'\bdescuento|\b\d+ ?% ?(off|dto)|\bdiscount'), ('stock', r'\bstock\b|in stock')]
 DESC_MAX = 160
 META_CODES = {'title_missing', 'title_short', 'title_long', 'desc_missing', 'desc_length', 'dup_title', 'dup_desc',
               'gsc_low_ctr', 'gsc_zero_clicks', 'gsc_title_gap'}
