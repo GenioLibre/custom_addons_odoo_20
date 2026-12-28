@@ -227,14 +227,15 @@
                                     <field name="publico_objetivo"/>
                                     <field name="nivel_contenido"/>
                                     <field name="dias_festivos_referencia" colspan="1"
-                                           placeholder="Escríbelos o pega aquí la respuesta de la IA."/>
+                                           placeholder="Toca «Sugerir Festivos», escríbelos o pega aquí la respuesta de la IA."/>
+                                    <!-- Pedido del equipo: siempre visible, aunque se copie y pegue lo demás. -->
                                     <button colspan="2" name="sugerir_dias_festivos"
                                             type="object"
                                             string="Sugerir Festivos"
-                                            class="btn-secondary"
-                                            icon="calendar_today" invisible="copiar_prompts"/>
+                                            class="btn-primary"
+                                            icon="calendar_today"/>
                                     <field name="prompt_festivos" nolabel="1" colspan="2" widget="CopyClipboardButton"
-                                           string="Copiar prompt de festivos" invisible="not copiar_prompts"/>
+                                           string="Copiar prompt de festivos" options="{'btn_class': 'secondary'}" invisible="not copiar_prompts"/>
                                 </group>
                                 <group>
                                     <button colspan="2" name="action_cargar_metricas" type="object"
