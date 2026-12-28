@@ -148,6 +148,8 @@ class GlMarketingIntelligence(models.Model):
             if not record.reference_ids:
                 raise ValidationError(_("No hay fuentes para contrastar la respuesta."))
             raw = (record.response_json or "").strip()
+            if not raw:
+                raise ValidationError(_("Primero pega la respuesta de la IA en la casilla."))
             if raw.startswith("\x60\x60\x60"):
                 raw = raw.split("\n", 1)[-1].rsplit("\x60\x60\x60", 1)[0].strip()
             try:

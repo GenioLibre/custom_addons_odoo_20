@@ -143,6 +143,24 @@ class TestGlMarketingSocial(TransactionCase):
         flow.aceptar_refinamiento()
         self.assertEqual(flow.publicacion_ids.titulo, "Dos")
 
+    def test_apply_buttons_are_visible_and_explain(self):
+        for xmlid, names in {
+            "view_gl_marketing_intelligence_form": ("action_apply_report", "action_apply_video_analysis"),
+            "view_gl_contenido_flujo_form": ("crear_ideas", "aceptar_refinamiento"),
+        }.items():
+            arch = etree.fromstring(self.env.ref(f"gl_geniolibre.{xmlid}").arch_db)
+            for name in names:
+                for node in arch.xpath(f"//button[@name='{name}']"):
+                    self.assertNotIn("resp", node.get("invisible", ""), "Visible aunque no haya nada pegado")
+                    self.assertTrue(node.xpath("following-sibling::field[@placeholder]"), "Arriba")
+        reference = self.env["gl.marketing.reference"].create({
+            "research_id": self.research.id, "name": "Reel", "url": "https://www.instagram.com/", "notes": "N"})
+        flow = self.env["gl.contenido.flujo"].create({"name": "Plan", "partner_id": self.partner.id})
+        for action in (self.research.action_apply_report, reference.action_apply_video_analysis,
+                       flow.aceptar_refinamiento):
+            with self.assertRaisesRegex(ValidationError, "Primero pega la respuesta"):
+                action()
+
     def test_marketing_has_its_own_app(self):
         root = self.env.ref("gl_geniolibre.menu_gl_marketing_root")
         project = self.env.ref("project.menu_main_pm")

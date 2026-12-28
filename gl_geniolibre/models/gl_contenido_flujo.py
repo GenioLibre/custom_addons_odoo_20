@@ -475,8 +475,8 @@ class GeneradorContenidoFlujo(models.Model):
         return normalized
 
     def _parse_json_list_field(self, raw_value, *, field_name):
-        if not raw_value:
-            raise ValidationError(f"El campo '{field_name}' está vacío.")
+        if not (raw_value or "").strip():
+            raise ValidationError("Primero pega la respuesta de la IA en la casilla.")
 
         raw_value = raw_value.strip()
         if raw_value.startswith("```"):

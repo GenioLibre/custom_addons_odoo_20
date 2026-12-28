@@ -25,6 +25,8 @@ VIDEO_LABELS = (
 def _parse_analysis_json(env, raw):
     """Validar estrictamente el contrato para no almacenar conclusiones incompletas."""
     value = (raw or "").strip()
+    if not value:
+        raise ValidationError(env._("Primero pega la respuesta de la IA en la casilla."))
     if value.startswith("\x60\x60\x60"):
         value = value.split("\n", 1)[-1].rsplit("\x60\x60\x60", 1)[0].strip()
     try:

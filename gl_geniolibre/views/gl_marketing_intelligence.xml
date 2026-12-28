@@ -185,9 +185,9 @@
                       </page>
                       <page string="Pegar respuesta" invisible="not copiar_prompts">
                         <p class="text-muted" invisible="research_state != 'approved'">La investigación está aprobada. Cierra esta ventana y toca «Reabrir» para cambiar el análisis.</p>
-                        <field name="video_response_json" nolabel="1" placeholder="Pega aquí el JSON de la IA."/>
                         <button name="action_apply_video_analysis" type="object" string="Aplicar JSON pegado"
-                                class="btn-primary" invisible="research_state == 'approved' or not video_response_json"/>
+                                class="btn-primary" invisible="research_state == 'approved'"/>
+                        <field name="video_response_json" nolabel="1" placeholder="Pega aquí el JSON de la IA."/>
                       </page>
                     </notebook>
                   </sheet>
@@ -196,16 +196,18 @@
             </page>
             <page string="Prompt para copiar" invisible="not copiar_prompts">
               <p class="text-muted" invisible="reference_ids">Primero toca «Investigar automáticamente» o agrega una fuente.</p>
+              <p class="text-muted" invisible="state != 'approved'">La investigación está aprobada. Toca «Reabrir» arriba para preparar otro prompt.</p>
               <button name="action_prepare_prompt" type="object" string="Preparar prompt"
                       class="btn-primary me-2" invisible="state == 'approved' or not reference_ids"/>
               <field name="prompt" nolabel="1" widget="CopyClipboardButton" string="Copiar prompt" options="{'btn_class': 'secondary'}"/>
               <field name="prompt" nolabel="1" readonly="1"/>
             </page>
             <page string="Pegar respuesta" invisible="not copiar_prompts">
+              <p class="text-muted" invisible="state != 'approved'">La investigación está aprobada. Toca «Reabrir» arriba para aplicar otra respuesta.</p>
+              <button name="action_apply_report" type="object" string="Aplicar JSON pegado"
+                      class="btn-primary" invisible="state == 'approved'"/>
               <field name="response_json" nolabel="1" readonly="state == 'approved'"
                      placeholder="Pega aquí el JSON de la IA."/>
-              <button name="action_apply_report" type="object" string="Aplicar JSON pegado"
-                      class="btn-primary" invisible="state == 'approved' or not response_json"/>
             </page>
             <page string="Informe estratégico">
               <field name="analyzed_at" readonly="1"/>

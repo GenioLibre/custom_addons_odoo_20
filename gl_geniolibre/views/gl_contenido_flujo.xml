@@ -254,13 +254,13 @@
                             <field name="promtp_ideas" nolabel="1" readonly="1"/>
                         </page>
                         <page string="Pegar respuesta" invisible="not copiar_prompts">
-                            <field name="promtp_respuesta" nolabel="1" placeholder="Pega aquí el JSON de la IA."/>
                             <button name="crear_ideas" type="object" string="Crear propuestas"
-                                    class="btn-primary" invisible="publicacion_ids or not promtp_respuesta"/>
+                                    class="btn-primary" invisible="publicacion_ids"/>
                             <button name="crear_ideas" type="object" string="Reemplazar propuestas"
                                     class="btn-primary"
                                     confirm="Se reemplazan las propuestas actuales por las del JSON. ¿Continuar?"
-                                    invisible="not publicacion_ids or not promtp_respuesta"/>
+                                    invisible="not publicacion_ids"/>
+                            <field name="promtp_respuesta" nolabel="1" placeholder="Pega aquí el JSON de la IA."/>
                         </page>
                     </notebook>
 
@@ -307,9 +307,9 @@
                             <field name="promtp_refinamiento" nolabel="1" readonly="1"/>
                         </page>
                         <page string="Pegar respuesta" invisible="not copiar_prompts">
-                            <field name="promtp_respuesta_refinamiento" nolabel="1" placeholder="Pega aquí el JSON de la IA."/>
                             <button name="aceptar_refinamiento" type="object" string="Aplicar JSON pegado"
-                                    class="btn-primary" invisible="not promtp_respuesta_refinamiento"/>
+                                    class="btn-primary"/>
+                            <field name="promtp_respuesta_refinamiento" nolabel="1" placeholder="Pega aquí el JSON de la IA."/>
                         </page>
                     </notebook>
                     <!-- 🟧 Etapa: Refinamiento -->
