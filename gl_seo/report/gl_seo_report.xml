@@ -30,8 +30,9 @@
                         .gs { font-family: 'Lato', 'Roboto', 'Helvetica', 'Arial', sans-serif; color: #333;
                               font-size: 13px; line-height: 1.45; -webkit-print-color-adjust: exact; }
                         .gs table, .gs tr, .gs td, .gs th { border: 0 !important; }
-                        .gs-head { width: 100%; margin-bottom: 14px; }
-                        .gs-head td { vertical-align: middle; }
+                        .gs-row { display: table; width: 100%; table-layout: fixed; }
+                        .gs-cell { display: table-cell; vertical-align: middle; }
+                        .gs-head { margin-bottom: 14px; }
                         .gs-head img { max-height: 30mm; max-width: 70mm; }
                         .gs-head h1 { font-size: 30px; font-weight: bold; color: #2c3e50; margin: 0 0 4px; }
                         .gs-head p { color: #666; font-size: 13px; margin: 0; }
@@ -62,8 +63,7 @@
                         .gs-badge.rev { background: #fce8e6; color: #b3261e; }
                         .gs-dot { display: inline-block; width: 9px; height: 9px; border-radius: 5px;
                                   margin-right: 8px; }
-                        table.gs-list { width: 100%; border-collapse: collapse; }
-                        table.gs-list td { padding: 5px 4px; border-bottom: 1px solid #eef0f3 !important; }
+                        .gs-li { padding: 5px 4px; border-bottom: 1px solid #eef0f3; }
                         .gs-note { font-size: 11px; color: #777; margin-top: 6px; }
                         .gs-hi { background: #e6f4ea; border-left: 4px solid #188038; padding: 8px 12px;
                                  margin: 6px 0 10px; }
@@ -77,29 +77,27 @@
                     <t t-set="a" t-value="doc._audits()"/>
                     <div class="page gs">
                         <!-- Cabecera: logo del cliente + título, como el reporte de marketing -->
-                        <table class="gs-head">
-                            <tr>
-                                <td style="width: 38%;">
+                        <div class="gs-row gs-head">
+                                <div class="gs-cell" style="width: 38%;">
                                     <img t-if="site.partner_id and site.partner_id.image_1024"
                                          t-att-src="'/web/image/res.partner/%s/image_1024' % site.partner_id.id"
                                          alt="Logo"/>
-                                </td>
-                                <td style="width: 62%; text-align: center;">
+                                </div>
+                                <div class="gs-cell" style="width: 62%; text-align: center;">
                                     <h1>Reporte SEO</h1>
                                     <p>Del <t t-out="doc._long_date(doc.date_from)"/> al
                                         <t t-out="doc._long_date(doc.date_to)"/></p>
-                                </td>
-                            </tr>
-                        </table>
+                                </div>
+                        </div>
 
                         <div class="gs-banner">
-                            <table style="width: 100%; margin: 0;"><tr>
-                                <td style="padding: 0;"><div class="t" style="color: #ffffff !important;">SEO · Google</div>
-                                    <div class="s" style="color: #ffffff !important;"><t t-out="site.name"/> · <t t-out="site.url"/></div></td>
-                                <td style="text-align: right; padding: 0 4px 0 0; width: 130px;">
+                            <div class="gs-row">
+                                <div class="gs-cell"><div class="t" style="color: #ffffff !important;">SEO · Google</div>
+                                    <div class="s" style="color: #ffffff !important;"><t t-out="site.name"/> · <t t-out="site.url"/></div></div>
+                                <div class="gs-cell" style="text-align: right; width: 130px;">
                                     <span style="background: #fff; border-radius: 22px; padding: 4px 14px; font-size: 22px; font-weight: bold;"><span style="color:#4285f4;">G</span><span style="color:#ea4335;">o</span><span style="color:#fbbc05;">o</span><span style="color:#4285f4;">g</span><span style="color:#34a853;">l</span><span style="color:#ea4335;">e</span></span>
-                                </td>
-                            </tr></table>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Resumen en tarjetas -->
@@ -116,7 +114,7 @@
                                         <t t-elif="k['delta']['text'] == '='"> · igual</t>
                                     </div>
                                 </td>
-                                <t t-foreach="range(len(doc._kpis()[0]) - len(row))" t-as="pad"><td/></t>
+                                <t t-foreach="range(len(doc._kpis()[0]) - len(row))" t-as="pad"><td style="border: 0 !important;"/></t>
                             </tr>
                         </table>
                         <div class="gs-note">
@@ -159,18 +157,18 @@
                         <t t-set="status" t-value="doc._status_lines(a['end']) if a['end'] else []"/>
                         <div t-if="status" class="gs-avoid">
                             <h3 class="gs-h">Qué falta mejorar</h3>
-                            <table class="gs-list">
-                                <tr t-foreach="status" t-as="s">
-                                    <td><span class="gs-dot" t-attf-style="background: #{s['color']};"/>
+                            <div>
+                                <div class="gs-row gs-li" t-foreach="status" t-as="s">
+                                    <div class="gs-cell"><span class="gs-dot" t-attf-style="background: #{s['color']};"/>
                                         <t t-out="s['text']"/>
-                                        <span t-if="s['opportunity']" class="gs-badge" style="margin-left: 6px;">oportunidad</span></td>
-                                    <td style="width: 18%; text-align: right; color: #666;">
+                                        <span t-if="s['opportunity']" class="gs-badge" style="margin-left: 6px;">oportunidad</span></div>
+                                    <div class="gs-cell" style="width: 18%; text-align: right; color: #666;">
                                         <t t-if="s['pages'] == 1">1 página</t>
                                         <t t-elif="s['pages']"><t t-out="s['pages']"/> páginas</t>
                                         <t t-else="">toda la web</t>
-                                    </td>
-                                </tr>
-                            </table>
+                                    </div>
+                                </div>
+                            </div>
                             <div class="gs-note">
                                 <span class="gs-dot" style="background:#d93025;"/>crítico
                                 <span class="gs-dot" style="background:#f29900; margin-left: 10px;"/>importante
@@ -182,11 +180,9 @@
                         <!-- Siguientes pasos -->
                         <div class="gs-avoid">
                             <h3 class="gs-h">Siguientes pasos</h3>
-                            <table class="gs-list">
-                                <tr t-if="doc._pending()"><td>✔ <t t-out="doc._pending()"/> mejora(s) preparadas, pendientes de aplicar.</td></tr>
-                                <tr><td>✔ La web se revisa automáticamente cada <t t-out="site.audit_interval_days or 7"/> días.</td></tr>
-                                <tr><td>✔ Algunas mejoras (contenido, encabezados, diseño) se hacen a mano en la web.</td></tr>
-                            </table>
+                            <div t-if="doc._pending()" class="gs-li">✔ <t t-out="doc._pending()"/> mejora(s) preparadas, pendientes de aplicar.</div>
+                            <div class="gs-li">✔ La web se revisa automáticamente cada <t t-out="site.audit_interval_days or 7"/> días.</div>
+                            <div class="gs-li">✔ Algunas mejoras (contenido, encabezados, diseño) se hacen a mano en la web.</div>
                         </div>
 
                         <div class="gs-foot"><hr/>Desarrollado por GenioLibre</div>
