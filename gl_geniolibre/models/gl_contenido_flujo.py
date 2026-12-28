@@ -27,6 +27,33 @@ HOLIDAYS_ROLE = (
 )
 
 
+# Lo que recibe quien diseña, graba o usa una IA de imagen o video.
+MATERIAL_RULES = """MATERIAL (va en `recomendaciones`)
+Es el encargo para quien diseña, graba o usa una IA generativa. Un solo texto, con saltos de línea. Sé concreto: nada de «imagen llamativa» o «estilo moderno».
+- Post o story: «Escena:» quién, qué hace y dónde. «Encuadre y luz:». «Composición:» dónde va la foto y dónde el texto.
+- Carrusel: «Estilo:» común a todas y luego una línea por lámina, «Lámina 1: escena». De 3 a 6 láminas.
+- Reel: «Portada: escena vertical». Luego de 4 a 7 tomas que sigan el guion, «Toma 1 (0-3 s): qué se ve, movimiento de cámara, texto en pantalla y voz». Al final «Audio:» y la duración total.
+- Escenas que el cliente pueda fotografiar o grabar. No inventes resultados, personas reales ni instalaciones. No repitas la misma escena entre publicaciones ni describas logos.
+
+"""
+
+
+def plain_text(value):
+    """Láminas o tomas que la IA manda como lista u objeto, una por línea."""
+    if isinstance(value, dict):
+        parts = [(f"{key}: ", item) for key, item in value.items()]
+    elif isinstance(value, list):
+        parts = [("", item) for item in value]
+    else:
+        return "" if value is None else str(value).strip()
+    lines = []
+    for label, item in parts:
+        text = plain_text(item)
+        if text:
+            lines.append(label.rstrip() + "\n" + text if label and "\n" in text else label + text)
+    return "\n".join(lines)
+
+
 def titulo_sin_numero(title):
     """«Post 01 (Carrusel) - Rosas» → «Rosas»."""
     title = (title or "").strip()
@@ -491,7 +518,8 @@ class GeneradorContenidoFlujo(models.Model):
         if raw_value.startswith("```"):
             raw_value = raw_value.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
         try:
-            data = json.loads(raw_value)
+            # strict=False: acepta saltos de línea sueltos dentro de los textos.
+            data = json.loads(raw_value, strict=False)
         except json.JSONDecodeError as e:
             raise ValidationError(f"El campo '{field_name}' no contiene un JSON válido:\n{e}")
 
@@ -502,6 +530,10 @@ class GeneradorContenidoFlujo(models.Model):
         if not isinstance(data, list):
             raise ValidationError(f"El campo '{field_name}' debe contener una lista JSON de objetos.")
 
+        for item in data:
+            for key in ("texto_en_diseno", "recomendaciones"):
+                if isinstance(item, dict) and isinstance(item.get(key), (list, dict)):
+                    item[key] = plain_text(item[key])
         return data
 
     def _normalize_hashtags(self, hashtags):
@@ -867,6 +899,11 @@ class GeneradorContenidoFlujo(models.Model):
             ("Ubicación", f"{partner.city or 'Lima'}, {partner.country_id.name or 'Perú'}"),
         ])
 
+    def _prompt_brand(self):
+        """Solo dirige las escenas; los colores y letras exactos los pone el prompt de imagen."""
+        guia = (self.partner_id.guia_marca or "").strip()
+        return f"MARCA (respétala en el material)\n{guia}\n\n" if guia else ""
+
     def generate_prompt_reunion(self):
         for record in self:
             publicaciones = record.publicacion_ids.filtered(lambda p: not p.aprobado)
@@ -893,6 +930,7 @@ class GeneradorContenidoFlujo(models.Model):
                     ("Feedback del cliente", record.feedback_cliente),
                     ("Anotaciones", record.anotaciones_cliente),
                 ])
+                + record._prompt_brand()
                 + "PUBLICACIONES A REFINAR (una por línea)\n" + "\n".join(filas) + "\n\n"
                 "TAREA\n"
                 "Refina solo esas publicaciones: mejora redacción, claridad y coherencia sin rehacer la idea.\n"
@@ -901,8 +939,9 @@ class GeneradorContenidoFlujo(models.Model):
                 "- Mantén el `id`. Cambia el `tipo` solo si `cambios` lo pide.\n"
                 "- Respeta todo lo indicado en CLIENTE.\n"
                 "- `copy`: AIDA sin escribir los nombres de las etapas.\n"
-                "- `texto_en_diseno`: texto visual de la pieza, no copy.\n"
+                "- `texto_en_diseno`: texto visual de la pieza, no copy. En un carrusel, una línea por lámina.\n"
                 "- Hashtags en minúsculas y sin duplicados.\n\n"
+                + MATERIAL_RULES +
                 "Responde SOLO este JSON, sin explicaciones:\n"
                 '[{"id": 1, "titulo": "", "tipo": "post | reel | story | carrusel", "descripcion": "", '
                 '"texto_en_diseno": "", "copy": "", "hashtags": ["#uno"], "recomendaciones": ""}]'
@@ -1018,7 +1057,10 @@ class GeneradorContenidoFlujo(models.Model):
                 hashtags_txt = _format_hashtags(prop.hashtags)
 
                 description = (prop.copy or "").strip().replace("\n", "<br/>")
-                objetivo = (prop.descripcion or "")
+                # El diseñador trabaja desde la tarea: ahí debe ver también cómo es la imagen o el video.
+                material = (prop.recomendaciones or "").strip()
+                objetivo = "\n\n".join(filter(None, [
+                    (prop.descripcion or "").strip(), material and f"MATERIAL\n{material}"]))
                 vals = {
                     "name": primary_name_map[prop.id],
                     "project_id": record.project_id.id,
@@ -1190,6 +1232,7 @@ class GeneradorContenidoFlujo(models.Model):
                     ("Competencia (solo referencia)", unique_lines(record.competencia_urls)),
                     ("Tendencias (solo referencia)", unique_lines(record.tendencias_urls)),
                 ])
+                + record._prompt_brand()
                 + informe
                 + (f"MÉTRICAS\n{metricas_texto}\n\n" if metricas_texto else "")
                 + "TAREA\n"
@@ -1206,9 +1249,10 @@ class GeneradorContenidoFlujo(models.Model):
                 f"- `copy`: AIDA sin escribir los nombres de las etapas; redacción {depth[record.nivel_contenido]}. "
                 "En varias líneas, sin líneas en blanco, con el CTA solo en la última.\n"
                 "- En los reels etiqueta el guion: 1. Hook 2. Problema 3. Valor 4. Autoridad 5. CTA.\n"
-                "- `texto_en_diseno`: frase principal de la pieza o de la portada del video.\n"
-                "- `recomendaciones`: sugerencias visuales y de tono.\n"
+                "- `texto_en_diseno`: frase principal de la pieza o de la portada del video. En un carrusel, "
+                "una línea por lámina: «Lámina 1: texto».\n"
                 "- Hashtags en minúsculas y sin duplicados.\n\n"
+                + MATERIAL_RULES +
                 "Responde SOLO este JSON, sin explicaciones:\n"
                 '[{"titulo": "", "fecha_publicacion": "YYYY-MM-DD HH:MM:SS", "tipo": "post | reel | carrusel", '
                 '"descripcion": "resumen y objetivo", "texto_en_diseno": "", "copy": "", '

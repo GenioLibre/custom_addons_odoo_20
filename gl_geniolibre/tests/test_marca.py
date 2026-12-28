@@ -48,8 +48,45 @@ class TestMarca(TransactionCase):
         self.assertNotIn("False", prompt)
         self.assertIn("lámina, en orden", self.carousel.prompt_imagen)
         self.assertIn("TEXTO EN LA IMAGEN\nNinguno.", self.carousel.prompt_imagen)
+        self.post.tipo = "reel"
+        self.assertIn("Haz solo la portada", self.post.prompt_imagen)
         self.post.tipo = "story"
         self.assertIn("9:16", self.post.prompt_imagen)
+
+    def test_ideas_ask_for_material_direction(self):
+        self.flow.write({"industria": "Flores", "date_start": "2027-01-01", "date": "2027-01-31"})
+        self.carousel.aprobado = False
+        self.flow.generate_prompt()
+        self.assertNotIn("MARCA (", self.flow.promtp_ideas)
+        self.partner.guia_marca = "COLORES: #E4002B"
+        self.flow.generate_prompt()
+        self.flow.generate_prompt_reunion()
+        for prompt in (self.flow.promtp_ideas, self.flow.promtp_refinamiento):
+            for text in ("Escena:", "Lámina 1", "Toma 1 (0-3 s)", "#E4002B"):
+                self.assertIn(text, prompt)
+            self.assertTrue(prompt.index("MATERIAL (") < prompt.index("Responde SOLO este JSON"))
+
+    def test_designer_sees_the_material_in_the_task(self):
+        self.post.write({"descripcion": "Vender rosas", "recomendaciones": "Escena: florista en su taller"})
+        self.flow.generar_tareas()
+        self.assertEqual(self.post.tarea_id.objetivo, "Vender rosas\n\nMATERIAL\nEscena: florista en su taller")
+        self.assertFalse(self.carousel.tarea_id.objetivo)
+
+    def test_material_as_list_or_with_line_breaks(self):
+        self.flow.write({"date_start": "2027-01-01", "date": "2027-01-31"})
+        self.flow.with_context(reemplazar_avance=True).publicacion_ids.unlink()
+        self.flow.promtp_respuesta = """[
+            {"titulo": "A", "tipo": "carrusel", "fecha_publicacion": "2027-01-05 10:00:00", "copy": "Uno
+Dos", "texto_en_diseno": ["Lámina 1: Hola", "Lámina 2: Chau"],
+             "recomendaciones": {"Estilo": "claro", "Láminas": ["taller", "flores"], "Audio": null}},
+            {"titulo": "B", "tipo": "post", "fecha_publicacion": "2027-01-06 10:00:00", "copy": "x",
+             "recomendaciones": "Escena: taller"}]"""
+        self.flow.crear_ideas()
+        first, second = self.flow.publicacion_ids
+        self.assertEqual(first.copy, "Uno\nDos")
+        self.assertEqual(first.texto_en_diseno, "Lámina 1: Hola\nLámina 2: Chau")
+        self.assertEqual(first.recomendaciones, "Estilo: claro\nLáminas:\ntaller\nflores")
+        self.assertEqual(second.recomendaciones, "Escena: taller")
 
     def _image(self, pub, color):
         output = BytesIO()

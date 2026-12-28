@@ -90,7 +90,7 @@ class GeneradorContenidoPropuesta(models.Model):
                     ("Formato", FORMATOS.get(pub.tipo, FORMATOS["post"])),
                     ("Idea", titulo_sin_numero(pub.titulo)),
                     ("Descripción", pub.descripcion),
-                    ("Recomendaciones de diseño", pub.recomendaciones),
+                    ("Dirección del material", pub.recomendaciones),
                     ("Cambios pedidos, tienen prioridad", pub.cambios),
                     ("Público", flujo.publico_objetivo),
                     ("Tono", tono),
@@ -99,6 +99,7 @@ class GeneradorContenidoPropuesta(models.Model):
                 + (f"TEXTO EN LA IMAGEN\n{texto}\n\n" if texto else "TEXTO EN LA IMAGEN\nNinguno.\n\n")
                 + "REGLAS\n"
                 + ("- Haz una imagen por lámina, en orden y con el mismo estilo.\n" if pub.tipo == "carrusel" else "")
+                + ("- Haz solo la portada. Las tomas son para el video: no las dibujes.\n" if pub.tipo == "reel" else "")
                 + "- Escribe solo ese texto, con la misma ortografía. Si dice «Título:» o «Lámina 1:», "
                   "es una indicación: no la escribas.\n"
                   "- Texto grande y legible en el celular, lejos de los bordes.\n"
