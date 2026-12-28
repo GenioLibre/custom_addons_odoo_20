@@ -145,6 +145,17 @@ Dos", "texto_en_diseno": ["Lámina 1: Hola", "Lámina 2: Chau"],
         self.assertIn("Video del taller", self.post.prompt_clip_1)
         self.assertFalse(self.post.prompt_clip_2)
 
+    def test_prompt_for_the_whole_reel(self):
+        self.assertFalse(self.post.prompt_reel, "Solo los reels")
+        self.partner.guia_marca = "COLORES: #E4002B"
+        self.post.write({"tipo": "reel", "copy": "1. Hook: ¿Olvidaste la fecha?", "recomendaciones": "Toma 1: ramo"})
+        for text in ("9:16", "Idea: Rosas frescas", "¿Olvidaste la fecha?", "Toma 1: ramo", "#E4002B", "Fondo blanco",
+                     "Fotos oscuras", "entre 20 y 35 segundos"):
+            self.assertIn(text, self.post.prompt_reel)
+        self.assertNotIn("False", self.post.prompt_reel)
+        self.post.recomendaciones = "Toma 1: ramo\nDuración total: 22 s"
+        self.assertNotIn("entre 20 y 35", self.post.prompt_reel, "Manda la duración del guion")
+
     def test_reel_cover_and_video_reach_the_task(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "reel.mp4")

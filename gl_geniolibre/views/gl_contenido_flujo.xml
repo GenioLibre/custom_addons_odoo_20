@@ -441,8 +441,11 @@
                                 Complétala en su contacto, pestaña Marca.</p>
                             </div>
                             <div class="alert alert-info" role="status" invisible="tipo != 'reel'">
-                                <p class="mb-2"><strong>2. Video.</strong> Cada botón copia una toma. En Flow u otra IA de video elige
-                                vertical 9:16, genera un clip por botón y únelos en orden. Descarga el MP4.</p>
+                                <p class="mb-2"><strong>2. Video.</strong> Elige una forma. Siempre vertical 9:16.</p>
+                                <p class="mb-1">Reel entero, en InVideo, HeyGen u otra IA que edita:</p>
+                                <field name="prompt_reel" nolabel="1" widget="CopyClipboardButton"
+                                       string="Copiar prompt del reel completo"/>
+                                <p class="mt-3 mb-1">Por partes, en Flow: genera un clip por botón y únelos en orden.</p>
                                 <div class="d-flex flex-wrap gap-2">
                                     <field name="prompt_clip_1" nolabel="1" widget="CopyClipboardButton" string="Clip 1"/>
                                     <field name="prompt_clip_2" nolabel="1" widget="CopyClipboardButton" string="Clip 2"/>
@@ -455,7 +458,7 @@
                             </div>
                             <p class="text-muted mb-1" invisible="tipo == 'reel'">Al generar tareas pasa a los adjuntos: ahí el
                             diseñador la cambia por el diseño final.</p>
-                            <p class="text-muted mb-1" invisible="tipo != 'reel'">Sube la miniatura y el MP4 ya unido. Al generar tareas,
+                            <p class="text-muted mb-1" invisible="tipo != 'reel'">Sube la miniatura y el MP4 final. Al generar tareas,
                             la miniatura pasa a la portada y el video a los adjuntos.</p>
                             <field name="vista_previa_ids" nolabel="1" widget="gl_many2many_binary_progress"
                                    string="Subir vista previa" options="{'accepted_file_extensions': 'image/*,video/mp4'}"/>

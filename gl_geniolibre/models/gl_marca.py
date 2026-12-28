@@ -74,6 +74,8 @@ class GeneradorContenidoPropuesta(models.Model):
         "ir.attachment", "gl_propuesta_vista_previa_rel", "propuesta_id", "attachment_id",
         string="Vista previa", copy=False,
         help="Muestra para el cliente y el diseñador. Al generar tareas pasa a los adjuntos de la tarea.")
+    # Para IA que arman el reel entero desde un solo texto (InVideo, HeyGen...).
+    prompt_reel = fields.Text(compute="_compute_prompt_reel")
     # Uno por toma, para copiarlos de a uno en Flow u otra IA de video.
     prompt_clip_1 = fields.Text(compute="_compute_prompt_clips")
     prompt_clip_2 = fields.Text(compute="_compute_prompt_clips")
@@ -122,6 +124,44 @@ class GeneradorContenidoPropuesta(models.Model):
         for pub in self:
             image = pub.vista_previa_ids.filtered(lambda a: (a.mimetype or "").startswith("image/"))[:1]
             pub.vista_previa_url = f"/web/image/{image.id}" if image else False
+
+    @api.depends(
+        "tipo", "titulo", "descripcion", "texto_en_diseno", "copy", "recomendaciones", "cambios",
+        "flujo_id.partner_id.guia_marca", "flujo_id.publico_objetivo", "flujo_id.tono_comunicacion",
+        "flujo_id.evitar")
+    def _compute_prompt_reel(self):
+        for pub in self:
+            if pub.tipo != "reel":
+                pub.prompt_reel = False
+                continue
+            flujo = pub.flujo_id
+            tono = dict(flujo._fields["tono_comunicacion"]._description_selection(self.env)).get(
+                flujo.tono_comunicacion)
+            material, guion = (pub.recomendaciones or "").strip(), (pub.copy or "").strip()
+            con_duracion = re.search(r"duración total", material, re.IGNORECASE)
+            pub.prompt_reel = (
+                "Crea un reel completo y listo para publicar: video vertical 9:16 con voz, subtítulos, música y edición.\n\n"
+                + flujo._prompt_section("REEL", [
+                    ("Cliente", flujo.partner_id.name),
+                    ("Idea", titulo_sin_numero(pub.titulo)),
+                    ("Descripción", pub.descripcion),
+                    ("Frase de la portada", pub.texto_en_diseno),
+                    ("Cambios pedidos, tienen prioridad", pub.cambios),
+                    ("Público", flujo.publico_objetivo),
+                    ("Tono", tono),
+                    ("Evitar", flujo.evitar),
+                ])
+                + (f"GUION\n{guion}\n\n" if guion else "")
+                + (f"TOMAS Y AUDIO\n{material}\n\n" if material else "")
+                + flujo._prompt_brand()
+                + "REGLAS\n"
+                + ("" if con_duracion else "- Dura entre 20 y 35 segundos.\n")
+                + "- Engancha en los primeros 3 segundos y termina con el llamado a la acción.\n"
+                  "- Voz y subtítulos en español latino, con ortografía correcta. No leas en voz alta los nombres de "
+                  "las etapas (Hook, Problema, CTA), los hashtags ni las indicaciones.\n"
+                  "- La voz resume el guion para que quepa en la duración.\n"
+                  "- Subtítulos grandes, lejos de los bordes. Música suave que no tape la voz.\n"
+                  "- No inventes datos, precios, resultados ni testimonios. No dibujes logotipos: los agrega el editor.")
 
     @api.depends("tipo", "titulo", "descripcion", "recomendaciones", "cambios", "flujo_id.evitar")
     def _compute_prompt_clips(self):
