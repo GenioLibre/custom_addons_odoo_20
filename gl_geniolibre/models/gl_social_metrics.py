@@ -5,7 +5,7 @@ import io
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time as day_time, timedelta, timezone
 from itertools import islice
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -37,6 +37,8 @@ POST_SETTLE_DAYS = 30
 # Una publicación recién consultada no se repite: así un corte por tiempo avanza al reintentar.
 POST_FRESH_HOURS = 6
 HTTP_TIMEOUT = 30
+# Franja del escaneo nocturno: termina antes de Publicaciones Paga, que corre a las 23:00.
+SCAN_START, SCAN_STOP = day_time(22, 0), day_time(22, 55)
 MAX_PAGES = 50
 PARALLEL_REQUESTS = 5
 PICTURE_MAX_BYTES = 15 * 1024 * 1024
@@ -698,22 +700,38 @@ class GlSocialDaily(models.Model):
             })
 
     @api.model
-    def _cron_sync_social_metrics(self):
-        """Cada noche completa los últimos 90 días de los clientes con proyecto de
-        marketing activo. La primera vez trae el histórico; después, solo lo nuevo.
+    def _in_scan_window(self):
+        """Si la tarea nocturna puede empezar otro cliente, en hora del administrador."""
+        local = datetime.now(self.env["project.marketing"]._paid_refresh_timezone()).time()
+        return SCAN_START <= local < SCAN_STOP
 
-        Odoo corta cada turno a los dos minutos: el siguiente sigue con los clientes que faltan."""
+    @api.model
+    def _cron_sync_social_metrics(self):
+        """Cada noche avanza lo que pueda en su franja, empezando por el cliente con el escaneo más
+        antiguo. Los que no alcanzan van primero la noche siguiente; hechos todos, vuelve a empezar.
+
+        Trae los últimos 90 días de los clientes con proyecto de marketing activo: la primera vez
+        el histórico; después, solo lo nuevo. Odoo la llama por turnos de unos dos minutos."""
+        if not self._in_scan_window():
+            _logger.info("Métricas sociales: fuera de su franja nocturna, no se escanea.")
+            return
         Ads = self.env["gl.ads.daily"]
-        last = self._last_closed_day()
+        tonight = fields.Datetime.now() - timedelta(hours=12)
         partners = self.env["project.project"].sudo().search([
             ("project_type", "=", "marketing"), ("partner_id", "!=", False),
         ]).partner_id.filtered(
-            lambda p: (not p.social_metrics_day or p.social_metrics_day < last)
-            and (self._connected_networks(p) or Ads._connected_platforms(p)))
+            lambda p: (not p.social_metrics_scanned_at or p.social_metrics_scanned_at < tonight)
+            and (self._connected_networks(p) or Ads._connected_platforms(p))
+        ).sorted(lambda p: (p.social_metrics_scanned_at or datetime.min, p.id))
         Cron = self.env["ir.cron"]
         remaining = Cron._commit_progress(remaining=len(partners))
+        last = self._last_closed_day()
         for index, partner in enumerate(partners):
             if not remaining:
+                break
+            if not self._in_scan_window():
+                # Las demás quedan para mañana. Con 0, Odoo no reintenta ya.
+                Cron._commit_progress(remaining=0)
                 break
             deadline = time.monotonic() + remaining
             Ads._sync_ads(partner, last - timedelta(days=89), last, deadline=deadline)
@@ -721,8 +739,8 @@ class GlSocialDaily(models.Model):
             if index and time.monotonic() > deadline:
                 # Quedó a medias: abre el próximo turno, con todo el tiempo para él.
                 break
-            # El que ya tuvo un turno entero no se repite: lo que le falte sigue la noche siguiente.
-            partner.social_metrics_day = last
+            # El que ya tuvo un turno entero pasa al final: lo que le falte sigue otra noche.
+            partner.social_metrics_scanned_at = fields.Datetime.now()
             remaining = Cron._commit_progress(1)
 
 

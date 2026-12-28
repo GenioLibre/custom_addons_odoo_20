@@ -161,6 +161,7 @@
                 <field name="date_end"/>
                 <field name="report_generated"/>
                 <field name="generated_at"/>
+                <field name="last_scan_at"/>
             </list>
         </field>
     </record>
@@ -194,6 +195,7 @@
                             <field name="red_ids" widget="many2many_tags" options="{'no_create': True}"
                                    placeholder="Todas las conectadas"/>
                             <field name="generated_at"/>
+                            <field name="last_scan_at"/>
                         </group>
                         <group>
                             <field name="date_start"/>
