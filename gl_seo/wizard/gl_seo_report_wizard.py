@@ -66,12 +66,14 @@ class GlSeoReportWizard(models.TransientModel):
             a = start[fname] if start else None
             b = end[fname] if end else None
             if fname == 'ctr':
-                a = a * 100 if a not in (None, False) else a
-                b = b * 100 if b not in (None, False) else b
+                a = a * 100 if start else None
+                b = b * 100 if end else None
             if not a and not b:
                 continue  # sin datos de esa fuente: no se muestra
-            rows.append({'label': label, 'start': fmt % a if a not in (None, False) else '—',
-                         'end': fmt % b if b not in (None, False) else '—',
+            a = a if start else None
+            b = b if end else None
+            rows.append({'label': label, 'start': fmt % a if a is not None else '—',
+                         'end': fmt % b if b is not None else '—',
                          'delta': self._delta(a, b, lower)})
         return {'rows': rows, 'start_date': start.date if start else False, 'end_date': end.date if end else False,
                 'same': bool(start and end and start == end)}
