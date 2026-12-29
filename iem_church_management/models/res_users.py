@@ -14,6 +14,22 @@ class ResUsers(models.Model):
             name = (user.name or "").strip()
             user.iem_greeting_name = name.split(",", 1)[1].strip() if "," in name else name
 
+    def _iem_in_scope(self, vals):
+        """Whether these predio_id, red_id and discipulado_id fall inside what the user is in charge of.
+
+        Keep in step with the ir.access records of church.member.
+        """
+        self.ensure_one()
+        partner = self.sudo().partner_id
+        level = self.env["iem.church.member.list"]._access_level_for_user(self)
+        if level >= 4:
+            return True
+        if level >= 2 and vals.get("red_id"):
+            if self.env["iem.church.red"].sudo().browse(vals["red_id"]).pastor_id == partner:
+                return True
+        field = {3: "predio_id", 2: "red_id", 1: "discipulado_id"}.get(level)
+        return bool(field and vals.get(field) and vals[field] == partner[field].id)
+
     def _notify_security_setting_update(self, subject, content, mail_values=None, **kwargs):
         """Send security update emails in Spanish, without Odoo branding."""
         # Before the module update the new template is not there yet, and this runs at login.

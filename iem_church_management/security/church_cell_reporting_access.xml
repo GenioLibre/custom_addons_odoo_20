@@ -28,7 +28,7 @@
         <field name="model_id" ref="model_iem_church_cell_followup"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
         <field name="operation">cru</field>
-        <field name="domain">[('predio_id', '=', user.partner_id.predio_id.id)]</field>
+        <field name="domain">[('predio_id', 'in', user.partner_id.predio_id.ids)]</field>
     </record>
     <record id="access_iem_monthly_attendance_report_pastor_gobierno" model="ir.access">
         <field name="name">access_iem_monthly_attendance_report_pastor_gobierno</field>
@@ -41,7 +41,7 @@
         <field name="model_id" ref="model_iem_church_cell_followup"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
         <field name="operation">cru</field>
-        <field name="domain">[('predio_id', '=', user.partner_id.predio_id.id), ('red_id', '=', user.partner_id.red_id.id)]</field>
+        <field name="domain">[('predio_id', 'in', user.partner_id.predio_id.ids), ('red_id', 'in', user.partner_id.red_id.ids)]</field>
     </record>
     <record id="access_iem_monthly_attendance_report_pastor" model="ir.access">
         <field name="name">access_iem_monthly_attendance_report_pastor</field>
@@ -54,7 +54,7 @@
         <field name="model_id" ref="model_iem_church_cell_followup"/>
         <field name="group_id" ref="iem_church_management.group_iem_discipulador"/>
         <field name="operation">cru</field>
-        <field name="domain">[('predio_id', '=', user.partner_id.predio_id.id), ('red_id', '=', user.partner_id.red_id.id), ('discipulado_id', '=', user.partner_id.discipulado_id.id)]</field>
+        <field name="domain">[('predio_id', 'in', user.partner_id.predio_id.ids), ('red_id', 'in', user.partner_id.red_id.ids), ('discipulado_id', 'in', user.partner_id.discipulado_id.ids)]</field>
     </record>
     <record id="access_iem_monthly_attendance_report_discipulador" model="ir.access">
         <field name="name">access_iem_monthly_attendance_report_discipulador</field>
@@ -63,12 +63,12 @@
         <field name="operation">crud</field>
     </record>
 
-    <!-- Every red the user is the pastor of, besides the one on their own contact: attendance can be edited, the rest only read. -->
+    <!-- Every red the user is the pastor of, besides the one on their own contact: members and attendance can be edited, follow-ups only read. -->
     <record id="access_church_member_pastor_gobierno_redes_a_cargo" model="ir.access">
         <field name="name">access_church_member_pastor_gobierno_redes_a_cargo</field>
         <field name="model_id" ref="model_church_member"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
-        <field name="operation">r</field>
+        <field name="operation">cru</field>
         <field name="domain">[('red_id.pastor_id', '=', user.partner_id.id)]</field>
     </record>
     <record id="access_iem_weekly_attendance_pastor_gobierno_redes_a_cargo" model="ir.access">
@@ -96,7 +96,7 @@
         <field name="name">access_church_member_pastor_redes_a_cargo</field>
         <field name="model_id" ref="model_church_member"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
-        <field name="operation">r</field>
+        <field name="operation">cru</field>
         <field name="domain">[('red_id.pastor_id', '=', user.partner_id.id)]</field>
     </record>
     <record id="access_iem_weekly_attendance_pastor_redes_a_cargo" model="ir.access">

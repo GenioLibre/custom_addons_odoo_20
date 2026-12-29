@@ -637,7 +637,7 @@ class IemChurchWebsite(http.Controller):
         }
 
         try:
-            member = request.env["church.member"].sudo().with_context(skip_scope_check=True).create(member_vals)
+            member = request.env["church.member"].sudo().create(member_vals)
         except (ValidationError, UserError) as exc:
             return self._render_public_form(form=form_values, error=str(exc))
 

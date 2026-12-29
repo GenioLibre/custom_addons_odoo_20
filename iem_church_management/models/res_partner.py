@@ -44,10 +44,28 @@ class ResPartner(models.Model):
         string="Sexo",
     )
 
+    # No column: the access rules use it to tell members' contacts from the rest.
+    iem_church_member_ids = fields.One2many("church.member", "partner_id", string="Fichas de miembro")
+
     def write(self, vals):
-        if SCOPE_FIELDS & vals.keys() and not self.env.su:
-            self._check_scope_change_allowed()
-        return super().write(vals)
+        if not self.env.su:
+            if SCOPE_FIELDS & vals.keys():
+                self._check_scope_change_allowed()
+            if "email" in vals:
+                self._check_email_change_allowed()
+        res = super().write(vals)
+        if SCOPE_FIELDS & vals.keys() and self.sudo().with_context(active_test=False).user_ids:
+            # Odoo caches each user's access rules with the predio, red and discipulado in them.
+            self.env.transaction.invalidate_ormcache()
+        return res
+
+    def _check_email_change_allowed(self):
+        """Password resets go to this address: it must not be changed from a lower level."""
+        level_of = self.env["iem.church.member.list"]._access_level_for_user
+        level = level_of(self.env.user)
+        users = self.sudo().with_context(active_test=False).user_ids - self.env.user
+        if level < 4 and any(level_of(user) > level for user in users):
+            raise AccessError(_("No puedes cambiar el correo de un usuario con un nivel superior al tuyo."))
 
     def _check_scope_change_allowed(self):
         """The record rules read the scope from the user's contact: keep users from widening their own."""

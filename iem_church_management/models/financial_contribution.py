@@ -145,9 +145,6 @@ class IemFinancialContribution(models.Model):
             if force or not rec.contribution_year:
                 rec.contribution_year = rec.registration_date.year
 
-    def _scope_error_message(self):
-        return _("No tienes permiso para registrar contribuciones fuera de tu ámbito (Predio, Red, Discipulado).")
-
     def _apply_scope_defaults(self, vals):
         user = self.env.user
         if user.has_group("iem_church_management.group_iem_admin") or user.has_group("base.group_system"):
@@ -168,48 +165,11 @@ class IemFinancialContribution(models.Model):
             if partner.discipulado_id:
                 vals.setdefault("discipulado_id", partner.discipulado_id.id)
 
-    def _check_scope_for_user(self, vals=None):
-        if self.env.context.get("skip_scope_check"):
-            return
-
-        user = self.env.user
-        if user.has_group("iem_church_management.group_iem_admin") or user.has_group("base.group_system"):
-            return
-
-        partner = user.partner_id
-        if vals is None:
-            target_predio = self.predio_id.id
-            target_red = self.red_id.id
-            target_discipulado = self.discipulado_id.id
-        else:
-            target_predio = vals.get("predio_id")
-            target_red = vals.get("red_id")
-            target_discipulado = vals.get("discipulado_id")
-
-        message = self._scope_error_message()
-
-        if user.has_group("iem_church_management.group_iem_pastor_gobierno"):
-            if not target_predio:
-                raise UserError(message)
-            if partner.predio_id and target_predio != partner.predio_id.id:
-                raise UserError(message)
-        elif user.has_group("iem_church_management.group_iem_pastor"):
-            if not target_predio or not target_red:
-                raise UserError(message)
-            if (
-                (partner.predio_id and target_predio != partner.predio_id.id)
-                or (partner.red_id and target_red != partner.red_id.id)
-            ):
-                raise UserError(message)
-        elif user.has_group("iem_church_management.group_iem_discipulador"):
-            if not target_predio or not target_red or not target_discipulado:
-                raise UserError(message)
-            if (
-                (partner.predio_id and target_predio != partner.predio_id.id)
-                or (partner.red_id and target_red != partner.red_id.id)
-                or (partner.discipulado_id and target_discipulado != partner.discipulado_id.id)
-            ):
-                raise UserError(message)
+    def _check_scope_for_user(self, vals):
+        if not self.env.su and not self.env.user._iem_in_scope(vals):
+            raise UserError(
+                _("No tienes permiso para registrar contribuciones fuera de tu ámbito (Predio, Red, Discipulado).")
+            )
 
     @api.model_create_multi
     def create(self, vals_list):

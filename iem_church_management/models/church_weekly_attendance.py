@@ -305,7 +305,8 @@ class IemChurchWeeklyAttendance(models.Model):
             members = {}
             for attendance in cell_attendances:
                 for line in attendance.line_ids:
-                    members[line.member_id.id] = line.member_id
+                    # sudo: past weeks keep members who have since moved out of the user's scope.
+                    members[line.member_id.id] = line.member_id.sudo()
             ordered_members = sorted(
                 members.values(),
                 key=lambda member: (member.last_name or "", member.first_name or "", member.id),

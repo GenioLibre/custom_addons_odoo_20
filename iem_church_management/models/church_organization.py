@@ -16,7 +16,8 @@ class IemChurchOrganizationMixin(models.AbstractModel):
     def _check_unlink_dependencies(self):
         for rec in self:
             for model_name, field_name, message in rec._dependency_specs():
-                if self.env[model_name].search_count([(field_name, "=", rec.id)]):
+                # sudo: records the user may not see block the deletion too.
+                if self.env[model_name].sudo().search_count([(field_name, "=", rec.id)]):
                     raise UserError(message or rec._member_dependency_message())
 
 
@@ -109,13 +110,14 @@ class IemChurchRed(models.Model):
             self._check_pastor_change_allowed(self.predio_id)
         res = super().write(vals)
         if "predio_id" in vals:
-            for rec in self:
-                celulas = self.env["iem.church.celula"].search(
+            # sudo: after the change, cells and members may belong to someone else's scope.
+            for rec in self.sudo():
+                celulas = rec.env["iem.church.celula"].search(
                     [("discipulado_id.red_id", "=", rec.id)]
                 )
                 if celulas:
                     celulas.write({"form_predio_id": rec.predio_id.id})
-                members = self.env["church.member"].search([("red_id", "=", rec.id)])
+                members = rec.env["church.member"].search([("red_id", "=", rec.id)])
                 if members:
                     members.write({"predio_id": rec.predio_id.id})
         return res
@@ -149,8 +151,9 @@ class IemChurchDiscipulado(models.Model):
     def write(self, vals):
         res = super().write(vals)
         if "red_id" in vals:
-            for rec in self:
-                celulas = self.env["iem.church.celula"].search([("discipulado_id", "=", rec.id)])
+            # sudo: after the change, cells and members may belong to someone else's scope.
+            for rec in self.sudo():
+                celulas = rec.env["iem.church.celula"].search([("discipulado_id", "=", rec.id)])
                 if celulas:
                     celulas.write(
                         {
@@ -158,7 +161,7 @@ class IemChurchDiscipulado(models.Model):
                             "form_predio_id": rec.red_id.predio_id.id,
                         }
                     )
-                members = self.env["church.member"].search([("discipulado_id", "=", rec.id)])
+                members = rec.env["church.member"].search([("discipulado_id", "=", rec.id)])
                 if members:
                     members.write(
                         {
@@ -253,10 +256,11 @@ class IemChurchCelula(models.Model):
     def write(self, vals):
         res = super().write(vals)
         if "discipulado_id" in vals:
-            for rec in self:
+            # sudo: after the change, cells and members may belong to someone else's scope.
+            for rec in self.sudo():
                 rec.form_red_id = rec.discipulado_id.red_id.id
                 rec.form_predio_id = rec.discipulado_id.red_id.predio_id.id
-                members = self.env["church.member"].search([("celula_id", "=", rec.id)])
+                members = rec.env["church.member"].search([("celula_id", "=", rec.id)])
                 if members:
                     members.write(
                         {

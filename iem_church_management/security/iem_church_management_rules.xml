@@ -39,13 +39,20 @@
         <field name="name">access_iem_predio_read_pastor_gobierno</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_predio"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
-        <field name="operation">crud</field>
+        <field name="operation">r</field>
+    </record>
+    <record id="access_iem_church_predio_edit_pastor_gobierno" model="ir.access">
+        <field name="name">access_iem_church_predio_edit_pastor_gobierno</field>
+        <field name="model_id" ref="iem_church_management.model_iem_church_predio"/>
+        <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
+        <field name="operation">u</field>
+        <field name="domain">[('id', 'in', user.partner_id.predio_id.ids)]</field>
     </record>
     <record id="access_iem_predio_read_pastor" model="ir.access">
         <field name="name">access_iem_predio_read_pastor</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_predio"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
-        <field name="operation">crud</field>
+        <field name="operation">r</field>
     </record>
     <record id="access_iem_predio_read_discipulador" model="ir.access">
         <field name="name">access_iem_predio_read_discipulador</field>
@@ -69,13 +76,27 @@
         <field name="name">access_iem_red_read_pastor_gobierno</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_red"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
-        <field name="operation">crud</field>
+        <field name="operation">r</field>
+    </record>
+    <record id="access_iem_church_red_edit_pastor_gobierno" model="ir.access">
+        <field name="name">access_iem_church_red_edit_pastor_gobierno</field>
+        <field name="model_id" ref="iem_church_management.model_iem_church_red"/>
+        <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
+        <field name="operation">cud</field>
+        <field name="domain">['|', ('predio_id', 'in', user.partner_id.predio_id.ids), ('pastor_id', '=', user.partner_id.id)]</field>
     </record>
     <record id="access_iem_red_read_pastor" model="ir.access">
         <field name="name">access_iem_red_read_pastor</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_red"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
-        <field name="operation">crud</field>
+        <field name="operation">r</field>
+    </record>
+    <record id="access_iem_church_red_edit_pastor" model="ir.access">
+        <field name="name">access_iem_church_red_edit_pastor</field>
+        <field name="model_id" ref="iem_church_management.model_iem_church_red"/>
+        <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
+        <field name="operation">u</field>
+        <field name="domain">['|', ('id', 'in', user.partner_id.red_id.ids), ('pastor_id', '=', user.partner_id.id)]</field>
     </record>
     <record id="access_iem_red_read_discipulador" model="ir.access">
         <field name="name">access_iem_red_read_discipulador</field>
@@ -99,13 +120,27 @@
         <field name="name">access_iem_discipulado_read_pastor_gobierno</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_discipulado"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
-        <field name="operation">crud</field>
+        <field name="operation">r</field>
+    </record>
+    <record id="access_iem_church_discipulado_edit_pastor_gobierno" model="ir.access">
+        <field name="name">access_iem_church_discipulado_edit_pastor_gobierno</field>
+        <field name="model_id" ref="iem_church_management.model_iem_church_discipulado"/>
+        <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
+        <field name="operation">cud</field>
+        <field name="domain">['|', ('red_id.predio_id', 'in', user.partner_id.predio_id.ids), ('red_id.pastor_id', '=', user.partner_id.id)]</field>
     </record>
     <record id="access_iem_discipulado_read_pastor" model="ir.access">
         <field name="name">access_iem_discipulado_read_pastor</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_discipulado"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
-        <field name="operation">crud</field>
+        <field name="operation">r</field>
+    </record>
+    <record id="access_iem_church_discipulado_edit_pastor" model="ir.access">
+        <field name="name">access_iem_church_discipulado_edit_pastor</field>
+        <field name="model_id" ref="iem_church_management.model_iem_church_discipulado"/>
+        <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
+        <field name="operation">cud</field>
+        <field name="domain">['|', ('red_id', 'in', user.partner_id.red_id.ids), ('red_id.pastor_id', '=', user.partner_id.id)]</field>
     </record>
     <record id="access_iem_discipulado_read_discipulador" model="ir.access">
         <field name="name">access_iem_discipulado_read_discipulador</field>
@@ -129,13 +164,27 @@
         <field name="name">access_iem_celula_read_pastor_gobierno</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_celula"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
-        <field name="operation">crud</field>
+        <field name="operation">r</field>
+    </record>
+    <record id="access_iem_church_celula_edit_pastor_gobierno" model="ir.access">
+        <field name="name">access_iem_church_celula_edit_pastor_gobierno</field>
+        <field name="model_id" ref="iem_church_management.model_iem_church_celula"/>
+        <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
+        <field name="operation">cud</field>
+        <field name="domain">['|', ('discipulado_id.red_id.predio_id', 'in', user.partner_id.predio_id.ids), ('discipulado_id.red_id.pastor_id', '=', user.partner_id.id)]</field>
     </record>
     <record id="access_iem_celula_read_pastor" model="ir.access">
         <field name="name">access_iem_celula_read_pastor</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_celula"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
-        <field name="operation">crud</field>
+        <field name="operation">r</field>
+    </record>
+    <record id="access_iem_church_celula_edit_pastor" model="ir.access">
+        <field name="name">access_iem_church_celula_edit_pastor</field>
+        <field name="model_id" ref="iem_church_management.model_iem_church_celula"/>
+        <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
+        <field name="operation">cud</field>
+        <field name="domain">['|', ('discipulado_id.red_id', 'in', user.partner_id.red_id.ids), ('discipulado_id.red_id.pastor_id', '=', user.partner_id.id)]</field>
     </record>
     <record id="access_iem_celula_read_discipulador" model="ir.access">
         <field name="name">access_iem_celula_read_discipulador</field>
@@ -160,21 +209,21 @@
         <field name="model_id" ref="iem_church_management.model_church_member"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
         <field name="operation">crud</field>
-        <field name="domain">[('predio_id', '=', user.partner_id.predio_id.id)]</field>
+        <field name="domain">[('predio_id', 'in', user.partner_id.predio_id.ids)]</field>
     </record>
     <record id="access_church_member_read_pastor" model="ir.access">
         <field name="name">access_church_member_read_pastor</field>
         <field name="model_id" ref="iem_church_management.model_church_member"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
         <field name="operation">crud</field>
-        <field name="domain">['&amp;', ('predio_id', '=', user.partner_id.predio_id.id), ('red_id', '=', user.partner_id.red_id.id)]</field>
+        <field name="domain">['&amp;', ('predio_id', 'in', user.partner_id.predio_id.ids), ('red_id', 'in', user.partner_id.red_id.ids)]</field>
     </record>
     <record id="access_church_member_read_discipulador" model="ir.access">
         <field name="name">access_church_member_read_discipulador</field>
         <field name="model_id" ref="iem_church_management.model_church_member"/>
         <field name="group_id" ref="iem_church_management.group_iem_discipulador"/>
         <field name="operation">crud</field>
-        <field name="domain">['&amp;', '&amp;', ('predio_id', '=', user.partner_id.predio_id.id), ('red_id', '=', user.partner_id.red_id.id), ('discipulado_id', '=', user.partner_id.discipulado_id.id)]</field>
+        <field name="domain">['&amp;', '&amp;', ('predio_id', 'in', user.partner_id.predio_id.ids), ('red_id', 'in', user.partner_id.red_id.ids), ('discipulado_id', 'in', user.partner_id.discipulado_id.ids)]</field>
     </record>
     <record id="access_church_member_admin_system" model="ir.access">
         <field name="name">access_church_member_admin_system</field>
@@ -211,21 +260,21 @@
         <field name="model_id" ref="iem_church_management.model_iem_church_member_list"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
         <field name="operation">crud</field>
-        <field name="domain">['|', '|', '|', ('create_uid', '=', user.id), '&amp;', ('creator_scope_role', '=', 'admin'), ('visibility', '=', 'public'), '&amp;', ('creator_scope_role', '=', 'pastor_gobierno'), ('visibility', '=', 'public'), '|', '&amp;', ('creator_scope_role', '=', 'pastor'), ('scope_predio_id', '=', user.partner_id.predio_id.id), '&amp;', ('creator_scope_role', '=', 'discipulador'), ('scope_predio_id', '=', user.partner_id.predio_id.id)]</field>
+        <field name="domain">['|', '|', '|', '|', ('create_uid', '=', user.id), '&amp;', '&amp;', ('creator_scope_role', '=', 'admin'), ('visibility', '=', 'public'), ('predio_id', 'in', [False] + user.partner_id.predio_id.ids), '&amp;', '&amp;', ('creator_scope_role', '=', 'pastor_gobierno'), ('visibility', '=', 'public'), ('scope_predio_id', 'in', user.partner_id.predio_id.ids), '&amp;', ('creator_scope_role', '=', 'pastor'), ('scope_predio_id', 'in', user.partner_id.predio_id.ids), '&amp;', ('creator_scope_role', '=', 'discipulador'), ('scope_predio_id', 'in', user.partner_id.predio_id.ids)]</field>
     </record>
     <record id="access_iem_member_list_pastor" model="ir.access">
         <field name="name">access_iem_member_list_pastor</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_member_list"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
         <field name="operation">crud</field>
-        <field name="domain">['|', '|', '|', '|', ('create_uid', '=', user.id), '&amp;', ('creator_scope_role', '=', 'admin'), ('visibility', '=', 'public'), '&amp;', '&amp;', ('creator_scope_role', '=', 'pastor_gobierno'), ('visibility', '=', 'public'), ('scope_predio_id', '=', user.partner_id.predio_id.id), '&amp;', '&amp;', ('creator_scope_role', '=', 'pastor'), ('visibility', '=', 'public'), ('scope_predio_id', '=', user.partner_id.predio_id.id), '&amp;', ('creator_scope_role', '=', 'discipulador'), ('scope_red_id', '=', user.partner_id.red_id.id)]</field>
+        <field name="domain">['|', '|', '|', '|', ('create_uid', '=', user.id), '&amp;', '&amp;', '&amp;', ('creator_scope_role', '=', 'admin'), ('visibility', '=', 'public'), '|', ('predio_id', 'in', [False] + user.partner_id.predio_id.ids), ('red_id.pastor_id', '=', user.partner_id.id), '|', ('red_id', 'in', [False] + user.partner_id.red_id.ids), ('red_id.pastor_id', '=', user.partner_id.id), '&amp;', '&amp;', '&amp;', ('creator_scope_role', '=', 'pastor_gobierno'), ('visibility', '=', 'public'), '|', ('scope_predio_id', 'in', user.partner_id.predio_id.ids), ('red_id.pastor_id', '=', user.partner_id.id), '|', ('red_id', 'in', [False] + user.partner_id.red_id.ids), ('red_id.pastor_id', '=', user.partner_id.id), '&amp;', '&amp;', ('creator_scope_role', '=', 'pastor'), ('visibility', '=', 'public'), '|', ('scope_red_id', 'in', user.partner_id.red_id.ids), ('scope_red_id.pastor_id', '=', user.partner_id.id), '&amp;', ('creator_scope_role', '=', 'discipulador'), '|', ('scope_red_id', 'in', user.partner_id.red_id.ids), ('scope_red_id.pastor_id', '=', user.partner_id.id)]</field>
     </record>
     <record id="access_iem_member_list_discipulador" model="ir.access">
         <field name="name">access_iem_member_list_discipulador</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_member_list"/>
         <field name="group_id" ref="iem_church_management.group_iem_discipulador"/>
         <field name="operation">crud</field>
-        <field name="domain">['|', '|', '|', '|', ('create_uid', '=', user.id), '&amp;', ('creator_scope_role', '=', 'admin'), ('visibility', '=', 'public'), '&amp;', '&amp;', ('creator_scope_role', '=', 'pastor_gobierno'), ('visibility', '=', 'public'), ('scope_predio_id', '=', user.partner_id.predio_id.id), '&amp;', '&amp;', ('creator_scope_role', '=', 'pastor'), ('visibility', '=', 'public'), ('scope_red_id', '=', user.partner_id.red_id.id), '&amp;', '&amp;', ('creator_scope_role', '=', 'discipulador'), ('visibility', '=', 'public'), ('scope_red_id', '=', user.partner_id.red_id.id)]</field>
+        <field name="domain">['|', '|', '|', '|', ('create_uid', '=', user.id), '&amp;', '&amp;', '&amp;', '&amp;', ('creator_scope_role', '=', 'admin'), ('visibility', '=', 'public'), ('predio_id', 'in', [False] + user.partner_id.predio_id.ids), ('red_id', 'in', [False] + user.partner_id.red_id.ids), ('discipulado_id', 'in', [False] + user.partner_id.discipulado_id.ids), '&amp;', '&amp;', '&amp;', '&amp;', ('creator_scope_role', '=', 'pastor_gobierno'), ('visibility', '=', 'public'), ('scope_predio_id', 'in', user.partner_id.predio_id.ids), ('red_id', 'in', [False] + user.partner_id.red_id.ids), ('discipulado_id', 'in', [False] + user.partner_id.discipulado_id.ids), '&amp;', '&amp;', '&amp;', ('creator_scope_role', '=', 'pastor'), ('visibility', '=', 'public'), ('scope_red_id', 'in', user.partner_id.red_id.ids), ('discipulado_id', 'in', [False] + user.partner_id.discipulado_id.ids), '&amp;', '&amp;', ('creator_scope_role', '=', 'discipulador'), ('visibility', '=', 'public'), ('scope_discipulado_id', 'in', user.partner_id.discipulado_id.ids)]</field>
     </record>
     <record id="access_iem_member_list_system" model="ir.access">
         <field name="name">access_iem_member_list_system</field>
@@ -244,21 +293,21 @@
         <field name="model_id" ref="iem_church_management.model_iem_church_member_list_line"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
         <field name="operation">crud</field>
-        <field name="domain">['|', '|', '|', ('list_id.create_uid', '=', user.id), '&amp;', ('list_id.creator_scope_role', '=', 'admin'), ('list_id.visibility', '=', 'public'), '&amp;', ('list_id.creator_scope_role', '=', 'pastor_gobierno'), ('list_id.visibility', '=', 'public'), '|', '&amp;', ('list_id.creator_scope_role', '=', 'pastor'), ('list_id.scope_predio_id', '=', user.partner_id.predio_id.id), '&amp;', ('list_id.creator_scope_role', '=', 'discipulador'), ('list_id.scope_predio_id', '=', user.partner_id.predio_id.id)]</field>
+        <field name="domain">[('list_id', 'access', 'read'), ('member_id', 'access', 'read')]</field>
     </record>
     <record id="access_iem_member_list_line_pastor" model="ir.access">
         <field name="name">access_iem_member_list_line_pastor</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_member_list_line"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
         <field name="operation">crud</field>
-        <field name="domain">['|', '|', '|', '|', ('list_id.create_uid', '=', user.id), '&amp;', ('list_id.creator_scope_role', '=', 'admin'), ('list_id.visibility', '=', 'public'), '&amp;', '&amp;', ('list_id.creator_scope_role', '=', 'pastor_gobierno'), ('list_id.visibility', '=', 'public'), ('list_id.scope_predio_id', '=', user.partner_id.predio_id.id), '&amp;', '&amp;', ('list_id.creator_scope_role', '=', 'pastor'), ('list_id.visibility', '=', 'public'), ('list_id.scope_predio_id', '=', user.partner_id.predio_id.id), '&amp;', ('list_id.creator_scope_role', '=', 'discipulador'), ('list_id.scope_red_id', '=', user.partner_id.red_id.id)]</field>
+        <field name="domain">[('list_id', 'access', 'read'), ('member_id', 'access', 'read')]</field>
     </record>
     <record id="access_iem_member_list_line_discipulador" model="ir.access">
         <field name="name">access_iem_member_list_line_discipulador</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_member_list_line"/>
         <field name="group_id" ref="iem_church_management.group_iem_discipulador"/>
         <field name="operation">crud</field>
-        <field name="domain">['|', '|', '|', '|', ('list_id.create_uid', '=', user.id), '&amp;', ('list_id.creator_scope_role', '=', 'admin'), ('list_id.visibility', '=', 'public'), '&amp;', '&amp;', ('list_id.creator_scope_role', '=', 'pastor_gobierno'), ('list_id.visibility', '=', 'public'), ('list_id.scope_predio_id', '=', user.partner_id.predio_id.id), '&amp;', '&amp;', ('list_id.creator_scope_role', '=', 'pastor'), ('list_id.visibility', '=', 'public'), ('list_id.scope_red_id', '=', user.partner_id.red_id.id), '&amp;', '&amp;', ('list_id.creator_scope_role', '=', 'discipulador'), ('list_id.visibility', '=', 'public'), ('list_id.scope_red_id', '=', user.partner_id.red_id.id)]</field>
+        <field name="domain">[('list_id', 'access', 'read'), ('member_id', 'access', 'read')]</field>
     </record>
     <record id="access_iem_member_list_line_system" model="ir.access">
         <field name="name">access_iem_member_list_line_system</field>
@@ -307,21 +356,21 @@
         <field name="model_id" ref="iem_church_management.model_iem_church_weekly_attendance"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
         <field name="operation">crud</field>
-        <field name="domain">[('predio_id', '=', user.partner_id.predio_id.id)]</field>
+        <field name="domain">[('predio_id', 'in', user.partner_id.predio_id.ids)]</field>
     </record>
     <record id="access_iem_weekly_attendance_pastor" model="ir.access">
         <field name="name">access_iem_weekly_attendance_pastor</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_weekly_attendance"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
         <field name="operation">crud</field>
-        <field name="domain">['&amp;', ('predio_id', '=', user.partner_id.predio_id.id), ('red_id', '=', user.partner_id.red_id.id)]</field>
+        <field name="domain">['&amp;', ('predio_id', 'in', user.partner_id.predio_id.ids), ('red_id', 'in', user.partner_id.red_id.ids)]</field>
     </record>
     <record id="access_iem_weekly_attendance_discipulador" model="ir.access">
         <field name="name">access_iem_weekly_attendance_discipulador</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_weekly_attendance"/>
         <field name="group_id" ref="iem_church_management.group_iem_discipulador"/>
         <field name="operation">crud</field>
-        <field name="domain">['&amp;', '&amp;', ('predio_id', '=', user.partner_id.predio_id.id), ('red_id', '=', user.partner_id.red_id.id), ('discipulado_id', '=', user.partner_id.discipulado_id.id)]</field>
+        <field name="domain">['&amp;', '&amp;', ('predio_id', 'in', user.partner_id.predio_id.ids), ('red_id', 'in', user.partner_id.red_id.ids), ('discipulado_id', 'in', user.partner_id.discipulado_id.ids)]</field>
     </record>
     <record id="access_iem_weekly_attendance_system" model="ir.access">
         <field name="name">access_iem_weekly_attendance_system</field>
@@ -340,21 +389,21 @@
         <field name="model_id" ref="iem_church_management.model_iem_church_weekly_attendance_line"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
         <field name="operation">crud</field>
-        <field name="domain">[('attendance_id.predio_id', '=', user.partner_id.predio_id.id)]</field>
+        <field name="domain">[('attendance_id.predio_id', 'in', user.partner_id.predio_id.ids)]</field>
     </record>
     <record id="access_iem_weekly_attendance_line_pastor" model="ir.access">
         <field name="name">access_iem_weekly_attendance_line_pastor</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_weekly_attendance_line"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
         <field name="operation">crud</field>
-        <field name="domain">['&amp;', ('attendance_id.predio_id', '=', user.partner_id.predio_id.id), ('attendance_id.red_id', '=', user.partner_id.red_id.id)]</field>
+        <field name="domain">['&amp;', ('attendance_id.predio_id', 'in', user.partner_id.predio_id.ids), ('attendance_id.red_id', 'in', user.partner_id.red_id.ids)]</field>
     </record>
     <record id="access_iem_weekly_attendance_line_discipulador" model="ir.access">
         <field name="name">access_iem_weekly_attendance_line_discipulador</field>
         <field name="model_id" ref="iem_church_management.model_iem_church_weekly_attendance_line"/>
         <field name="group_id" ref="iem_church_management.group_iem_discipulador"/>
         <field name="operation">crud</field>
-        <field name="domain">['&amp;', '&amp;', ('attendance_id.predio_id', '=', user.partner_id.predio_id.id), ('attendance_id.red_id', '=', user.partner_id.red_id.id), ('attendance_id.discipulado_id', '=', user.partner_id.discipulado_id.id)]</field>
+        <field name="domain">['&amp;', '&amp;', ('attendance_id.predio_id', 'in', user.partner_id.predio_id.ids), ('attendance_id.red_id', 'in', user.partner_id.red_id.ids), ('attendance_id.discipulado_id', 'in', user.partner_id.discipulado_id.ids)]</field>
     </record>
     <record id="access_iem_weekly_attendance_line_system" model="ir.access">
         <field name="name">access_iem_weekly_attendance_line_system</field>
@@ -373,14 +422,14 @@
         <field name="model_id" ref="iem_church_management.model_iem_financial_contribution"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor_gobierno"/>
         <field name="operation">crud</field>
-        <field name="domain">[('predio_id', '=', user.partner_id.predio_id.id)]</field>
+        <field name="domain">['|', ('member_id', 'access', 'read'), '&amp;', ('member_id', '=', False), ('predio_id', 'in', user.partner_id.predio_id.ids)]</field>
     </record>
     <record id="access_iem_financial_contribution_pastor" model="ir.access">
         <field name="name">access_iem_financial_contribution_pastor</field>
         <field name="model_id" ref="iem_church_management.model_iem_financial_contribution"/>
         <field name="group_id" ref="iem_church_management.group_iem_pastor"/>
         <field name="operation">crud</field>
-        <field name="domain">['&amp;', ('predio_id', '=', user.partner_id.predio_id.id), ('red_id', '=', user.partner_id.red_id.id)]</field>
+        <field name="domain">['|', ('member_id', 'access', 'read'), '&amp;', ('member_id', '=', False), ('red_id', 'in', user.partner_id.red_id.ids)]</field>
     </record>
     <record id="access_iem_financial_contribution_system" model="ir.access">
         <field name="name">access_iem_financial_contribution_system</field>
@@ -741,5 +790,19 @@
         <field name="model_id" ref="base.model_ir_module_module"/>
         <field name="operation">crud</field>
         <field name="domain">[('id', '=', 0)] if user.has_group('base.group_user') and not (user.has_group('base.group_system') or user.has_group('iem_church_management.group_iem_admin')) else []</field>
+    </record>
+    <!-- A member's contact holds the same data as the member: only their level reads it. Users stay visible, Odoo needs them for chat and calendar. -->
+    <record id="rule_iem_member_contact_read" model="ir.access">
+        <field name="name">rule_iem_member_contact_read</field>
+        <field name="model_id" ref="base.model_res_partner"/>
+        <field name="operation">r</field>
+        <field name="domain">['|', '|', ('iem_church_member_ids', '=', False), ('user_ids', '!=', False), ('iem_church_member_ids', 'any', ['|', '|', '|', ('discipulado_id', 'in', user.partner_id.discipulado_id.ids if ((user.has_group('iem_church_management.group_iem_pastor') or user.has_group('iem_church_management.group_iem_pastor_gobierno')) or user.has_group('iem_church_management.group_iem_discipulador')) else []), ('red_id', 'in', user.partner_id.red_id.ids if (user.has_group('iem_church_management.group_iem_pastor') or user.has_group('iem_church_management.group_iem_pastor_gobierno')) else []), ('red_id.pastor_id', 'in', [user.partner_id.id] if (user.has_group('iem_church_management.group_iem_pastor') or user.has_group('iem_church_management.group_iem_pastor_gobierno')) else []), ('predio_id', 'in', user.partner_id.predio_id.ids if user.has_group('iem_church_management.group_iem_pastor_gobierno') else [])])] if user.has_group('base.group_user') and not (user.has_group('base.group_system') or user.has_group('iem_church_management.group_iem_admin')) else []</field>
+    </record>
+    <!-- Contacts of members and users are edited only from their level. -->
+    <record id="rule_iem_member_contact_edit" model="ir.access">
+        <field name="name">rule_iem_member_contact_edit</field>
+        <field name="model_id" ref="base.model_res_partner"/>
+        <field name="operation">cud</field>
+        <field name="domain">['|', '|', ('id', '=', user.partner_id.id), '&amp;', ('iem_church_member_ids', '=', False), ('user_ids', '=', False), ('iem_church_member_ids', 'any', ['|', '|', '|', ('discipulado_id', 'in', user.partner_id.discipulado_id.ids if ((user.has_group('iem_church_management.group_iem_pastor') or user.has_group('iem_church_management.group_iem_pastor_gobierno')) or user.has_group('iem_church_management.group_iem_discipulador')) else []), ('red_id', 'in', user.partner_id.red_id.ids if (user.has_group('iem_church_management.group_iem_pastor') or user.has_group('iem_church_management.group_iem_pastor_gobierno')) else []), ('red_id.pastor_id', 'in', [user.partner_id.id] if (user.has_group('iem_church_management.group_iem_pastor') or user.has_group('iem_church_management.group_iem_pastor_gobierno')) else []), ('predio_id', 'in', user.partner_id.predio_id.ids if user.has_group('iem_church_management.group_iem_pastor_gobierno') else [])])] if user.has_group('base.group_user') and not (user.has_group('base.group_system') or user.has_group('iem_church_management.group_iem_admin')) else []</field>
     </record>
 </odoo>

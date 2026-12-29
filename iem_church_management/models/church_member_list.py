@@ -249,8 +249,9 @@ class IemChurchMemberList(models.Model):
         return records
 
     def write(self, vals):
-        if self.env.context.get("allow_filter_write"):
+        if self.env.context.get("allow_filter_write") and set(vals) == {"filter_summary"}:
             return super().write(vals)
+        self._check_higher_level_list(set(vals) - {"member_line_ids", "member_line_search"})
         if "visibility" in vals:
             if not self._can_manage_visibility():
                 vals["visibility"] = "private"
@@ -266,7 +267,14 @@ class IemChurchMemberList(models.Model):
                 rec._check_scope_for_user(merged_vals)
         return super().write(vals)
 
+    def _check_higher_level_list(self, changed):
+        """A shared list of a higher level takes members from below; its own settings stay as they are."""
+        level = self._access_level_for_user(self.env.user)
+        if changed and not self.env.su and any(rec.creator_access_level > level for rec in self):
+            raise UserError(_("Esta lista es de un nivel superior al tuyo. Solo puedes agregar o quitar a tus miembros."))
+
     def unlink(self):
+        self._check_higher_level_list({"unlink"})
         if self._is_limited_discipulador():
             raise UserError(_("Los discipuladores no pueden eliminar listas."))
         return super().unlink()
@@ -342,7 +350,7 @@ class IemChurchMemberList(models.Model):
             )
 
     def _check_scope_for_user(self, vals):
-        if self.env.context.get("skip_scope_check"):
+        if self.env.su:
             return
         user = self.env.user
         if user.has_group("iem_church_management.group_iem_admin") or user.has_group("base.group_system"):
@@ -679,7 +687,8 @@ class IemChurchMemberListLine(models.Model):
                 incoming_by_list.setdefault(list_id, set()).add(member_id)
 
         for list_id, member_ids in incoming_by_list.items():
-            list_rec = self.env["iem.church.member.list"].browse(list_id).exists()
+            # sudo: members of other scopes, hidden from the user, take up vacancies too.
+            list_rec = self.env["iem.church.member.list"].sudo().browse(list_id).exists()
             if list_rec.vacancies > 0:
                 list_rec._serialize_vacancy_check()
             existing_member_ids = set(list_rec.member_line_ids.mapped("member_id").ids) if list_rec else set()
@@ -691,7 +700,7 @@ class IemChurchMemberListLine(models.Model):
                 raise UserError(_("Vacantes agotadas."))
 
     def _check_vacancies_for_write(self, vals):
-        target_list = self.env["iem.church.member.list"].browse(vals.get("list_id")).exists()
+        target_list = self.env["iem.church.member.list"].sudo().browse(vals.get("list_id")).exists()
         if not target_list or target_list.vacancies <= 0:
             return
         target_list._serialize_vacancy_check()
@@ -740,30 +749,8 @@ class IemChurchMemberListLine(models.Model):
 
     @api.model
     def _check_member_scope(self, member, list_rec):
-        if not member or not list_rec:
+        if not member or not list_rec or self.env.su:
             return
-
-        user = self.env.user
-        partner = user.partner_id
-        if user.has_group("iem_church_management.group_iem_admin") or user.has_group("base.group_system"):
-            return
-
-        if user.has_group("iem_church_management.group_iem_discipulador"):
-            if partner.discipulado_id and member.discipulado_id != partner.discipulado_id:
-                raise UserError(
-                    _("Como discipulador solo puedes agregar o modificar miembros de tu discipulado.")
-                )
-            return
-
-        if user.has_group("iem_church_management.group_iem_pastor"):
-            if partner.red_id and member.red_id != partner.red_id:
-                raise UserError(
-                    _("Como obrero o pastor solo puedes agregar o modificar miembros de tu red.")
-                )
-            return
-
-        if user.has_group("iem_church_management.group_iem_pastor_gobierno"):
-            if partner.predio_id and member.predio_id != partner.predio_id:
-                raise UserError(
-                    _("Como pastor de gobierno solo puedes agregar o modificar miembros de tu predio.")
-                )
+        scope = {field: member.sudo()[field].id for field in ("predio_id", "red_id", "discipulado_id")}
+        if not self.env.user._iem_in_scope(scope):
+            raise UserError(_("Solo puedes agregar o modificar miembros de tu predio, red o discipulado."))

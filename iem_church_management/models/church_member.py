@@ -11,6 +11,8 @@ from odoo.exceptions import AccessError, ValidationError, UserError
 from odoo.fields import Domain
 from odoo.tools.sql import escape_psql
 
+from .res_partner import SCOPE_FIELDS
+
 # Access level each position grants, on the scale of _access_level_for_user.
 POSITION_LEVELS = {"pastor_gobierno": 3, "pastor": 2, "obrero": 2, "discipulador": 1}
 # Positions a visitor may not choose on the public registration form.
@@ -236,18 +238,6 @@ class ChurchMember(models.Model):
             if not (member.first_name or "").strip() or not (member.last_name or "").strip():
                 raise ValidationError(_("Nombre y Apellido son obligatorios."))
 
-    def _scope_error_action(self, errors):
-        return {
-            "type": "ir.actions.client",
-            "tag": "display_notification",
-            "params": {
-                "title": "Proceso con observaciones",
-                "message": "\n".join(["Errores:"] + errors),
-                "type": "danger",
-                "sticky": False,
-            },
-        }
-
     def _member_list_scope_domain(self):
         list_id = self.env.context.get("member_list_scope_id") or self.env.context.get("default_list_id")
         if not list_id:
@@ -271,50 +261,41 @@ class ChurchMember(models.Model):
             bypass_access=bypass_access,
         )
 
-    def _check_scope_for_user(self, vals=None):
-        if self.env.context.get("skip_scope_check"):
-            return
-        user = self.env.user
-        if user.has_group("iem_church_management.group_iem_admin") or user.has_group("base.group_system"):
-            return
-        partner = user.partner_id
-        target_predio = vals.get("predio_id") if vals else self.predio_id.id
-        target_red = vals.get("red_id") if vals else self.red_id.id
-        target_discipulado = vals.get("discipulado_id") if vals else self.discipulado_id.id
-        message = _("No tienes permiso para agregar registros fuera de tu ámbito (Predio, Red, Discipulado).")
+    def _check_scope_for_user(self, vals):
+        """New members are registered inside the user's own scope."""
+        if not self.env.su and not self.env.user._iem_in_scope(vals):
+            raise UserError(_("No tienes permiso para agregar registros fuera de tu ámbito (Predio, Red, Discipulado)."))
 
-        if user.has_group("iem_church_management.group_iem_pastor_gobierno"):
-            if not target_predio:
-                raise UserError(message)
-            if partner.predio_id and target_predio and partner.predio_id.id != target_predio:
-                raise UserError(message)
-        elif user.has_group("iem_church_management.group_iem_pastor"):
-            if not target_predio or not target_red:
-                raise UserError(message)
-            if (
-                (partner.predio_id and target_predio and partner.predio_id.id != target_predio)
-                or (partner.red_id and target_red and partner.red_id.id != target_red)
-            ):
-                raise UserError(message)
-        elif user.has_group("iem_church_management.group_iem_discipulador"):
-            if not target_predio or not target_red or not target_discipulado:
-                raise UserError(message)
-            if (
-                (partner.predio_id and target_predio and partner.predio_id.id != target_predio)
-                or (partner.red_id and target_red and partner.red_id.id != target_red)
-                or (partner.discipulado_id and target_discipulado and partner.discipulado_id.id != target_discipulado)
-            ):
-                raise UserError(message)
-
-    @api.onchange("predio_id", "red_id", "discipulado_id")
-    def _onchange_scope_notification(self):
-        user = self.env.user
-        if not user.has_group("iem_church_management.group_iem_discipulador"):
+    def _check_destination(self, vals):
+        """A member can be handed over to any other place, but not left without one."""
+        level = self._user_access_level(self.env.user)
+        if self.env.su or level >= 4:
             return
-        if not self.discipulado_id:
-            return self._scope_error_action(
-                [_("No tienes permiso para agregar registros fuera de tu ámbito (Predio, Red, Discipulado).")]
-            )
+        required = ["predio_id", "red_id", "discipulado_id"][: {3: 1, 2: 2}.get(level, 3)]
+        if not all(vals[field] for field in required):
+            labels = ", ".join(self._fields[field].string for field in required)
+            raise UserError(_("Para mover a un miembro, elige su destino: %s.", labels))
+
+    def _hand_over(self):
+        """Tell the user which members just left their scope.
+
+        They stay readable until this request ends, so the form that saved the
+        change can show the result instead of an access error.
+        """
+        leaving = self - self._filtered_access("write")
+        if not leaving:
+            return
+        self.env._add_to_access_cache(leaving)
+        self.env._add_to_access_cache(leaving.sudo().partner_id.sudo(False))
+        for member in leaving.sudo():
+            self.env.user._bus_send("simple_notification", {
+                "type": "success",
+                "title": _("Miembro trasladado"),
+                "message": _("%(member)s pasó a %(place)s. Ya no lo verás en tus listados.") % {
+                    "member": member.name,
+                    "place": (member.discipulado_id or member.red_id or member.predio_id).display_name,
+                },
+            })
 
     @api.onchange("predio_id")
     def _onchange_predio_id_reset_structure(self):
@@ -368,7 +349,7 @@ class ChurchMember(models.Model):
             )
             vat = (vals.get("iem_document_number") or "").strip()
             if identification_type and vat:
-                existing_partner = self.env["res.partner"].search(
+                existing_partner = self.env["res.partner"].sudo().search(
                     [
                         ("iem_identification_type_id", "=", identification_type_id),
                         ("iem_document_number", "=", vat),
@@ -412,7 +393,9 @@ class ChurchMember(models.Model):
                     "red_id": vals.get("red_id", member.red_id.id),
                     "discipulado_id": vals.get("discipulado_id", member.discipulado_id.id),
                 }
-                member._check_scope_for_user(merged)
+                member._check_destination(merged)
+            if not self.env.su:
+                self.partner_id._check_scope_change_allowed()
         if "iem_document_number" in vals or "iem_identification_type_id" in vals:
             for member in self:
                 identification_type_id = vals.get(
@@ -421,7 +404,7 @@ class ChurchMember(models.Model):
                 )
                 vat = (vals.get("iem_document_number") or member.iem_document_number or "").strip()
                 if identification_type_id and vat:
-                    existing_partner = self.env["res.partner"].search(
+                    existing_partner = self.env["res.partner"].sudo().search(
                         [
                             ("iem_identification_type_id", "=", identification_type_id),
                             ("iem_document_number", "=", vat),
@@ -438,14 +421,15 @@ class ChurchMember(models.Model):
                         )
         sync_groups = "current_position" in vals or "partner_id" in vals
         res = super().write(vals)
+        # The member may have just left the user's scope: what was checked above is finished with sudo.
         partner_sync_fields = {"predio_id", "red_id", "discipulado_id", "celula_id", "membership_date"}
         if partner_sync_fields & set(vals.keys()):
             for member in self:
                 partner_vals = {k: vals[k] for k in partner_sync_fields if k in vals}
                 if partner_vals:
-                    member.partner_id.write(partner_vals)
+                    member.sudo().partner_id.write(partner_vals)
         if {"first_name", "last_name", "name"} & set(vals.keys()):
-            for member in self:
+            for member in self.sudo():
                 if member._needs_member_code_refresh():
                     member.member_code = member._generate_member_code(
                         member.first_name or member.name,
@@ -453,6 +437,8 @@ class ChurchMember(models.Model):
                     )
         if sync_groups:
             self._sync_linked_user_groups_from_position()
+        if SCOPE_FIELDS & vals.keys() and not self.env.su:
+            self._hand_over()
         return res
 
     @api.constrains("predio_id", "red_id", "discipulado_id", "celula_id")
@@ -549,7 +535,7 @@ class ChurchMember(models.Model):
 
     def _find_duplicate_document_partner(self):
         self.ensure_one()
-        return self.env["res.partner"].search(
+        return self.env["res.partner"].sudo().search(
             [
                 ("iem_identification_type_id", "=", self.iem_identification_type_id.id),
                 ("iem_document_number", "=", (self.iem_document_number or "").strip()),

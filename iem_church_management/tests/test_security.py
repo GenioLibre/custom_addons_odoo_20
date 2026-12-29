@@ -235,6 +235,103 @@ class TestChurchSecurity(IemScopeMixin, TransactionCase):
 
 
 @tagged("post_install", "-at_install")
+class TestChurchLevels(IemScopeMixin, TransactionCase):
+    """Each user sees and changes only their level, and may hand members over to another place."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._setup_scope()
+        cls.pastor, cls.pastor_member = cls._user("pastor", "group_iem_pastor", "pastor")
+        cls.discipulador, _member = cls._user("disc", "group_iem_discipulador", "discipulador")
+        cls.other_red = cls.env["iem.church.red"].create({"name": "Otra red", "predio_id": cls.other_predio.id})
+        cls.other_discipulado = cls.env["iem.church.discipulado"].create(
+            {"name": "Otro discipulado", "red_id": cls.other_red.id}
+        )
+        cls.other_scope = {
+            "predio_id": cls.other_predio.id, "red_id": cls.other_red.id, "discipulado_id": cls.other_discipulado.id,
+        }
+        Member = cls.env["church.member"]
+        cls.mine = Member.create({"first_name": "Mío", "last_name": "Prueba", **cls.scope})
+        cls.foreign = Member.create({"first_name": "Ajeno", "last_name": "Prueba", **cls.other_scope})
+        tithe = cls.env["iem.financial.contribution.type"].create({"name": "Diezmo de prueba"})
+        cls.contributions = cls.env["iem.financial.contribution"].create([
+            {"member_id": member.id, "contribution_type_id": tithe.id, "amount": 10} for member in (cls.mine, cls.foreign)
+        ])
+        cls.shared_list = cls.env["iem.church.member.list"].create({"name": "Lista general", "visibility": "public"})
+        cls.lines = cls.env["iem.church.member.list.line"].create([
+            {"list_id": cls.shared_list.id, "member_id": member.id} for member in (cls.mine, cls.foreign)
+        ])
+
+    def _visible(self, records, user):
+        return records.with_user(user).search([("id", "in", records.ids)], order="id").with_env(self.env)
+
+    def test_only_own_level_is_visible(self):
+        both = self.mine | self.foreign
+        for user in (self.pastor, self.discipulador):
+            self.assertEqual(self._visible(both, user), self.mine)
+            self.assertEqual(self._visible(both.partner_id, user), self.mine.partner_id)
+            self.assertEqual(self._visible(self.lines, user), self.lines[0])
+        self.assertEqual(self._visible(self.contributions, self.pastor), self.contributions[0])
+
+    def test_other_levels_cannot_be_changed(self):
+        with self.assertRaises(AccessError):
+            self.foreign.partner_id.with_user(self.pastor).iem_mobile = "1"
+        with self.assertRaises(AccessError):
+            self.other_red.with_user(self.pastor).name = "Cambiada"
+        with self.assertRaises(AccessError):
+            self.pastor.partner_id.with_user(self.discipulador).email = "otro@example.com"
+        with self.assertRaises(UserError):
+            self.shared_list.with_user(self.pastor).name = "Cambiada"
+        with self.assertRaises(UserError):
+            self.shared_list.with_user(self.pastor).unlink()
+
+    def test_scope_check_ignores_client_context(self):
+        Member = self.env["church.member"].with_user(self.pastor).with_context(skip_scope_check=True)
+        with self.assertRaises(UserError):
+            Member.create({"first_name": "Nuevo", "last_name": "Prueba", **self.other_scope})
+
+    def test_hand_over_to_another_red(self):
+        for user in (self.pastor, self.discipulador):
+            member = self._member("Viajero")
+            result = member.with_user(user).web_save(self.other_scope, {"red_id": {}})
+            self.assertEqual(result[0]["red_id"], self.other_red.id)
+            self.env.invalidate_all()
+            self.assertEqual(member.partner_id.red_id, self.other_red)
+            self.assertFalse(self._visible(member, user))
+        self.mine.with_user(self.pastor).write(self.other_scope)
+        self.env.invalidate_all()
+        self.assertFalse(self._visible(self.contributions, self.pastor))
+        self.assertFalse(self._visible(self.lines, self.pastor))
+
+    def test_hand_over_needs_a_destination(self):
+        with self.assertRaises(UserError):
+            self.mine.with_user(self.pastor).write({"red_id": False, "discipulado_id": False})
+
+    def test_user_moved_to_another_red(self):
+        both = self.mine | self.foreign
+        self.assertEqual(self._visible(both, self.pastor), self.mine)
+        self.pastor_member.write(self.other_scope)
+        self.env.invalidate_all()
+        self.assertEqual(self._visible(both, self.pastor), self.foreign)
+
+    def test_pastor_without_red_sees_nobody(self):
+        self.env["church.member"].create({"first_name": "Suelto", "last_name": "Prueba"})
+        user = new_test_user(
+            self.env, login="sinred", groups="base.group_user,iem_church_management.group_iem_pastor"
+        )
+        self.assertFalse(self.env["church.member"].with_user(user).search([]))
+
+    def test_hidden_members_take_up_vacancies(self):
+        self.shared_list.vacancies = 2
+        member = self._member("Nuevo")
+        with self.assertRaises(UserError):
+            self.env["iem.church.member.list.line"].with_user(self.pastor).create(
+                {"list_id": self.shared_list.id, "member_id": member.id}
+            )
+
+
+@tagged("post_install", "-at_install")
 class TestPublicForms(IemScopeMixin, HttpCase):
     @classmethod
     def setUpClass(cls):
