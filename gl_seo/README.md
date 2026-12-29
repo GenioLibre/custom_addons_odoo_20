@@ -108,6 +108,19 @@ Se aplica a mano en WordPress. Las reglas avisan de saltos de nivel (H2 → H4) 
 Una página no se vuelve a analizar hasta que cambie su contenido o pasen los *días sin tocar*.
 Botón **Analizar con IA** en la página (o en la lista, hasta 20) para hacerlo al momento.
 
+## Solución de un problema con IA
+
+Abre un problema (Auditoría > Problemas) y pulsa **Pedir solución a la IA**. Una sola consulta al modelo potente
+(unas pocas cientos de neuronas en Cloudflare) devuelve:
+
+- **Para copiar y pegar**: el texto final (descripción de producto, párrafo, sección) o el código técnico
+  (JSON-LD, robots, CSS), con botón de copiar. Los datos que no están en la web salen como `[COMPLETAR: ...]`
+  y se listan aparte: la IA no inventa material, medidas, precios ni plazos.
+- **Dónde** y **Pasos**: la ruta en WordPress según el tema, el constructor (WPBakery, Elementor, Divi,
+  Gutenberg, detectado en el rastreo), el plugin SEO y si es producto de WooCommerce.
+
+Marca **Ya lo hice** al terminar. Con *Habilitar copiar prompts* también sale la pestaña de IA manual.
+
 ## Oportunidades de Search Console
 Sin IA y con los datos que ya se descargan (búsquedas × páginas de los últimos 28 días y los 28 anteriores),
 cada página de contenido recibe problemas de origen *Search Console*. No restan puntuación: son mejoras.

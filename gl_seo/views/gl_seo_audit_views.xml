@@ -63,6 +63,9 @@
                                     <field name="message"/>
                                     <field name="recommendation"/>
                                     <field name="fixable"/>
+                                    <field name="fix_type" string="Solución" widget="badge" decoration-success="fix_done"
+                                           optional="show"/>
+                                    <field name="fix_done" optional="show"/>
                                 </list>
                             </field>
                         </page>
@@ -75,6 +78,75 @@
                     </notebook>
                 </sheet>
                 <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_gl_seo_issue_form" model="ir.ui.view">
+        <field name="name">gl.seo.issue.form</field>
+        <field name="model">gl.seo.issue</field>
+        <field name="arch" type="xml">
+            <form create="false" class="gl_seo_form">
+                <header>
+                    <button name="action_ai_fix" type="object" icon="auto_awesome" class="btn-primary"
+                            string="Pedir solución a la IA" invisible="fix_date"/>
+                    <button name="action_ai_fix" type="object" icon="refresh"
+                            string="Pedir otra solución" invisible="not fix_date"
+                            confirm="Se reemplaza la solución actual. ¿Seguir?"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="website_id"/>
+                            <field name="page_id"/>
+                            <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
+                                   decoration-warning="severity == 'medium'"/>
+                            <field name="source"/>
+                        </group>
+                        <group>
+                            <field name="message"/>
+                            <field name="recommendation"/>
+                            <field name="code" groups="gl_seo.group_gl_seo_manager"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Solución" name="fix">
+                            <div class="alert alert-info" role="alert" invisible="fix_date">
+                                Pulsa <strong>Pedir solución a la IA</strong>: te dará el texto listo para copiar y pegar
+                                o los pasos exactos para hacer el cambio en WordPress. Es una sola consulta (cuenta para
+                                el límite diario de la IA).
+                            </div>
+                            <group invisible="not fix_date">
+                                <field name="fix_type" widget="badge"/>
+                                <field name="fix_summary"/>
+                                <field name="fix_where"/>
+                                <field name="fix_steps"/>
+                            </group>
+                            <div invisible="not fix_missing" class="alert alert-warning" role="alert">
+                                <strong>Antes de pegar, completa estos datos</strong> (en el texto salen como [COMPLETAR: ...]):
+                                <field name="fix_missing" nolabel="1"/>
+                            </div>
+                            <group invisible="not fix_content" string="Para copiar y pegar">
+                                <field name="fix_content" nolabel="1" colspan="2" widget="CopyClipboardText"/>
+                            </group>
+                            <group invisible="not fix_date">
+                                <field name="fix_done"/>
+                                <field name="fix_date"/>
+                            </group>
+                        </page>
+                        <page string="IA manual (temporal)" name="manual" invisible="not manual_ai_enabled">
+                            <p class="text-muted">Copia el prompt, pégalo en un chat (ChatGPT, DeepSeek...), pega aquí
+                                la respuesta y pulsa <strong>Procesar respuesta</strong>. No gasta neuronas.</p>
+                            <button name="action_fix_prompt" type="object" string="Generar prompt" icon="description"/>
+                            <group>
+                                <field name="fix_prompt" widget="CopyClipboardText" class="font-monospace" invisible="not fix_prompt"/>
+                                <field name="fix_response" invisible="not fix_prompt"/>
+                            </group>
+                            <button name="action_fix_apply" type="object" string="Procesar respuesta" class="btn-primary"
+                                    icon="check" invisible="not fix_prompt"/>
+                        </page>
+                    </notebook>
+                </sheet>
             </form>
         </field>
     </record>

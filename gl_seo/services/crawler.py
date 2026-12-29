@@ -215,6 +215,7 @@ class Crawler:
             'og_title_count': len(doc.xpath('//meta[@property="og:title"]')),
             'og_desc_count': len(doc.xpath('//meta[@property="og:description"]')),
             'theme': theme_name(doc),
+            'builder': builder_name(r.text),
             'og_image': first('//meta[@property="og:image"]/@content'),
             'lang': first('//html/@lang'),
             'hreflang_count': len(doc.xpath('//link[@rel="alternate"][@hreflang]')),
@@ -235,6 +236,22 @@ class Crawler:
             'content_hash': hashlib.sha1(text.encode('utf-8', 'ignore')).hexdigest(),
         })
         return data
+
+
+BUILDERS = (  # (nombre, señal en el HTML)
+    ('WPBakery', re.compile(r'js_composer|\bvc_row\b|wpb_wrapper', re.I)),
+    ('Elementor', re.compile(r'elementor-element|/plugins/elementor/', re.I)),
+    ('Divi', re.compile(r'et_pb_section|/themes/Divi/', re.I)),
+    ('Gutenberg', re.compile(r'wp-block-', re.I)),
+)
+
+
+def builder_name(text):
+    """Constructor de páginas que se usó (para decir dónde editar). Gutenberg solo si no hay otro."""
+    for name, rx in BUILDERS:
+        if rx.search(text or ''):
+            return name
+    return ''
 
 
 THEME_RE = re.compile(r'/wp-content/themes/([a-z0-9_-]+)/', re.I)

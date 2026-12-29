@@ -234,6 +234,10 @@ class AiClient:
             return self._chat([{'role': 'user', 'content': content}], tier='cheap', max_tokens=120)
         return self._chat([{'role': 'user', 'content': instr}], tier='cheap', max_tokens=120)
 
+    def issue_fix(self, ctx):
+        """Modelo potente. Solución lista para un problema: texto para pegar o pasos exactos."""
+        return self._chat([{'role': 'user', 'content': issue_fix_prompt(ctx)}], tier='strong', max_tokens=2200)
+
     def llms_txt(self, ctx):
         prompt = (
             "Genera el contenido de un archivo /llms.txt (formato markdown de llmstxt.org) para esta web: "
@@ -322,6 +326,44 @@ def page_audit_prompt(ctx, with_meta=False):
         )
         prompt = prompt.replace("Contexto:\n", extra + "Contexto:\n", 1)
     return prompt
+
+
+def issue_fix_prompt(ctx):
+    """Prompt para resolver UN problema: lo que alguien sin conocimientos técnicos pueda copiar y seguir."""
+    return (
+        "Resuelve este problema SEO de una web para que una persona sin conocimientos técnicos solo tenga que "
+        "copiar y pegar, o seguir pasos. Datos en 'problema', la página en 'pagina' y la web en 'sitio' "
+        "(tema, constructor de páginas, plugin SEO, si es tienda WooCommerce).\n"
+        "Reglas:\n"
+        "- tipo: 'texto' si la solución es escribir o reescribir contenido; 'tecnico' si es un ajuste de "
+        "WordPress, tema, plugin, servidor o código; 'mixto' si son ambos.\n"
+        "- contenido: el texto FINAL listo para pegar, en el idioma de la web, con el formato que se pegará "
+        "(párrafos, viñetas con '- ', títulos con '## ' si van como H2). Si es técnico y hace falta código "
+        "(JSON-LD, CSS, .htaccess, robots...), pon aquí el código completo. Vacío si no hay nada que pegar.\n"
+        "- Usa SOLO datos que estén en el contexto (texto, negocio, búsquedas). Si falta un dato necesario "
+        "(material, medidas, gramaje, precio, plazos, garantía...), escribe un hueco [COMPLETAR: qué dato] "
+        "en vez de inventarlo, y lístalo en 'datos_faltantes'.\n"
+        "- Si es texto para una página, mantén lo que ya está bien del texto actual y mejóralo; usa de forma "
+        "natural las búsquedas reales de Search Console. Sin relleno ni frases genéricas.\n"
+        "- donde: ruta exacta en el panel de WordPress según el sitio, por ejemplo 'WordPress > Productos > "
+        "Editar \"Camiseta manga larga\" > Descripción del producto' o 'Apariencia > Opciones del tema > ...'. "
+        "Si hay constructor (WPBakery, Elementor, Divi), di en qué elemento del constructor va. Si es una "
+        "opción del tema o de un plugin, nombra el menú. Si no estás seguro de un menú exacto, dilo.\n"
+        "- pasos: lista numerada corta (máximo 8), una acción por paso, incluyendo guardar o actualizar y "
+        "cómo comprobar el resultado.\n"
+        "- Si el problema no se puede resolver desde WordPress (hosting, Google, diseño), dilo en 'pasos' y "
+        "explica a quién pedírselo.\n"
+        "- %s\n"
+        'Formato: {"tipo": "texto|tecnico|mixto", "resumen": "", "donde": "", "pasos": [""], '
+        '"contenido": "", "datos_faltantes": [""], "notas": ""}\n'
+        "Contexto:\n%%s" % DEPRECATED_SIGNALS
+    ) % json.dumps(ctx, ensure_ascii=False)
+
+
+def manual_issue_prompt(ctx):
+    """Igual que issue_fix pero para pegar en un chat."""
+    return (SYSTEM + "\n\n" + issue_fix_prompt(ctx) +
+            "\n\nResponde SOLO con el objeto JSON, sin explicaciones ni bloques de código.")
 
 
 def manual_page_prompt(ctx):

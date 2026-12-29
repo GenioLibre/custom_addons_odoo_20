@@ -1,5 +1,10 @@
 # -*- coding: utf-8 -*-
+import json
+
 from odoo import api, fields, models
+from odoo.exceptions import UserError
+
+from ..services.ai_client import AiError, manual_issue_prompt, parse_json
 
 
 class GlSeoAudit(models.Model):
@@ -77,6 +82,102 @@ class GlSeoIssue(models.Model):
     fixable = fields.Boolean(string='Automatizable')
     source = fields.Selection([('rules', 'Reglas'), ('gsc', 'Search Console'), ('ai', 'IA')], string='Origen', default='rules',
                               required=True, index=True)
+    # Solución lista para aplicar (IA): texto para copiar o pasos a seguir
+    fix_type = fields.Selection([('texto', 'Texto para pegar'), ('tecnico', 'Cambio técnico'), ('mixto', 'Texto y cambio técnico')],
+                                string='Tipo de solución', readonly=True, copy=False)
+    fix_summary = fields.Text(string='Qué hacer', readonly=True, copy=False)
+    fix_where = fields.Text(string='Dónde', readonly=True, copy=False)
+    fix_steps = fields.Text(string='Pasos', readonly=True, copy=False)
+    fix_content = fields.Text(string='Para copiar y pegar', readonly=True, copy=False)
+    fix_missing = fields.Text(string='Datos que debes completar', readonly=True, copy=False)
+    fix_date = fields.Datetime(string='Solución pedida', readonly=True, copy=False)
+    fix_done = fields.Boolean(string='Ya lo hice', copy=False)
+    manual_ai_enabled = fields.Boolean(compute='_compute_manual_ai_enabled')
+    fix_prompt = fields.Text(string='Prompt', readonly=True, copy=False)
+    fix_response = fields.Text(string='Respuesta', copy=False,
+                               help='Pega aquí el JSON que devolvió el chat y pulsa "Procesar respuesta".')
+
+    def _compute_manual_ai_enabled(self):
+        enabled = (self.env['ir.config_parameter'].sudo().get_str('gl_seo.manual_ai') or '').lower() in ('true', '1')
+        for rec in self:
+            rec.manual_ai_enabled = enabled
+
+    # ------------------------------------------------------------------ solución con IA
+    def _fix_ctx(self):
+        """Contexto para resolver este problema: el problema, la página (si hay) y cómo está hecha la web."""
+        self.ensure_one()
+        site = self.website_id
+        ctx = {'problema': {'mensaje': self.message, 'recomendacion': self.recommendation or '',
+                            'codigo': self.code, 'gravedad': self.severity, 'origen': self.source}}
+        sitio = dict(site._business_ctx(), url=site.url,
+                     plugin_seo=dict(site._fields['seo_plugin'].selection).get(site.seo_plugin) or 'desconocido')
+        if self.page_id:
+            page = self.page_id
+            raw = json.loads(page.raw_data or '{}')
+            sitio.update(tema=raw.get('theme') or 'desconocido', constructor=raw.get('builder') or 'desconocido')
+            full = site._page_audit_ctx(page, self.audit_id, biz={})
+            full.pop('problemas_detectados_por_reglas', None)
+            ctx['pagina'] = dict(full, tipo_wordpress=page.wp_type or '',
+                                 es_producto_woocommerce='/producto/' in (page.url or '') or page.wp_type == 'product')
+        else:
+            first = site.page_ids.filtered(lambda p: p.raw_data)[:1]
+            raw = json.loads(first.raw_data or '{}') if first else {}
+            sitio.update(tema=raw.get('theme') or 'desconocido', constructor=raw.get('builder') or 'desconocido')
+        ctx['sitio'] = sitio
+        return ctx
+
+    def _apply_fix(self, res):
+        if not isinstance(res, dict):
+            raise UserError(self.env._('La respuesta debe ser un objeto JSON { ... }.'))
+
+        def lines(value):
+            if isinstance(value, list):
+                return [str(v).strip() for v in value if str(v).strip()]
+            return [value.strip()] if isinstance(value, str) and value.strip() else []
+
+        steps = lines(res.get('pasos'))
+        steps = '\n'.join(s if s[:2].rstrip('.').isdigit() else '%s. %s' % (i, s) for i, s in enumerate(steps, 1))
+        notes = (res.get('notas') or '').strip()
+        if notes:
+            steps = (steps + '\n\nNota: ' + notes).strip()
+        self.write({
+            'fix_type': res.get('tipo') if res.get('tipo') in ('texto', 'tecnico', 'mixto') else 'tecnico',
+            'fix_summary': (res.get('resumen') or '').strip(),
+            'fix_where': (res.get('donde') or '').strip(),
+            'fix_steps': steps,
+            'fix_content': (res.get('contenido') or '').strip(),
+            'fix_missing': '\n'.join('- ' + m for m in lines(res.get('datos_faltantes'))),
+            'fix_date': fields.Datetime.now(), 'fix_done': False,
+        })
+
+    def action_ai_fix(self):
+        """Pide a la IA la solución lista: texto para pegar o pasos exactos."""
+        for issue in self:
+            site = issue.website_id
+            ai = site._get_ai_client()
+            try:
+                res = ai.issue_fix(issue._fix_ctx())
+            except AiError as e:
+                site._ai_budget_notify(ai)
+                raise UserError(str(e))
+            issue._apply_fix(res)
+        return True
+
+    def action_fix_prompt(self):
+        for issue in self:
+            issue.write({'fix_prompt': manual_issue_prompt(issue._fix_ctx()), 'fix_response': False})
+        return True
+
+    def action_fix_apply(self):
+        self.ensure_one()
+        if not (self.fix_response or '').strip():
+            raise UserError(self.env._('Pega primero la respuesta del chat en el campo "Respuesta".'))
+        try:
+            res = parse_json(self.fix_response)
+        except AiError as e:
+            raise UserError(self.env._('La respuesta no es un JSON válido. Copia solo el objeto { ... }.\n%s', e))
+        self._apply_fix(res)
+        return True
 
     @api.depends('severity')
     def _compute_severity_order(self):
