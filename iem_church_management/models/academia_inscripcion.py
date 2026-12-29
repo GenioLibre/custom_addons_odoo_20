@@ -1,5 +1,5 @@
 from odoo import _, api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 
 
 class AcademiaInscripcion(models.Model):
@@ -78,12 +78,19 @@ class AcademiaInscripcion(models.Model):
 
     @api.constrains("capacity", "line_ids")
     def _check_capacity(self):
-        for rec in self:
+        # sudo: students of other redes, hidden from the user, take up places too.
+        for rec in self.sudo():
             if rec.capacity and len(rec.line_ids) > rec.capacity:
                 raise ValidationError(
                     _("No hay cupos disponibles: %(enrolled)s inscritos para %(capacity)s cupos.")
                     % {"enrolled": len(rec.line_ids), "capacity": rec.capacity}
                 )
+
+    def unlink(self):
+        # Deleting it takes every student along, also those the user cannot see.
+        if any(len(rec.sudo().line_ids) != len(rec.line_ids) for rec in self):
+            raise UserError(_("No puedes eliminar este registro: tiene alumnos de otras redes."))
+        return super().unlink()
 
     def action_close_enrollment(self):
         for rec in self:

@@ -322,6 +322,33 @@ class TestChurchLevels(IemScopeMixin, TransactionCase):
         )
         self.assertFalse(self.env["church.member"].with_user(user).search([]))
 
+    def test_academy_shows_only_own_students(self):
+        curso = self.env["academia.cursos"].create({"name": "Curso de prueba"})
+        materia = self.env["academia.materia"].create({"name": "Materia", "curso_id": curso.id})
+        clase = self.env["academia.materia.clase"].create({"name": "Clase 1", "materia_id": materia.id})
+        inscripcion = self.env["academia.inscripcion"].create({
+            "name": "Ciclo de prueba", "curso_id": curso.id, "amount": 0, "capacity": 2,
+            "line_ids": [(0, 0, {"member_id": member.id}) for member in (self.mine, self.foreign)],
+        })
+        as_pastor = inscripcion.with_user(self.pastor)
+        self.env.invalidate_all()
+        self.assertEqual(as_pastor.line_ids.member_id, self.mine)
+        self.assertEqual(self._visible(inscripcion.line_ids, self.pastor).member_id, self.mine)
+        with self.assertRaises(ValidationError):
+            as_pastor.write({"line_ids": [(0, 0, {"member_id": self._member("Tercero").id})]})
+        with self.assertRaises(UserError):
+            as_pastor.unlink()
+        as_pastor.action_close_enrollment()
+        asistencia = self.env["academia.asistencia"].with_user(self.pastor).create(
+            {"inscripcion_id": inscripcion.id, "materia_id": materia.id, "clase_id": clase.id}
+        )
+        self.env.invalidate_all()
+        self.assertEqual(asistencia.sudo().line_ids.member_id, self.mine | self.foreign)
+        self.assertEqual(self._visible(asistencia.sudo().line_ids, self.pastor).member_id, self.mine)
+        asistencia.line_ids.present = True
+        with self.assertRaises(UserError):
+            asistencia.unlink()
+
     def test_hidden_members_take_up_vacancies(self):
         self.shared_list.vacancies = 2
         member = self._member("Nuevo")

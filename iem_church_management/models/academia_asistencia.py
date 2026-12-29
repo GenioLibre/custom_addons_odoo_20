@@ -1,5 +1,5 @@
 from odoo import _, api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 
 
 class AcademiaAsistencia(models.Model):
@@ -87,7 +87,8 @@ class AcademiaAsistencia(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)
-        for rec in records:
+        # sudo: the class roster has every student, also those of redes the user cannot see.
+        for rec in records.sudo():
             if not rec.name:
                 rec.name = _("%s - %s - %s") % (
                     rec.curso_id.name,
@@ -109,6 +110,12 @@ class AcademiaAsistencia(models.Model):
                 rec.write({"line_ids": lines})
 
         return records
+
+    def unlink(self):
+        # Deleting it takes every student along, also those the user cannot see.
+        if any(len(rec.sudo().line_ids) != len(rec.line_ids) for rec in self):
+            raise UserError(_("No puedes eliminar este registro: tiene alumnos de otras redes."))
+        return super().unlink()
 
 
 class AcademiaAsistenciaLine(models.Model):
