@@ -33,8 +33,8 @@ HISTORY_DAYS = {"facebook": 365, "instagram": 90, "linkedin": 360, "tiktok": 1}
 CHUNK_DAYS = {"facebook": 85, "instagram": 10, "linkedin": 85, "tiktok": 1}
 # Las redes ajustan los números recientes: un día se da por cerrado a los 3 días.
 SETTLE_DAYS = 3
-# Noches sin guardar que se toleran al buscar los seguidores del cierre de un período.
-FOLLOWERS_MARGIN_DAYS = 4
+# Noches sin guardar que se toleran al buscar los seguidores de una fecha.
+FOLLOWERS_MARGIN_DAYS = 3
 POST_SETTLE_DAYS = 30
 # Una publicación recién consultada no se repite: así un corte por tiempo avanza al reintentar.
 POST_FRESH_HOURS = 6
@@ -423,6 +423,9 @@ class GlSocialDaily(models.Model):
             if not start <= day <= end or all(v is None for v in values.values()):
                 continue
             row = existing.get(day, self.sudo().browse())
+            if network in SNAPSHOT_NETWORKS and row and row._has("followers"):
+                # La red solo da los de ahora: vale la primera lectura, la más cercana a ese día.
+                values = {**values, "followers": None}
             vals = row._metric_vals(DAY_METRICS, values)
             if row:
                 row.write(vals)
@@ -650,19 +653,27 @@ class GlSocialDaily(models.Model):
         )
 
     @api.model
-    def _followers_change(self, partner, network, rows, date_from):
-        """Seguidores del último día del período menos los del cierre del anterior.
-
-        Sin ese cierre se resta el comienzo del período; si tampoco está, no hay dato."""
-        known = rows.filtered(lambda r: r._has("followers")).sorted("date")
-        margin = timedelta(days=FOLLOWERS_MARGIN_DAYS)
-        before = self.sudo().search([
+    def _followers_at(self, partner, network, day):
+        """El registro con los seguidores de esa fecha. Si faltó esa noche, el de pocos días antes; nunca uno posterior."""
+        return self.sudo().search([
             ("partner_id", "=", partner.id), ("network", "=", network),
-            ("date", "<", date_from), ("date", ">=", date_from - margin),
+            ("date", "<=", day), ("date", ">=", day - timedelta(days=FOLLOWERS_MARGIN_DAYS)),
         ], order="date desc").filtered(lambda r: r._has("followers"))[:1]
-        if not before and len(known) > 1 and known[0].date < date_from + margin:
-            before = known[0]
-        return known[-1].followers - before.followers if known and before else None
+
+    @api.model
+    def _range_followers(self, partner, network, date_from, date_to):
+        """{count, date, change}: los de la fecha final y su cambio contra el cierre del período anterior.
+
+        Sin ese cierre se resta el comienzo del período; si tampoco está, no hay cambio. {} si faltan los del final."""
+        last = self._followers_at(partner, network, date_to)
+        if not last or last.date < date_from:
+            return {}
+        before = self._followers_at(partner, network, date_from - timedelta(days=1)) or self.sudo().search([
+            ("partner_id", "=", partner.id), ("network", "=", network), ("date", ">=", date_from),
+            ("date", "<=", date_from + timedelta(days=FOLLOWERS_MARGIN_DAYS)), ("date", "<", last.date),
+        ], order="date").filtered(lambda r: r._has("followers"))[:1]
+        return {"count": last.followers, "date": last.date,
+                "change": last.followers - before.followers if before else None}
 
     @api.model
     def _range_summary(self, partner, date_from, date_to, networks=None):
@@ -691,12 +702,11 @@ class GlSocialDaily(models.Model):
             if reach:
                 totals["reach_daily_average"] = round(sum(reach) / len(reach))
                 totals["reach_daily_max"] = max(reach)
-            followers = [r.followers for r in rows if r._has("followers")]
+            followers = self._range_followers(partner, network, date_from, date_to)
             if followers:
-                totals["followers"] = followers[-1]
-                gained = self._followers_change(partner, network, rows, date_from)
-                if gained is not None:
-                    totals["followers_change"] = gained
+                totals["followers"] = followers["count"]
+                if followers["change"] is not None:
+                    totals["followers_change"] = followers["change"]
             by_type = {}
             for post in posts:
                 stats = by_type.setdefault(post.post_type or "otro", {"posts": 0, "views": 0, "interactions": 0})
@@ -744,7 +754,8 @@ class GlSocialDaily(models.Model):
         """Guarda los seguidores de hoy de las redes que no los dan hacia atrás: noche perdida, dato perdido.
         Una consulta por red. Todo lo demás se puede pedir después, así que no se pide a diario."""
         partner = partner.sudo()
-        day = self._last_closed_day()
+        # De noche, lo que se lee es el cierre de hoy.
+        day = datetime.now(self.env["project.marketing"]._paid_refresh_timezone()).date()
         for network in self._connected_networks(partner):
             if network not in SNAPSHOT_NETWORKS:
                 continue

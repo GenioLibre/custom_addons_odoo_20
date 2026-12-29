@@ -49,8 +49,10 @@ class GlSocialReportPdf(models.Model):
             days, posts = self.env["gl.social.daily"]._range_records(
                 self.partner_id, network, start, end)
             extra = extras.get(network) or {}
+            # Siempre los de la fecha final: los de hoy en un reporte de otro mes serían falsos.
+            followers = self.env["gl.social.daily"]._range_followers(self.partner_id, network, start, end)
             if days or posts or extra:
-                payload[f"{network}_data"] = getattr(self, f"_payload_{network}")(days, posts, extra, start)
+                payload[f"{network}_data"] = getattr(self, f"_payload_{network}")(days, posts, extra, followers)
         if "meta_ads" in platforms:
             payload["meta_ads_data"] = Ads._meta_ads_report(
                 self.partner_id, start, end, meta_reach)
@@ -69,15 +71,13 @@ class GlSocialReportPdf(models.Model):
             return {}
         return {"views_organic": sum(split.mapped("views_organic")), "views_paid": sum(split.mapped("views_paid"))}
 
-    def _payload_facebook(self, days, posts, extra, start):
-        followers = days.filtered(lambda day: day._has("followers")).sorted("date").mapped("followers")
+    def _payload_facebook(self, days, posts, extra, followers):
         views, engagements = self._sum_days(days, "views"), self._sum_days(days, "interactions")
         return {
             "totals": {
                 "page_media_view": views, "page_views_total": self._sum_days(days, "profile_views"),
-                "page_post_engagements": engagements, "page_follows": followers[-1] if followers else None,
-                "followers_diff": self.env["gl.social.daily"]._followers_change(
-                    self.partner_id, "facebook", days, start),
+                "page_post_engagements": engagements, "page_follows": followers.get("count"),
+                "followers_diff": followers.get("change"),
                 "engagement_rate": round((engagements or 0) / views * 100, 2) if views else 0.0,
                 **self._views_split(days),
             },
@@ -90,8 +90,7 @@ class GlSocialReportPdf(models.Model):
             } for post in posts.sorted("views", reverse=True)[:TOP_POSTS]],
         }
 
-    def _payload_instagram(self, days, posts, extra, start):
-        followers = days.filtered(lambda day: day._has("followers")).sorted("date").mapped("followers")
+    def _payload_instagram(self, days, posts, extra, followers):
         reach = [day.reach for day in days if day._has("reach")]
         summary = _by_type(posts, {
             "views": "views", "total_interactions": "interactions",
@@ -104,7 +103,7 @@ class GlSocialReportPdf(models.Model):
             stats["video_views"] = stats["views"] if kind in ("VIDEO", "REEL") else 0
         return {
             "account_metrics": {
-                "followers_count": followers[-1] if followers else extra.get("followers_count"),
+                "followers_count": followers.get("count"),
                 "media_count": extra.get("media_count"),
             },
             "totals": {
@@ -133,12 +132,11 @@ class GlSocialReportPdf(models.Model):
             } for post in posts.sorted("reach", reverse=True)[:TOP_POSTS]],
         }
 
-    def _payload_tiktok(self, days, posts, extra, start):
-        followers = days.filtered(lambda day: day._has("followers")).sorted("date").mapped("followers")
+    def _payload_tiktok(self, days, posts, extra, followers):
         user = {key: extra.get(key) for key in (
             "display_name", "username", "following_count", "likes_count", "video_count")}
         return {
-            "user": {**user, "follower_count": followers[-1] if followers else extra.get("follower_count")},
+            "user": {**user, "follower_count": followers.get("count")},
             "resumen": {
                 "total_videos": len(posts), **{f"total_{metric}": sum(posts.mapped(metric))
                                                for metric in ("views", "likes", "comments", "shares")}},
@@ -148,8 +146,7 @@ class GlSocialReportPdf(models.Model):
             } for post in posts.sorted("views", reverse=True)[:TOP_POSTS]],
         }
 
-    def _payload_linkedin(self, days, posts, extra, start):
-        followers = days.filtered(lambda day: day._has("followers")).sorted("date").mapped("followers")
+    def _payload_linkedin(self, days, posts, extra, followers):
         page_views = self._sum_days(days, "profile_views")
         rates = [post.interactions / post.views if post.views else 0 for post in posts]
         summary = _by_type(posts, {
@@ -162,7 +159,7 @@ class GlSocialReportPdf(models.Model):
                 # Igual que el reporte del proyecto: vistas de publicaciones más visitas a la página.
                 "page_impressions": sum(posts.mapped("views")) + (page_views or 0),
                 "page_views_total": page_views,
-                "page_followers": followers[-1] if followers else extra.get("followers_count"),
+                "page_followers": followers.get("count"),
                 "page_new_followers": self._sum_days(days, "followers_gained"),
                 "page_clicks_total_from_shares": sum(posts.mapped("clicks")),
                 "page_post_engagements": round(sum(rates) / len(rates) * 100, 2) if rates else 0.0,

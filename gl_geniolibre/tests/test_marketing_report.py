@@ -387,12 +387,13 @@ class TestMarketingReport(TransactionCase):
             {"followers_count": 1234} if a[2] == "instagram" else {})))
         report = self._report()
         report.action_generate()
-        self.assertNotIn("Hoy tiene", report.notes)
+        self.assertNotIn("sin seguidores", report.notes)
         self.assertEqual(json.loads(report.data_json)["facebook"]["totals"]["posts_likes"], 35)
         self.env["gl.social.daily"].search([("network", "=", "instagram")]).unavailable = "followers"
         report.action_generate()
-        self.assertIn("Instagram: no da seguidores de días pasados", report.notes)
-        self.assertIn("Hoy tiene 1,234", report.notes)
+        self.assertIn("Instagram: sin seguidores al ", report.notes)
+        self.assertNotIn("1234", report.report_json, "Los de hoy no van en un reporte de otra fecha")
+        self.assertIsNone(json.loads(report.report_json)["instagram_data"]["account_metrics"]["followers_count"])
 
     def test_only_chosen_networks(self):
         self._all_networks()

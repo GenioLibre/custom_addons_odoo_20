@@ -10,7 +10,7 @@ from odoo.exceptions import ValidationError
 
 from ..services.social_http import sanitize_error_message
 from .gl_ads_metrics import ADS_ERRORS, PLATFORMS, ads_error_text
-from .gl_social_metrics import HISTORY_DAYS, NETWORKS, SETTLE_DAYS, SYNC_ERRORS
+from .gl_social_metrics import HISTORY_DAYS, NETWORKS, SETTLE_DAYS, SNAPSHOT_NETWORKS, SYNC_ERRORS
 
 _logger = logging.getLogger(__name__)
 
@@ -239,7 +239,7 @@ class gl_social_reports(models.Model):
         return title + Markup(
             "<table class='table table-sm'><thead>%s</thead><tbody>%s</tbody></table>"
             "<p class='text-muted'>— : la red no entrega ese dato o no se pudo guardar. No es cero. "
-            "Seguidores: los del último día guardado del período; el cambio es contra el cierre del período anterior. "
+            "Seguidores: los de la fecha final del período; el cambio es contra el cierre del período anterior. "
             "Lo de publicaciones es el total acumulado de las publicadas en el período%s.</p>") % (
             row('th', "", [name for name, _data in networks]), Markup().join(rows),
             "; las del mes anterior tuvieron más tiempo para crecer" if compare else "")
@@ -465,11 +465,15 @@ class gl_social_reports(models.Model):
             if not_closed:
                 notes.append(f"{labels[source]}: {not_closed} días del período todavía no terminan.")
         for network in networks:
-            today = (extra.get(network) or {}).get('followers_count', (extra.get(network) or {}).get('follower_count'))
-            if today is not None and 'followers' not in (summary.get(network) or {}).get('totals', {}):
+            followers = Daily._range_followers(self.partner_id, network, main['start'], main['end'])
+            if not followers and (summary.get(network) or extra.get(network)):
                 notes.append(
-                    f"{labels[network]}: no da seguidores de días pasados y en este período aún no se guardaban. "
-                    f"Hoy tiene {today:,}; el PDF muestra ese número.")
+                    f"{labels[network]}: sin seguidores al {main['end']:%d/%m/%Y}. Ese día no se guardaron"
+                    + (" y la red solo da los de hoy." if network in SNAPSHOT_NETWORKS else "."))
+            elif followers and followers['date'] < main['end']:
+                notes.append(
+                    f"{labels[network]}: los seguidores son del {followers['date']:%d/%m/%Y}, "
+                    f"el día guardado más cercano al {main['end']:%d/%m/%Y}.")
         if not self.month and (extra.get('instagram') or {}).get('tramos'):
             notes.append("Instagram: solo cuenta personas únicas hasta 30 días. El alcance va por tramos, sin sumar.")
         payload = self._report_payload(networks, platforms, extra, main)
@@ -491,7 +495,7 @@ class gl_social_reports(models.Model):
             payload['compare'] = {"label": compare['label'], "totals": {
                 network: data['totals'] for network, data in totals.items() if network not in skipped}}
             payload['deltas'] = self._deltas(
-                payload, self._report_payload(networks, platforms, before, compare), summary, totals, skipped)
+                payload, self._report_payload(networks, platforms, before, compare), skipped)
         if self.month:
             payload.update(month_label=main['label'], partial=main['partial'])
             if not obtained and (any(gaps.values()) or not summary):
@@ -505,12 +509,8 @@ class gl_social_reports(models.Model):
         })
 
     @api.model
-    def _deltas(self, now, before, summary, before_summary, skipped):
+    def _deltas(self, now, before, skipped):
         """{'facebook_data.totals.page_media_view': cambio} de cada tarjeta del PDF."""
-        # Sin seguidores guardados el PDF muestra los de hoy: compararlos sería falso.
-        followers = {
-            "instagram": "account_metrics.followers_count", "tiktok": "user.follower_count",
-            "linkedin": "totals.page_followers"}
         result = {}
         for source, blocks in (
                 ("facebook", ("totals",)), ("instagram", ("totals", "account_metrics")),
@@ -519,14 +519,11 @@ class gl_social_reports(models.Model):
             section, old = now.get(f"{source}_data"), before.get(f"{source}_data")
             if not section or not old or source in skipped:
                 continue
-            saved = all('followers' in (item.get(source) or {}).get('totals', {})
-                        for item in (summary, before_summary))
             for block in blocks:
                 for metric, value in section[block].items():
                     path = f"{block}.{metric}"
-                    is_followers = path == followers.get(source)
                     # Del perfil y la cuenta, solo los seguidores tienen historia; lo demás es de hoy.
-                    if (is_followers and not saved) or (block in ("user", "account_metrics") and not is_followers):
+                    if block in ("user", "account_metrics") and metric not in ("follower_count", "followers_count"):
                         continue
                     rate = "page_post_engagements_rate" if source == "linkedin" and (
                         metric == "page_post_engagements") else metric

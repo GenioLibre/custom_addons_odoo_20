@@ -367,9 +367,13 @@ class TestSocialMetrics(TransactionCase):
 
         def totals():
             return self.Daily._range_summary(self.partner, self._day(9), self.last)["tiktok"]["totals"]
-        save(3, 120)
+        save(5, 120)
+        self.assertNotIn("followers", totals(), "Muy lejos de la fecha final")
+        save(2, 128)
+        self.assertEqual(totals()["followers"], 128, "Faltó una noche: el día más cercano")
         save(0, 130)
-        self.assertEqual(totals()["followers"], 130)
+        save(0, 999)
+        self.assertEqual(totals()["followers"], 130, "La primera lectura del día no se pisa")
         self.assertNotIn("followers_change", totals(), "Empezó a guardarse a mitad del período")
         save(9, 110)
         self.assertEqual(totals()["followers_change"], 20)
@@ -526,13 +530,14 @@ class TestSocialMetrics(TransactionCase):
         self.calls.clear()
         self._night()
         row = self._rows("instagram")
-        self.assertEqual((str(row.date), row.followers > 0), ("2026-12-31", True))
+        self.assertEqual((str(row.date), row.followers > 0), ("2027-01-01", True), "A las 22:10 del 1 de enero")
         self.assertFalse(row._has("views"))
         self.assertFalse(self._insight_calls(), "Ni días ni publicaciones")
         self.assertLessEqual(len(self.calls), 3)
         self.assertTrue(self.partner.social_metrics_scanned_at)
         # Ese día aún cuenta como pendiente, y al pedirlo conserva los seguidores.
         followers = row.followers
+        self.startPatcher(freeze_time("2027-01-03 15:00:00"))
         self.assertIn(row.date, self.Daily._pending_days(self.partner, "instagram", row.date, row.date))
         self.assertEqual(self.Daily._range_summary(self.partner, row.date, row.date)["instagram"]["dias_con_datos"], 0)
         self.Daily._sync_range(self.partner, row.date, row.date)
