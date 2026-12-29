@@ -12,6 +12,11 @@
   border: 1px solid #dee2e6;
 }
 
+// The user form gives the photo a fixed square: crop it instead of squashing it.
+.o_form_view .o_field_contact_image img {
+  object-fit: cover;
+}
+
 .iem_academy_dashboard_sheet {
   background: linear-gradient(180deg, #f6fbff 0%, #ffffff 100%);
 }
