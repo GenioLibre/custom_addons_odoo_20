@@ -10,7 +10,7 @@
                 title="Exportar reporte de células"
                 t-att-disabled="!this.model.hasData()"
             >
-                <i class="fa fa-file-excel-o me-1"/> Exportar reporte
+                <i class="oi me-1" data-icon="download" aria-hidden="true"/> Exportar reporte
             </button>
         </xpath>
     </t>

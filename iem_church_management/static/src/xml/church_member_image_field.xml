@@ -13,7 +13,7 @@
                 <t t-set-slot="toggler">
                     <button type="button" class="btn btn-secondary o_btn_circle"
                             data-tooltip="Cámara" aria-label="Cámara">
-                        <i class="fa fa-camera fa-fw"/>
+                        <i class="oi oi-fw" data-icon="photo_camera" aria-hidden="true"/>
                     </button>
                 </t>
             </CameraUploader>
