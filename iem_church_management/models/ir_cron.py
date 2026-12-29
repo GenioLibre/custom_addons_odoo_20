@@ -1,4 +1,4 @@
-from odoo import models
+from odoo import _, models
 
 
 class IrCron(models.Model):
@@ -15,5 +15,15 @@ class IrCron(models.Model):
 
         self.check_access("write")
         attendance = self.env["iem.church.weekly.attendance"].with_user(self.user_id)
-        attendance._cron_email_monthly_attendance(manual=True, author=self.env.user.partner_id)
-        return True
+        # Apart from the automatic run: it neither moves its date nor counts as the email of the month.
+        sent, problems = attendance._send_monthly_attendance(author=self.env.user.partner_id, manual=True)
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": _("Reporte mensual de células"),
+                "message": " ".join([_("Correos en cola: %s.", sent), *problems]),
+                "type": "warning" if problems else "success",
+                "sticky": bool(problems),
+            },
+        }

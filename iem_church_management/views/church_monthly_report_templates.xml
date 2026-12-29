@@ -1,6 +1,6 @@
 <odoo>
-    <!-- One template for the screen and the email. On screen the look comes from church_monthly_report.scss;
-         emails cannot load it, so "s" carries the same look as inline styles (empty on screen). -->
+    <!-- One template for the screen, the email (without the detail of each cell) and its PDF.
+         On screen the look comes from church_monthly_report.scss; the others cannot load it, so "s" carries the same look as inline styles (empty on screen). -->
     <template id="monthly_report" name="Reporte mensual de células">
         <div class="iem_mr" t-att-style="s.get('root')">
             <div class="iem_mr_head" t-att-style="s.get('head')">
@@ -66,8 +66,8 @@
                 </div>
             </t>
 
-            <t t-foreach="redes" t-as="red">
-                <div class="iem_mr_section" t-att-style="s.get('section')">
+            <t t-foreach="redes if detail else []" t-as="red">
+                <div t-attf-class="iem_mr_section {{'iem_mr_red' if len(redes) &gt; 1 else ''}}" t-att-style="s.get('section')">
                     <t t-out="red['name']"/>
                     <span class="iem_mr_muted" t-att-style="s.get('muted')"> · <t t-out="red['pastor']"/></span>
                 </div>
@@ -101,6 +101,25 @@
 
             <div class="iem_mr_note iem_mr_muted" t-att-style="s.get('note')"><t t-out="note"/></div>
         </div>
+    </template>
+
+    <!-- Complete document with its own styles: the PDF engine needs nothing from the server to draw it. -->
+    <template id="monthly_report_pdf" name="Reporte mensual de células: PDF">
+        <html lang="es">
+            <head>
+                <meta charset="utf-8"/>
+                <style>
+                    tr, .iem_mr_kpi { page-break-inside: avoid; }
+                    .iem_mr_red { page-break-before: always; }
+                    thead { display: table-header-group; }
+                    tfoot { display: table-row-group; }
+                </style>
+            </head>
+            <body>
+                <div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#66727f;"><t t-out="title"/></div>
+                <t t-out="report"/>
+            </body>
+        </html>
     </template>
 
     <template id="monthly_report_line" name="Reporte mensual de células: fila">

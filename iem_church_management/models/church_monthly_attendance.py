@@ -35,7 +35,7 @@ _EMAIL_STYLES = {
     "status_ok": _STATUS + "border-left:4px solid #2e7d5b;background:#e6f0eb;",
     "status_warn": _STATUS + "border-left:4px solid #d98a00;background:#fbf1e0;",
     "kpis": "max-width:760px;",
-    "kpi": "display:inline-block;width:150px;margin:0 8px 8px 0;padding:10px 12px;border:1px solid #d9dee4;"
+    "kpi": "display:inline-block;width:132px;margin:0 8px 8px 0;padding:10px 12px;border:1px solid #d9dee4;"
            "border-radius:8px;vertical-align:top;",
     "kpi_label": "font-size:12px;color:#66727f;",
     "kpi_value": "font-size:22px;font-weight:bold;",
@@ -412,12 +412,13 @@ class ChurchMonthlyAttendance(models.Model):
         }
 
     @api.model
-    def _monthly_report_html(self, rows, month, *, email=False):
+    def _monthly_report_html(self, rows, month, *, styles=None, detail=True):
         if not rows:
             return Markup("<p>%s</p>") % _("No hay células en esta selección.")
         return self.env["ir.qweb"]._render("iem_church_management.monthly_report", {
             **self._monthly_report_values(rows, month),
-            "s": _EMAIL_STYLES if email else {},
+            "s": styles or {},
+            "detail": detail,
         })
 
     @api.model
@@ -498,61 +499,135 @@ class ChurchMonthlyAttendance(models.Model):
         cron.nextcall = next_call.astimezone(timezone.utc).replace(tzinfo=None)
 
     @api.model
-    def _cron_email_monthly_attendance(self, *, manual=False, author=None):
+    def _cron_email_monthly_attendance(self):
+        if _EMAIL_FIRST_DAY <= self._report_today().day <= _EMAIL_LAST_DAY:
+            self._send_monthly_attendance()
+
+    @api.model
+    def _monthly_recipients(self, redes):
+        """Who gets the report, as ({partner: (redes, title)}, redes without anybody in charge).
+
+        The pastor or obrero of each red, and the pastores de gobierno with every red of their predio.
+        Each person gets a single email with all their redes.
+        """
+        predios_by_partner = defaultdict(self.env["iem.church.predio"].browse)
+        for predio in redes.predio_id:
+            predios_by_partner[predio.pastor_id] |= predio
+        for member in self.env["church.member"].search([
+            ("current_position", "=", "pastor_gobierno"), ("member_status", "=", "active"),
+            ("predio_id", "in", redes.predio_id.ids),
+        ]):
+            predios_by_partner[member.partner_id] |= member.predio_id
+
+        recipients = {}
+        for partner in self.env["res.partner"].union([*redes.pastor_id, *predios_by_partner]):
+            if not partner.active:
+                continue
+            predios = predios_by_partner[partner]
+            own_redes = redes.filtered(lambda red: red.predio_id in predios or red.pastor_id == partner)
+            others = own_redes.filtered(lambda red: red.predio_id not in predios)
+            title = ", ".join(scope.display_name for scopes in (predios, others) for scope in scopes)
+            recipients[partner] = (own_redes, title)
+        return recipients, redes.filtered(lambda red: not red.pastor_id.active)
+
+    @api.model
+    def _monthly_report_pdf(self, rows, month, title):
+        Report = self.env["ir.actions.report"]
+        html = self.env["ir.qweb"]._render("iem_church_management.monthly_report_pdf", {
+            "title": title,
+            "report": self._monthly_report_html(rows, month, styles={**_EMAIL_STYLES, "scroll": ""}),
+        })
+        return Report._run_pdf_engine_without_processing(
+            Report._get_pdf_engine(), ["<!DOCTYPE html>%s" % html], landscape=True,
+            specific_paperformat_args={
+                "data-report-margin-top": 10, "data-report-margin-bottom": 10, "data-report-header-spacing": 0,
+            },
+        )
+
+    @api.model
+    def _send_monthly_attendance(self, *, author=None, manual=False):
+        """Queue last month's report; return how many emails and what kept others from being sent.
+
+        A manual run always sends, and leaves the automatic one of the month untouched.
+        """
         today = self._report_today()
-        if not manual and not _EMAIL_FIRST_DAY <= today.day <= _EMAIL_LAST_DAY:
-            return
         month = today.replace(day=1) - relativedelta(months=1)
         author = author or self.env.ref("base.user_admin").partner_id
-        rows_by_scope = defaultdict(list)
+        rows_by_red = defaultdict(list)
         for row in self._monthly_rows(self._monthly_cells([], month), month, today):
-            group = row["cell"].discipulado_id
-            rows_by_scope[group].append(row)
-            rows_by_scope[group.red_id].append(row)
+            rows_by_red[row["cell"].discipulado_id.red_id].append(row)
+        redes = self.env["iem.church.red"].union(rows_by_red).filtered("active")
+        recipients, unassigned = self._monthly_recipients(redes)
+
+        problems = []
+        if unassigned:
+            problems.append(_("Redes sin pastor: %s.", ", ".join(unassigned.mapped("display_name"))))
+        without_email = [partner.display_name for partner in recipients if not partner.email_normalized]
+        if without_email:
+            problems.append(_("Sin correo: %s.", ", ".join(without_email)))
+        if problems:
+            _logger.warning("Reporte mensual IEM: %s", " ".join(problems))
 
         dispatches = self.env["iem.church.monthly.dispatch"]
-        # Each discipulado gets its own email; a pastor gets a single one with all their redes.
-        mailings = defaultdict(list)
-        for scope in rows_by_scope:
-            if not scope.active:
+        pending = []
+        for partner in recipients:
+            if not partner.email_normalized:
                 continue
-            is_red = scope._name == "iem.church.red"
-            existing = dispatches.search([("dispatch_key", "=", self._monthly_dispatch_key(month, scope))], limit=1)
-            if existing:
-                if existing.mail_id.state == "exception":
-                    existing.mail_id.mark_outgoing()
-                continue
-            recipient = scope.pastor_id if is_red else scope.discipulador_id
-            if not recipient.email_normalized:
-                _logger.warning("Reporte mensual IEM: falta correo para %s (%s).", scope._name, scope.id)
-                continue
-            mailings[recipient, "red" if is_red else scope].append(scope)
+            if not manual:
+                existing = dispatches.search([("dispatch_key", "=", self._monthly_dispatch_key(month, partner))], limit=1)
+                if existing:
+                    if existing.mail_id.state == "exception":
+                        existing.mail_id.mark_outgoing()
+                    continue
+            pending.append(partner)
 
+        in_cron = not manual and self.env.context.get("ir_cron_progress_id")
+        if in_cron:
+            self.env["ir.cron"]._commit_progress(remaining=len(pending))
+        sent, failed = 0, []
+        for partner in pending:
+            own_redes, title = recipients[partner]
+            try:
+                with self.env.cr.savepoint():
+                    rows = [row for red, red_rows in rows_by_red.items() if red in own_redes for row in red_rows]
+                    # Reserve the key first: the unique constraint prevents sending twice.
+                    dispatch = dispatches if manual else dispatches.create(
+                        {"dispatch_key": self._monthly_dispatch_key(month, partner)}
+                    )
+                    dispatch.mail_id = self._create_monthly_mail(partner, rows, month, title, author)
+                sent += 1
+            except Exception:
+                _logger.exception("No se pudo poner en cola el reporte mensual IEM de %s (%s).", title, month)
+                failed.append(partner.display_name)
+            # Each email is safe on its own: when time runs out, the next run goes on with the rest.
+            if in_cron and not self.env["ir.cron"]._commit_progress(1):
+                break
+        if failed:
+            problems.append(_("No se pudo preparar el de: %s.", ", ".join(failed)))
+        return sent, problems
+
+    @api.model
+    def _create_monthly_mail(self, partner, rows, month, title, author):
         link = "%s/odoo/action-%s" % (
             self.env["ir.config_parameter"].get_str("web.base.url", "").rstrip("/"),
             self.env.ref("iem_church_management.action_church_monthly_attendance").id,
         )
-        for (recipient, _kind), scopes in mailings.items():
-            names = ", ".join(scope.display_name for scope in scopes)
-            scope_rows = [row for scope in scopes for row in rows_by_scope[scope]]
-            try:
-                with self.env.cr.savepoint():
-                    # Reserve every key first: the unique constraint prevents sending twice.
-                    sent = dispatches.create([
-                        {"dispatch_key": self._monthly_dispatch_key(month, scope)} for scope in scopes
-                    ])
-                    sent.mail_id = self.env["mail.mail"].create({
-                        "subject": _("Asistencia mensual | %(scope)s | %(month)s", scope=names, month=month.strftime("%m/%Y")),
-                        "body_html": Markup('<p>%s</p>%s<p><a href="%s">%s</a></p>') % (
-                            names, self._monthly_report_html(scope_rows, month, email=True), link, _("Abrir reportes"),
-                        ),
-                        "recipient_ids": [fields.Command.link(recipient.id)],
-                        "email_from": self.env.company.email_formatted or False,
-                        "author_id": author.id,
-                        "auto_delete": False,
-                    })
-            except Exception:
-                _logger.exception("No se pudo poner en cola el reporte mensual IEM de %s (%s).", names, month)
+        return self.env["mail.mail"].create({
+            "subject": _("Asistencia mensual | %(scope)s | %(month)s", scope=title, month=month.strftime("%m/%Y")),
+            "body_html": Markup('<p>%s</p>%s<p>%s</p><p><a href="%s">%s</a></p>') % (
+                title, self._monthly_report_html(rows, month, styles=_EMAIL_STYLES, detail=False),
+                _("El detalle de cada célula está en el PDF adjunto."), link, _("Abrir reportes"),
+            ),
+            "attachment_ids": [fields.Command.create({
+                "name": "Reporte de células %s.pdf" % month.strftime("%m-%Y"),
+                "raw": self._monthly_report_pdf(rows, month, title),
+                "mimetype": "application/pdf",
+            })],
+            "recipient_ids": [fields.Command.link(partner.id)],
+            "email_from": self.env.company.email_formatted or False,
+            "author_id": author.id,
+            "auto_delete": False,
+        })
 
     @api.model
     def _monthly_dispatch_key(self, month, scope):
