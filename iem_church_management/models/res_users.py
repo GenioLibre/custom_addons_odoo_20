@@ -1,26 +1,44 @@
-from odoo import _, models
+from odoo import _, api, fields, models
 
 
 class ResUsers(models.Model):
     _inherit = "res.users"
 
+    # Not stored: res.users must not get new columns (see CLAUDE.md).
+    iem_greeting_name = fields.Char(compute="_compute_iem_greeting_name")
+
+    @api.depends("name")
+    def _compute_iem_greeting_name(self):
+        """First name for "Estimado(a) ...": member names are saved as "Apellidos, Nombres"."""
+        for user in self:
+            name = (user.name or "").strip()
+            user.iem_greeting_name = name.split(",", 1)[1].strip() if "," in name else name
+
     def _notify_security_setting_update(self, subject, content, mail_values=None, **kwargs):
-        """Send security update emails with a custom layout without Odoo branding footer."""
+        """Send security update emails in Spanish, without Odoo branding."""
+        # Before the module update the new template is not there yet, and this runs at login.
+        template = (
+            "iem_church_management.account_security_alert"
+            if self.env.ref("iem_church_management.account_security_alert", raise_if_not_found=False)
+            else "mail.account_security_alert"
+        )
         mail_create_values = []
         for user in self:
             renderer = self.env["mail.render.mixin"].with_context(lang=user.lang or self.env.lang or "en_US")
+            values = user._notify_security_setting_update_prepare_values(content, **kwargs)
+            values["suggest_2fa"] = False
             body_html = renderer._render_template(
-                "mail.account_security_alert",
+                template,
                 model="res.users",
                 res_ids=user.ids,
                 engine="qweb_view",
                 options={"post_process": True},
-                add_context=user._notify_security_setting_update_prepare_values(content, **kwargs),
+                add_context=values,
             )[user.id]
             body_html = renderer._render_encapsulate(
                 "mail.mail_notification_light",
                 body_html,
-                add_context={"model_description": _("Account")},
+                add_context={"model_description": _("Cuenta")},
                 context_record=user,
             )
 

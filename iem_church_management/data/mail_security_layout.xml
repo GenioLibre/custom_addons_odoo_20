@@ -10,5 +10,45 @@
         >
             <xpath expr="//span[@id='mail_unfollow']/ancestor::tr[1]" position="replace" />
         </template>
+
+        <!-- Odoo puts "Welcome to Odoo" in the header of the invitation email. -->
+        <template
+            id="mail_notification_layout_no_brand"
+            inherit_id="mail.mail_notification_layout"
+            name="Mail Notification Layout (No Odoo Branding)"
+            priority="99"
+        >
+            <xpath expr="//t[@t-set='subtitles_highlight_index']" position="after">
+                <t t-if="subtitles" t-set="subtitles" t-value="[('%s' % subtitle).replace('Odoo', 'IEM Cielos Abiertos') for subtitle in subtitles]"/>
+            </xpath>
+        </template>
+
+        <!-- Replaces mail.account_security_alert: Spanish text and no links to odoo.com. -->
+        <template id="account_security_alert" name="IEM: aviso de seguridad">
+            <div>
+                Estimado(a) <t t-out="user.iem_greeting_name or ''">Usuario</t>,<br/><br/>
+                <t t-out="content"/><br/><br/>
+                Detalles de la conexión:<br/>
+                <ul>
+                    <li><b>Fecha:</b> <t t-out="format_datetime(event_datetime, dt_format='long')"/></li>
+                    <li t-if="location_address"><b>Ubicación:</b> <t t-out="location_address"/></li>
+                    <li t-if="useros"><b>Sistema:</b> <t t-out="useros"/></li>
+                    <li t-if="browser"><b>Navegador:</b> <t t-out="browser"/></li>
+                    <li t-if="ip_address"><b>Dirección IP:</b> <t t-out="ip_address"/></li>
+                </ul>
+                <div t-if="suggest_password_reset">
+                    Si no fue usted, cambie su contraseña ahora con este botón:<br/>
+                    <div style="margin: 16px 0px 16px 0px">
+                        <a t-attf-href="{{ user.get_base_url() }}/web/reset_password"
+                           t-attf-style="background-color: {{ user.company_id.email_secondary_color or '#875A7B' }}; padding: 8px 16px 8px 16px; text-decoration: none; color: #fff; border-radius: 5px; font-size:13px">
+                            Cambiar contraseña
+                        </a>
+                    </div>
+                    Si fue usted, puede ignorar este correo.
+                </div>
+                <br/>
+                IEM Cielos Abiertos
+            </div>
+        </template>
     </data>
 </odoo>

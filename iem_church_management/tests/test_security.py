@@ -91,6 +91,48 @@ class TestChurchSecurity(IemScopeMixin, TransactionCase):
         self.assertTrue(user.has_group("iem_church_management.group_iem_discipulador"))
         self.assertFalse(user.has_group("iem_church_management.group_iem_pastor"))
 
+    def test_grant_access_copies_member_data(self):
+        member = self._member("Rosa Elena", email="Rosa.Elena@Example.com", current_position="discipulador")
+        self.assertEqual(member.name, "Prueba, Rosa Elena")
+        member.partner_id.write({"lang": "en_US", "tz": False})
+        pastor = self.pastor.with_context(lang="es_PE")
+        pastor.tz = "America/Lima"
+        member.with_user(pastor).action_grant_access()
+        user = member.partner_id.user_ids
+        self.assertEqual(len(user), 1)
+        self.assertEqual(user.login, "rosa.elena@example.com")
+        self.assertEqual(user.email, "Rosa.Elena@Example.com")
+        self.assertEqual(user.name, "Prueba, Rosa Elena")
+        self.assertEqual(user.iem_greeting_name, "Rosa Elena")
+        self.assertEqual(user.tz, "America/Lima")
+        if "es_PE" in dict(self.env["res.lang"].get_installed()):
+            self.pastor.lang = "es_PE"
+            other = self._member("Eva", email="eva@example.com", current_position="discipulador")
+            other.partner_id.lang = "en_US"
+            other.with_user(self.pastor).action_grant_access()
+            self.assertEqual(other.partner_id.user_ids.lang, "es_PE")
+
+    def test_emails_do_not_mention_odoo(self):
+        member = self._member("Marta", email="marta@example.com", current_position="discipulador")
+        member.with_user(self.pastor).action_grant_access()
+        user = member.partner_id.user_ids
+        for xmlid in ("auth_signup.set_password_email", "auth_signup.mail_template_user_signup_account_created"):
+            body = self.env.ref(xmlid)._render_field("body_html", user.ids)[user.id]
+            self.assertIn("IEM Cielos Abiertos", body)
+            self.assertNotIn("Redimidos", body)
+            self.assertNotIn("Odoo", body)
+        mail = user._notify_security_setting_update("Aviso", "Se cambió la contraseña", suggest_2fa=True)
+        self.assertIn("Estimado(a) Marta", mail.body_html)
+        self.assertNotIn("odoo", mail.body_html.lower())
+        layout = self.env["mail.render.mixin"]._render_encapsulate(
+            "mail.mail_notification_layout",
+            "<p>Hola</p>",
+            add_context={"subtitles": ["Welcome to Odoo", user.name], "email_notification_force_header": True},
+            context_record=user,
+        )
+        self.assertIn("IEM Cielos Abiertos", layout)
+        self.assertNotIn("Welcome to Odoo", layout)
+
     def test_backend_contact_is_not_member_by_default(self):
         self.assertFalse(self.env["res.partner"].create({"name": "Proveedor"}).is_member)
 

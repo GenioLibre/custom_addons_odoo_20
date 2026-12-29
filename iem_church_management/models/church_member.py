@@ -494,7 +494,8 @@ class ChurchMember(models.Model):
         first = (first_name or "").strip()
         last = (last_name or "").strip()
         if first and last:
-            return f"{first}, {last}"
+            # Same order as _inverse_name_parts: "Apellidos, Nombres".
+            return f"{last}, {first}"
         return first or last or ""
 
     def _needs_member_code_refresh(self):
@@ -630,7 +631,7 @@ class ChurchMember(models.Model):
         self._check_can_manage_access(users)
         if users:
             self._apply_access_groups(users[:1])
-            users[:1].write({"active": True})
+            users[:1].write({"active": True, **self._access_user_locale_vals(users[:1])})
             users[:1].with_context(create_user=True).action_reset_password()
             return users[:1]._action_show()
 
@@ -652,9 +653,24 @@ class ChurchMember(models.Model):
                 "group_ids": [(6, 0, self._get_access_group_ids())],
                 "company_id": self.env.company.id,
                 "company_ids": [(6, 0, [self.env.company.id])],
+                **self._access_user_locale_vals(self.partner_id),
             }
         )
         return user._action_show()
+
+    def _access_user_locale_vals(self, record):
+        """Language and time zone for the new account, so its emails are in Spanish.
+
+        A partner created without a language gets English. Members never pick one,
+        so fall back to the language of whoever grants the access.
+        """
+        vals = {}
+        installed = {code for code, _name in self.env["res.lang"].get_installed()}
+        if (not record.lang or record.lang == "en_US") and self.env.user.lang in installed:
+            vals["lang"] = self.env.user.lang
+        if not record.tz:
+            vals["tz"] = self.env.user.tz or self.env.company.partner_id.tz or "America/Lima"
+        return vals
 
     def action_sync_access(self):
         self.ensure_one()

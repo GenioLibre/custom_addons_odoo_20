@@ -544,7 +544,7 @@ class ChurchMonthlyAttendance(models.Model):
                     sent.mail_id = self.env["mail.mail"].create({
                         "subject": _("Asistencia mensual | %(scope)s | %(month)s", scope=names, month=month.strftime("%m/%Y")),
                         "body_html": Markup('<p>%s</p>%s<p><a href="%s">%s</a></p>') % (
-                            names, self._monthly_report_html(scope_rows, month, email=True), link, _("Abrir reportes en Odoo"),
+                            names, self._monthly_report_html(scope_rows, month, email=True), link, _("Abrir reportes"),
                         ),
                         "recipient_ids": [fields.Command.link(recipient.id)],
                         "email_from": self.env.company.email_formatted or False,
