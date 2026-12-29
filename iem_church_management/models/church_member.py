@@ -9,6 +9,7 @@ import xlsxwriter
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError, UserError
 from odoo.fields import Domain
+from odoo.tools.sql import escape_psql
 
 # Access level each position grants, on the scale of _access_level_for_user.
 POSITION_LEVELS = {"pastor_gobierno": 3, "pastor": 2, "obrero": 2, "discipulador": 1}
@@ -629,22 +630,20 @@ class ChurchMember(models.Model):
         self.ensure_one()
         users = self._linked_users()
         self._check_can_manage_access(users)
+        self._check_position_gives_access()
         if users:
             self._apply_access_groups(users[:1])
             users[:1].write({"active": True, **self._access_user_locale_vals(users[:1])})
             users[:1].with_context(create_user=True).action_reset_password()
-            return users[:1]._action_show()
+            return self._show_user(users[:1])
 
         email = (self.email or "").strip().lower()
         if not email:
             raise UserError(_("El contacto debe tener un correo para crear el usuario."))
         Users = self.env["res.users"].sudo().with_context(active_test=False)
-        if Users.search_count([("login", "=", email)]):
-            # Never take over an account that belongs to another contact.
-            raise UserError(
-                _("Ya existe un usuario con el correo %s. Usa otro correo o vincúlalo desde Ajustes > Usuarios.")
-                % email
-            )
+        existing = self._find_user_by_email(email)
+        if existing:
+            return self._link_existing_user(existing)
         user = Users.create(
             {
                 "name": self.name,
@@ -656,7 +655,7 @@ class ChurchMember(models.Model):
                 **self._access_user_locale_vals(self.partner_id),
             }
         )
-        return user._action_show()
+        return self._show_user(user)
 
     def _access_user_locale_vals(self, record):
         """Language and time zone for the new account, so its emails are in Spanish.
@@ -670,7 +669,60 @@ class ChurchMember(models.Model):
             vals["lang"] = self.env.user.lang
         if not record.tz:
             vals["tz"] = self.env.user.tz or self.env.company.partner_id.tz or "America/Lima"
+        # The user form shows "phone"; members fill in "Celular".
+        if not record.phone and self.iem_mobile:
+            vals["phone"] = self.iem_mobile
         return vals
+
+    def _show_user(self, user):
+        """Open the saved user. Odoo's _action_show has no res_id, so the form opened empty."""
+        return {
+            "type": "ir.actions.act_window",
+            "res_model": "res.users",
+            "res_id": user.id,
+            "name": user.name,
+            "view_mode": "form",
+            "views": [[self.env.ref("base.view_users_form").id, "form"]],
+            "context": {"create": False},
+            "target": "current",
+        }
+
+    def _check_position_gives_access(self):
+        if len(self._get_access_group_ids()) < 2:
+            raise UserError(
+                _("Elige primero el cargo del miembro (discipulador, obrero, pastor o pastor de gobierno). Ese cargo da el acceso.")
+            )
+
+    def _find_user_by_email(self, email):
+        """User whose login or email is this email, without caring about upper case."""
+        pattern = escape_psql(email)
+        users = self.env["res.users"].sudo().with_context(active_test=False).search(
+            ["|", ("login", "=ilike", pattern), ("email", "=ilike", pattern)]
+        )
+        if len(users) > 1:
+            raise UserError(
+                _("Hay varios usuarios con el correo %(email)s: %(logins)s. Deja uno solo desde Ajustes > Usuarios.")
+                % {"email": email, "logins": ", ".join(users.mapped("login"))}
+            )
+        return users
+
+    def _link_existing_user(self, user):
+        """Move an existing account onto this member's contact instead of creating another one."""
+        other_member = self.sudo().search([("partner_id", "=", user.partner_id.id), ("id", "!=", self.id)], limit=1)
+        if user.has_group("base.group_system") or user == self.env.user or other_member:
+            # Never take over an account that belongs to an admin, to you or to another member.
+            raise UserError(
+                _("El usuario %(login)s ya pertenece a otra persona. Usa otro correo para este miembro.")
+                % {"login": user.login}
+            )
+        self._check_can_manage_access(user)
+        old_partner = user.partner_id
+        user.write({"partner_id": self.partner_id.id, "active": True, **self._access_user_locale_vals(self.partner_id)})
+        self._apply_access_groups(user)
+        # The account's old contact is now an empty copy of this member.
+        if old_partner and not old_partner.with_context(active_test=False).user_ids and old_partner != self.env.company.partner_id:
+            old_partner.active = False
+        return self._show_user(user)
 
     def action_sync_access(self):
         self.ensure_one()
@@ -680,7 +732,7 @@ class ChurchMember(models.Model):
         self._check_can_manage_access(users)
         self._apply_access_groups(users)
         users.write({"active": True})
-        return users[0]._action_show()
+        return self._show_user(users[:1])
 
     def action_revoke_access(self):
         self.ensure_one()

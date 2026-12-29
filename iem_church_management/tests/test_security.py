@@ -78,7 +78,7 @@ class TestChurchSecurity(IemScopeMixin, TransactionCase):
 
     def test_grant_access_does_not_take_over_existing_login(self):
         admin = self.env.ref("base.user_admin")
-        member = self._member("Copia", email=admin.login)
+        member = self._member("Copia", email=admin.login, current_position="discipulador")
         with self.assertRaises(UserError):
             member.action_grant_access()
         self.assertNotEqual(admin.partner_id, member.partner_id)
@@ -92,7 +92,9 @@ class TestChurchSecurity(IemScopeMixin, TransactionCase):
         self.assertFalse(user.has_group("iem_church_management.group_iem_pastor"))
 
     def test_grant_access_copies_member_data(self):
-        member = self._member("Rosa Elena", email="Rosa.Elena@Example.com", current_position="discipulador")
+        member = self._member(
+            "Rosa Elena", email="Rosa.Elena@Example.com", iem_mobile="987654321", current_position="discipulador"
+        )
         self.assertEqual(member.name, "Prueba, Rosa Elena")
         member.partner_id.write({"lang": "en_US", "tz": False})
         pastor = self.pastor.with_context(lang="es_PE")
@@ -105,6 +107,7 @@ class TestChurchSecurity(IemScopeMixin, TransactionCase):
         self.assertEqual(user.name, "Prueba, Rosa Elena")
         self.assertEqual(user.iem_greeting_name, "Rosa Elena")
         self.assertEqual(user.tz, "America/Lima")
+        self.assertEqual(user.phone, "987654321")
         if "es_PE" in dict(self.env["res.lang"].get_installed()):
             self.pastor.lang = "es_PE"
             other = self._member("Eva", email="eva@example.com", current_position="discipulador")
@@ -132,6 +135,34 @@ class TestChurchSecurity(IemScopeMixin, TransactionCase):
         )
         self.assertIn("IEM Cielos Abiertos", layout)
         self.assertNotIn("Welcome to Odoo", layout)
+
+    def test_sync_links_existing_user_by_email(self):
+        user = new_test_user(self.env, login="pramos", email="Pedro.Ramos@Example.com", groups="base.group_user")
+        old_partner = user.partner_id
+        member = self._member("Pedro", email="pedro.ramos@example.com", current_position="discipulador")
+        member.with_user(self.pastor).action_sync_access()
+        Users = self.env["res.users"].with_context(active_test=False)
+        self.assertEqual(Users.search([("email", "=ilike", "pedro.ramos@example.com")]), user)
+        self.assertEqual(user.partner_id, member.partner_id)
+        self.assertEqual(user.login, "pramos")
+        self.assertTrue(user.has_group("iem_church_management.group_iem_discipulador"))
+        self.assertFalse(old_partner.active)
+
+    def test_sync_does_not_take_another_members_user(self):
+        other = self._member("Otro", email="otro@example.com", current_position="discipulador")
+        other.with_user(self.pastor).action_grant_access()
+        member = self._member("Copia", email="OTRO@example.com", current_position="discipulador")
+        with self.assertRaises(UserError):
+            member.with_user(self.pastor).action_sync_access()
+        self.assertEqual(other.partner_id.user_ids.partner_id, other.partner_id)
+
+    def test_grant_access_needs_position_and_opens_user(self):
+        member = self._member("Sin", email="sin@example.com", current_position="miembro")
+        with self.assertRaises(UserError):
+            member.action_grant_access()
+        member.current_position = "discipulador"
+        action = member.action_grant_access()
+        self.assertEqual(action["res_id"], member.partner_id.user_ids.id)
 
     def test_backend_contact_is_not_member_by_default(self):
         self.assertFalse(self.env["res.partner"].create({"name": "Proveedor"}).is_member)
