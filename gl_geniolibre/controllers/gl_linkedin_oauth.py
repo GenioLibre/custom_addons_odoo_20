@@ -43,14 +43,10 @@ class LinkedInAuthController(http.Controller):
 
         token_data = response.json()
         access_token = token_data.get("access_token")
-        expires_in = token_data.get("expires_in")
 
         if not access_token:
             return request.redirect('/web?error=linkedin_token_missing')
 
-        # Guardar en ir.config_parameter
-        config_param = request.env['ir.config_parameter'].sudo()
-        config_param.set_str("linkedin.access_token", access_token)
-        config_param.set_str("linkedin.token_expiry", expires_in)
+        request.env['gl.token.health'].sudo()._linkedin_store(token_data)
 
         return redirect('/odoo/settings?#GenioLibre')

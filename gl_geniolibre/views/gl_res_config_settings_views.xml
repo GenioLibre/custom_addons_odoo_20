@@ -1,5 +1,17 @@
 <?xml version="1.0"?>
 <odoo>
+    <record id="view_gl_token_check_form" model="ir.ui.view">
+        <field name="name">gl.token.check.form</field>
+        <field name="model">gl.token.check</field>
+        <field name="arch" type="xml">
+            <form>
+                <field name="result" nolabel="1"/>
+                <footer>
+                    <button string="Cerrar" special="cancel" class="btn-primary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
     <record id="res_config_settings_view_inherit_geniolibre" model="ir.ui.view">
         <field name="name">res.config.settings.view.form..inherit.geniolibre</field>
         <field name="model">res.config.settings</field>
@@ -146,6 +158,13 @@
                                 </div>
                             </div>
                         </div>
+                    </block>
+                    <block title="Tokens de las redes">
+                        <setting string="Revisar conexiones"
+                                 help="Prueba TikTok, Meta, LinkedIn y Google. También corre solo cada noche: renueva lo que se puede y, si algo falla o está por vencer, avisa por correo al Administrador.">
+                            <button string="Revisar tokens ahora" type="object" name="action_check_tokens"
+                                    icon="check" class="btn-secondary"/>
+                        </setting>
                     </block>
                     <block title="Inteligencia de Marketing">
                         <setting help="Muestra el panel de mensajes, notas e historial en Inteligencia de Marketing y Creador de Contenido. Apagado, el historial se sigue guardando.">

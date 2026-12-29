@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 import boto3
 import botocore
 import requests
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo import Command, api, fields, models
 from odoo.http import request
 from ..services.social_http import sanitize_error_message
@@ -370,6 +370,17 @@ class ResConfigSettings(models.TransientModel):
             except (ValidationError, requests.exceptions.RequestException, ValueError, TypeError, KeyError) as err:
                 icp.set_str(META_SYSTEM_USER_TOKEN_LAST_ERROR_KEY, sanitize_error_message(err))
         return True
+
+    def action_check_tokens(self):
+        """Revisa ahora todas las conexiones y muestra cómo está cada una."""
+        self.check_access("write")
+        if not self.env.user.has_group("base.group_system"):
+            raise AccessError("Solo un administrador puede revisar los tokens.")
+        results = self.env["gl.token.health"].sudo()._check_all()
+        return {
+            "type": "ir.actions.act_window", "name": "Conexiones de redes", "res_model": "gl.token.check",
+            "view_mode": "form", "target": "new", "res_id": self.env["gl.token.check"]._from_results(results).id,
+        }
 
     def _create_oauth_state(self, provider):
         if not request or not request.session:

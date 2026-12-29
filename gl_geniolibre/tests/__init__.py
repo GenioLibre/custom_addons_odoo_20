@@ -19,3 +19,4 @@ from . import test_metrics_to_content
 from . import test_marketing_competitors
 from . import test_night_crons
 from . import test_marca
+from . import test_token_health

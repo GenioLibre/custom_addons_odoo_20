@@ -66,3 +66,4 @@ access_gl_ads_daily_system,access.gl.ads.daily.system,gl.ads.daily,base.group_sy
 access_gl_ads_adset,access.gl.ads.adset,gl.ads.adset,base.group_user,r,
 access_gl_ads_adset_admin,access.gl.ads.adset.admin,gl.ads.adset,gl_geniolibre.group_project_task_admin,crud,
 access_gl_ads_adset_system,access.gl.ads.adset.system,gl.ads.adset,base.group_system,crud,
+access_gl_token_check_system,access.gl.token.check.system,gl.token.check,base.group_system,crud,
