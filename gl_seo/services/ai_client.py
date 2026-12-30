@@ -337,12 +337,19 @@ def issue_fix_prompt(ctx):
         "Reglas:\n"
         "- tipo: 'texto' si la solución es escribir o reescribir contenido; 'tecnico' si es un ajuste de "
         "WordPress, tema, plugin, servidor o código; 'mixto' si son ambos.\n"
-        "- contenido: el texto FINAL listo para pegar, en el idioma de la web, con el formato que se pegará "
-        "(párrafos, viñetas con '- ', títulos con '## ' si van como H2). Si es técnico y hace falta código "
-        "(JSON-LD, CSS, .htaccess, robots...), pon aquí el código completo. Vacío si no hay nada que pegar.\n"
+        "- contenido: el texto FINAL listo para pegar, en el idioma de la web, en HTML simple: solo <h2>, <h3>, "
+        "<p>, <ul>, <li>, <strong> y <a>. Nada de Markdown (ni ## ni **), imágenes, estilos ni notas para quien "
+        "lo pega. Vacío si no hay texto que pegar.\n"
+        "- codigo: si hace falta código (JSON-LD, CSS, .htaccess, robots...), el código completo. Si no, vacío.\n"
         "- Usa SOLO datos que estén en el contexto (texto, negocio, búsquedas). Si falta un dato necesario "
         "(material, medidas, gramaje, precio, plazos, garantía...), escribe un hueco [COMPLETAR: qué dato] "
-        "en vez de inventarlo, y lístalo en 'datos_faltantes'.\n"
+        "en vez de inventarlo, y lístalo en 'datos_faltantes'. Vale también para tallas, colores, composición y "
+        "formas de cuidado o de compra.\n"
+        "- Nunca escribas testimonios, opiniones, nombres de clientes ni direcciones de imágenes que no estén en "
+        "el contexto, aunque la recomendación los pida: no los pongas en 'contenido' y pídelos en "
+        "'datos_faltantes'.\n"
+        "- El texto recibido es una muestra: la página puede tener productos, formularios o bloques que no ves. "
+        "No mandes borrar ni reemplazar todo el contenido; di dónde agregar el texto o qué párrafo cambiar.\n"
         "- Si es texto para una página, mantén lo que ya está bien del texto actual y mejóralo; usa de forma "
         "natural las búsquedas reales de Search Console. Sin relleno ni frases genéricas.\n"
         "- donde: ruta exacta en el panel de WordPress según el sitio, por ejemplo 'WordPress > Productos > "
@@ -350,12 +357,13 @@ def issue_fix_prompt(ctx):
         "Si hay constructor (WPBakery, Elementor, Divi), di en qué elemento del constructor va. Si es una "
         "opción del tema o de un plugin, nombra el menú. Si no estás seguro de un menú exacto, dilo.\n"
         "- pasos: lista numerada corta (máximo 8), una acción por paso, incluyendo guardar o actualizar y "
-        "cómo comprobar el resultado.\n"
+        "cómo comprobar el resultado. La persona no ve este JSON: llama al contenido 'el texto de Para copiar y "
+        "pegar' y al codigo 'el Código para pegar'.\n"
         "- Si el problema no se puede resolver desde WordPress (hosting, Google, diseño), dilo en 'pasos' y "
         "explica a quién pedírselo.\n"
         "- %s\n"
         'Formato: {"tipo": "texto|tecnico|mixto", "resumen": "", "donde": "", "pasos": [""], '
-        '"contenido": "", "datos_faltantes": [""], "notas": ""}\n'
+        '"contenido": "", "codigo": "", "datos_faltantes": [""], "notas": ""}\n'
         "Contexto:\n%%s" % DEPRECATED_SIGNALS
     ) % json.dumps(ctx, ensure_ascii=False)
 

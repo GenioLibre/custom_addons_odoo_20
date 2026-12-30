@@ -55,7 +55,9 @@
                         </page>
                         <page string="Problemas" name="issues">
                             <field name="issue_ids">
-                                <list>
+                                <list no_open="1">
+                                    <button name="action_open" type="object" string="Ver solución" class="btn-link"
+                                            icon="open_in_new"/>
                                     <field name="source" widget="badge" decoration-info="source == 'ai'" decoration-success="source == 'gsc'"/>
                                     <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
                                            decoration-warning="severity == 'medium'"/>
@@ -97,16 +99,16 @@
                 <sheet>
                     <group>
                         <group>
-                            <field name="website_id"/>
-                            <field name="page_id"/>
-                            <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
+                            <field name="website_id" readonly="1"/>
+                            <field name="page_id" readonly="1"/>
+                            <field name="severity" readonly="1" widget="badge" decoration-danger="severity in ('critical', 'high')"
                                    decoration-warning="severity == 'medium'"/>
-                            <field name="source"/>
+                            <field name="source" readonly="1"/>
                         </group>
                         <group>
-                            <field name="message"/>
-                            <field name="recommendation"/>
-                            <field name="code" groups="gl_seo.group_gl_seo_manager"/>
+                            <field name="message" readonly="1"/>
+                            <field name="recommendation" readonly="1"/>
+                            <field name="code" readonly="1" groups="gl_seo.group_gl_seo_manager"/>
                         </group>
                     </group>
                     <notebook>
@@ -123,11 +125,22 @@
                                 <field name="fix_steps"/>
                             </group>
                             <div invisible="not fix_missing" class="alert alert-warning" role="alert">
-                                <strong>Antes de pegar, completa estos datos</strong> (en el texto salen como [COMPLETAR: ...]):
+                                <strong>Antes de pegar, completa o revisa esto</strong> (los huecos salen en el texto como [COMPLETAR: ...]):
                                 <field name="fix_missing" nolabel="1"/>
                             </div>
                             <group invisible="not fix_content" string="Para copiar y pegar">
-                                <field name="fix_content" nolabel="1" colspan="2" widget="CopyClipboardText"/>
+                                <div colspan="2" class="text-muted">La IA se puede equivocar: lee todo antes de publicar.</div>
+                                <div colspan="2">
+                                    <field name="fix_content" invisible="1"/>
+                                    <field name="fix_content_html" nolabel="1" widget="gl_seo_copy_html"/>
+                                </div>
+                                <field name="fix_content_html" nolabel="1" colspan="2" readonly="1"/>
+                            </group>
+                            <group invisible="not fix_code" string="Código para pegar">
+                                <div colspan="2">
+                                    <field name="fix_code" nolabel="1" widget="CopyClipboardButton" string="Copiar código"/>
+                                </div>
+                                <field name="fix_code" nolabel="1" colspan="2" class="font-monospace"/>
                             </group>
                             <group invisible="not fix_date">
                                 <field name="fix_done"/>
@@ -135,15 +148,22 @@
                             </group>
                         </page>
                         <page string="IA manual (temporal)" name="manual" invisible="not manual_ai_enabled">
-                            <p class="text-muted">Copia el prompt, pégalo en un chat (ChatGPT, DeepSeek...), pega aquí
-                                la respuesta y pulsa <strong>Procesar respuesta</strong>. No gasta neuronas.</p>
-                            <button name="action_fix_prompt" type="object" string="Generar prompt" icon="description"/>
-                            <group>
-                                <field name="fix_prompt" widget="CopyClipboardText" class="font-monospace" invisible="not fix_prompt"/>
-                                <field name="fix_response" invisible="not fix_prompt"/>
+                            <p class="text-muted">1. Genera el prompt. 2. Cópialo y pégalo en un chat (ChatGPT, DeepSeek...).
+                                3. Pega aquí la respuesta y pulsa <strong>Procesar respuesta</strong>. No gasta neuronas.</p>
+                            <div class="d-flex gap-2 mb-3">
+                                <button name="action_fix_prompt" type="object" string="Generar prompt" icon="description"/>
+                                <field name="fix_prompt" nolabel="1" widget="CopyClipboardButton" string="Copiar prompt"
+                                       invisible="not fix_prompt"/>
+                            </div>
+                            <group invisible="not fix_prompt">
+                                <field name="fix_response" placeholder="Pega aquí la respuesta del chat"/>
                             </group>
                             <button name="action_fix_apply" type="object" string="Procesar respuesta" class="btn-primary"
                                     icon="check" invisible="not fix_prompt"/>
+                            <details class="mt-3" invisible="not fix_prompt">
+                                <summary class="text-muted">Ver el prompt</summary>
+                                <field name="fix_prompt" nolabel="1" class="font-monospace"/>
+                            </details>
                         </page>
                     </notebook>
                 </sheet>

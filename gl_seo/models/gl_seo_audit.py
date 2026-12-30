@@ -5,6 +5,7 @@ from odoo import api, fields, models
 from odoo.exceptions import UserError
 
 from ..services.ai_client import AiError, manual_issue_prompt, parse_json
+from ..services.fix_text import content_html, unverified
 
 
 class GlSeoAudit(models.Model):
@@ -67,18 +68,19 @@ class GlSeoAudit(models.Model):
 class GlSeoIssue(models.Model):
     _name = 'gl.seo.issue'
     _description = 'Problema SEO'
+    _rec_name = 'message'
     _order = 'severity_order, code'
 
     audit_id = fields.Many2one('gl.seo.audit', required=True, ondelete='cascade', index=True)
-    website_id = fields.Many2one(related='audit_id.website_id', store=True, index=True)
-    page_id = fields.Many2one('gl.seo.page', ondelete='cascade', index=True)
+    website_id = fields.Many2one(related='audit_id.website_id', string='Web', store=True, index=True)
+    page_id = fields.Many2one('gl.seo.page', string='Página', ondelete='cascade', index=True)
     url = fields.Char(related='page_id.url')
-    code = fields.Char(required=True, index=True)
+    code = fields.Char(string='Código', required=True, index=True)
     severity = fields.Selection([('critical', 'Crítico'), ('high', 'Alto'), ('medium', 'Medio'), ('low', 'Bajo')],
-                                required=True)
+                                string='Gravedad', required=True)
     severity_order = fields.Integer(compute='_compute_severity_order', store=True)
-    message = fields.Char(required=True)
-    recommendation = fields.Char()
+    message = fields.Char(string='Problema', required=True)
+    recommendation = fields.Char(string='Recomendación')
     fixable = fields.Boolean(string='Automatizable')
     source = fields.Selection([('rules', 'Reglas'), ('gsc', 'Search Console'), ('ai', 'IA')], string='Origen', default='rules',
                               required=True, index=True)
@@ -89,6 +91,8 @@ class GlSeoIssue(models.Model):
     fix_where = fields.Text(string='Dónde', readonly=True, copy=False)
     fix_steps = fields.Text(string='Pasos', readonly=True, copy=False)
     fix_content = fields.Text(string='Para copiar y pegar', readonly=True, copy=False)
+    fix_content_html = fields.Html(string='Texto con formato', compute='_compute_fix_content_html')
+    fix_code = fields.Text(string='Código para pegar', readonly=True, copy=False)
     fix_missing = fields.Text(string='Datos que debes completar', readonly=True, copy=False)
     fix_date = fields.Datetime(string='Solución pedida', readonly=True, copy=False)
     fix_done = fields.Boolean(string='Ya lo hice', copy=False)
@@ -101,6 +105,17 @@ class GlSeoIssue(models.Model):
         enabled = (self.env['ir.config_parameter'].sudo().get_str('gl_seo.manual_ai') or '').lower() in ('true', '1')
         for rec in self:
             rec.manual_ai_enabled = enabled
+
+    @api.depends('fix_content', 'fix_type')
+    def _compute_fix_content_html(self):
+        for rec in self:
+            rec.fix_content_html = content_html(rec.fix_content, rec.fix_type)
+
+    def action_open(self):
+        """Abre el problema en pantalla completa: desde la página, la ventana sería de solo lectura."""
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'name': self.env._('Problema'), 'res_model': self._name,
+                'res_id': self.id, 'view_mode': 'form', 'views': [(False, 'form')]}
 
     # ------------------------------------------------------------------ solución con IA
     def _fix_ctx(self):
@@ -140,13 +155,19 @@ class GlSeoIssue(models.Model):
         notes = (res.get('notas') or '').strip()
         if notes:
             steps = (steps + '\n\nNota: ' + notes).strip()
+        content = (res.get('contenido') or '').strip()
+        ctx = self._fix_ctx()
+        # El problema lo redactó la IA: no sirve para comprobar si un dato es real.
+        ctx.pop('problema')
+        missing = lines(res.get('datos_faltantes')) + unverified(content, json.dumps(ctx, ensure_ascii=False))
         self.write({
             'fix_type': res.get('tipo') if res.get('tipo') in ('texto', 'tecnico', 'mixto') else 'tecnico',
             'fix_summary': (res.get('resumen') or '').strip(),
             'fix_where': (res.get('donde') or '').strip(),
             'fix_steps': steps,
-            'fix_content': (res.get('contenido') or '').strip(),
-            'fix_missing': '\n'.join('- ' + m for m in lines(res.get('datos_faltantes'))),
+            'fix_content': content,
+            'fix_code': (res.get('codigo') or '').strip(),
+            'fix_missing': '\n'.join('- ' + m for m in missing),
             'fix_date': fields.Datetime.now(), 'fix_done': False,
         })
 
@@ -177,7 +198,9 @@ class GlSeoIssue(models.Model):
         except AiError as e:
             raise UserError(self.env._('La respuesta no es un JSON válido. Copia solo el objeto { ... }.\n%s', e))
         self._apply_fix(res)
-        return True
+        return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+            'type': 'success', 'message': self.env._('Listo. Mira la pestaña "Solución".'),
+            'next': {'type': 'ir.actions.act_window_close'}}}
 
     @api.depends('severity')
     def _compute_severity_order(self):

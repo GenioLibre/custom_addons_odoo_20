@@ -153,7 +153,9 @@
                         </page>
                         <page string="Problemas">
                             <field name="issue_ids" readonly="1">
-                                <list>
+                                <list no_open="1">
+                                    <button name="action_open" type="object" string="Ver solución" class="btn-link"
+                                            icon="open_in_new"/>
                                     <field name="audit_id"/>
                                     <field name="source" widget="badge" decoration-info="source == 'ai'" decoration-success="source == 'gsc'"/>
                                     <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
