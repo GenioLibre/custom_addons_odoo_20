@@ -56,7 +56,10 @@
                             <field name="last_score" widget="statinfo" string="Puntuación"/>
                         </button>
                         <button name="action_view_proposals" type="object" class="oe_stat_button" icon="auto_fix_high">
-                            <field name="pending_proposal_count" widget="statinfo" string="Propuestas"/>
+                            <field name="pending_proposal_count" widget="statinfo" string="Por revisar"/>
+                        </button>
+                        <button name="action_view_audits" type="object" class="oe_stat_button" icon="fact_check">
+                            <field name="audit_count" widget="statinfo" string="Auditorías"/>
                         </button>
                         <button name="action_view_pages" type="object" class="oe_stat_button" icon="description">
                             <field name="page_count" widget="statinfo" string="Páginas"/>

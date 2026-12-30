@@ -119,6 +119,7 @@ class GlSeoWebsite(models.Model):
     last_score = fields.Integer(string='Puntuación', compute='_compute_stats')
     page_count = fields.Integer(compute='_compute_stats')
     pending_proposal_count = fields.Integer(compute='_compute_stats')
+    audit_count = fields.Integer(compute='_compute_stats')
 
     _url_uniq = models.Constraint('UNIQUE(url)', 'Esta URL ya está registrada.')
 
@@ -129,6 +130,7 @@ class GlSeoWebsite(models.Model):
             rec.last_audit_id = done[:1]
             rec.last_score = done[:1].score
             rec.page_count = len(rec.page_ids)
+            rec.audit_count = len(rec.audit_ids)
             rec.pending_proposal_count = len(rec.proposal_ids.filtered(lambda p: p.state == 'proposed'))
 
     @api.onchange('url')
@@ -321,6 +323,11 @@ class GlSeoWebsite(models.Model):
         audit = self.audit_ids.sorted('date', reverse=True)[:1]
         return {'type': 'ir.actions.act_window', 'res_model': 'gl.seo.audit', 'res_id': audit.id,
                 'view_mode': 'form'} if audit else True
+
+    def action_view_audits(self):
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'name': self.env._('Auditorías'), 'res_model': 'gl.seo.audit',
+                'view_mode': 'list,form', 'domain': [('website_id', '=', self.id)]}
 
     def action_open_report(self):
         self.ensure_one()
