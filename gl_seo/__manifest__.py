@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'GenioLibre - Odoo SEO',
-    'version': '20.0.1.8.5',
+    'version': '20.0.1.8.6',
     'author': 'GenioLibre',
     'website': 'https://geniolibre.com',
     'summary': 'Auditoría SEO con IA local para webs WordPress.',

@@ -72,7 +72,7 @@
                                     <field name="fixable" optional="hide"/>
                                     <field name="fix_type" string="Solución" widget="badge" decoration-success="fix_done"
                                            optional="show" width="160px"/>
-                                    <field name="fix_done" optional="hide"/>
+                                    <field name="fix_done" optional="show" width="90px"/>
                                 </list>
                             </field>
                         </page>
@@ -95,8 +95,11 @@
         <field name="arch" type="xml">
             <form create="false" class="gl_seo_form">
                 <header>
+                    <button name="action_mark_done" type="object" icon="task_alt" class="btn-success"
+                            string="Marcar como resuelto" invisible="fix_done"/>
+                    <button name="action_reopen" type="object" icon="undo" string="Reabrir" invisible="not fix_done"/>
                     <button name="action_ai_fix" type="object" icon="auto_awesome" class="btn-primary"
-                            string="Pedir solución a la IA" invisible="fix_date"/>
+                            string="Pedir solución a la IA" invisible="fix_date or fix_done"/>
                     <button name="action_ai_fix" type="object" icon="refresh"
                             string="Pedir otra solución" invisible="not fix_date"
                             confirm="Se reemplaza la solución actual. ¿Seguir?"/>
@@ -116,6 +119,10 @@
                             <field name="code" readonly="1" groups="gl_seo.group_gl_seo_manager"/>
                         </group>
                     </group>
+                    <div class="alert alert-success" role="status" invisible="not fix_done">
+                        Marcado como <strong>resuelto</strong>. La próxima auditoría lo revisa: si ya no aparece, desaparece
+                        de la lista; si sigue, vuelve como pendiente con un aviso.
+                    </div>
                     <notebook>
                         <page string="Solución" name="fix">
                             <div class="alert alert-info" role="alert" invisible="fix_date">
@@ -148,7 +155,6 @@
                                 <field name="fix_code" nolabel="1" colspan="2" class="font-monospace"/>
                             </group>
                             <group invisible="not fix_date">
-                                <field name="fix_done"/>
                                 <field name="fix_date"/>
                             </group>
                         </page>
@@ -193,7 +199,7 @@
                 <field name="message"/>
                 <field name="recommendation" optional="hide"/>
                 <field name="fix_type" string="Solución" widget="badge" decoration-success="fix_done" optional="show" width="160px"/>
-                <field name="fix_done" optional="hide"/>
+                <field name="fix_done" optional="show" width="90px"/>
             </list>
         </field>
     </record>

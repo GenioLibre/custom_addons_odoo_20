@@ -818,11 +818,17 @@ class GlSeoWebsite(models.Model):
         if vals:
             Issue.create(vals)
         # Soluciones: mismo código y misma página (o ambos sin página)
-        solved = {(i.page_id.id, i.code): i for i in prev.issue_ids if i.fix_date}
+        solved = {(i.page_id.id, i.code): i for i in prev.issue_ids if i.fix_date or i.fix_done}
         for new in audit.issue_ids.filtered(lambda i: not i.fix_date):
             old = solved.get((new.page_id.id, new.code))
-            if old and (old.source != 'ai' or old.message == new.message):
-                new.write({f: old[f] for f in fix_fields})
+            if not old or (old.source == 'ai' and old.message != new.message):
+                continue
+            vals = {f: old[f] for f in fix_fields} if old.fix_date else {}
+            if old.fix_done:  # lo marcaron como resuelto, pero la auditoría lo vuelve a encontrar
+                vals['recommendation'] = self.env._('Se marcó como resuelto, pero sigue apareciendo. %s',
+                                                    new.recommendation or '').strip()
+            if vals:
+                new.write(vals)
 
     def _ai_audit_candidates(self, audit):
         """Páginas principales de contenido que toca analizar con IA en esta auditoría."""

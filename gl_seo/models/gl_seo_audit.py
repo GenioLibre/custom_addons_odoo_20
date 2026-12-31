@@ -142,7 +142,8 @@ class GlSeoIssue(models.Model):
     fix_code = fields.Text(string='Código para pegar', readonly=True, copy=False)
     fix_missing = fields.Text(string='Datos que debes completar', readonly=True, copy=False)
     fix_date = fields.Datetime(string='Solución pedida', readonly=True, copy=False)
-    fix_done = fields.Boolean(string='Ya lo hice', copy=False)
+    fix_done = fields.Boolean(string='Resuelto', copy=False,
+                              help='Lo arreglaste a mano. La próxima auditoría comprueba si de verdad desapareció.')
     manual_ai_enabled = fields.Boolean(compute='_compute_manual_ai_enabled')
     fix_prompt = fields.Text(string='Prompt', readonly=True, copy=False)
     fix_response = fields.Text(string='Respuesta', copy=False,
@@ -157,6 +158,14 @@ class GlSeoIssue(models.Model):
     def _compute_fix_content_html(self):
         for rec in self:
             rec.fix_content_html = content_html(rec.fix_content, rec.fix_type)
+
+    def action_mark_done(self):
+        self.write({'fix_done': True})
+        return True
+
+    def action_reopen(self):
+        self.write({'fix_done': False})
+        return True
 
     def action_open(self):
         """Abre el problema en pantalla completa: desde la página, la ventana sería de solo lectura."""

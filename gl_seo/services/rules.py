@@ -61,12 +61,12 @@ def technical_rules(page, reason, can_fix):
     noindex = 'noindex' in (page.get('meta_robots') or '').lower()
     if not noindex:
         return [_issue('technical_indexable', 'medium', 'Página técnica indexable (%s).' % reason,
-                       'No indexar: en Yoast "Permitir que los motores de búsqueda muestren esta página" = No.'
-                       if can_fix else 'Desactivar este tipo de archivo en Yoast > Ajustes > "Mostrar en resultados".',
+                       'No indexar: en el plugin SEO (Rank Math o Yoast), pestaña avanzada de la página > No index.'
+                       if can_fix else 'Desactivar este tipo de archivo en el plugin SEO (Rank Math > Títulos y meta, o Yoast > Ajustes).',
                        can_fix)]
     return [_issue('technical_in_sitemap', 'low', 'Página técnica con noindex pero incluida en el sitemap (%s).' % reason,
-                   'Marcarla como "No indexar" en Yoast la saca del sitemap.' if can_fix
-                   else 'Desactivar este tipo de archivo en Yoast > Ajustes > "Mostrar en resultados".', can_fix)]
+                   'Marcarla como "No indexar" en el plugin SEO la saca del sitemap.' if can_fix
+                   else 'Desactivar este tipo de archivo en el plugin SEO (Rank Math > Títulos y meta, o Yoast > Ajustes).', can_fix)]
 
 
 def site_rules(site):
@@ -82,7 +82,7 @@ def site_rules(site):
                              'Añadir línea "Sitemap: <url>".', fixable=True))
     if not site.get('sitemap_url'):
         issues.append(_issue('sitemap_missing', 'high', 'No se encontró sitemap XML.',
-                             'Activar sitemaps XML en Yoast SEO.'))
+                             'Activar el sitemap XML en el plugin SEO (Rank Math o Yoast).'))
     if not site.get('llms_exists'):
         issues.append(_issue('llms_missing', 'low', 'No existe /llms.txt (guía para buscadores con IA).',
                              'Publicar llms.txt con la descripción del negocio y páginas clave.', fixable=True))
@@ -113,7 +113,7 @@ def site_rules(site):
         if not types & {'Organization', 'LocalBusiness', 'Corporation', 'ProfessionalService', 'Store',
                         'Restaurant', 'LodgingBusiness', 'Hotel'}:
             issues.append(_issue('schema_org_missing', 'medium', 'La portada no tiene schema Organization/LocalBusiness.',
-                                 'Completar Yoast > Apariencia del buscador > Organización, o añadir LocalBusiness.'))
+                                 'Completar los datos de la empresa en el plugin SEO (Rank Math > Títulos y meta > Local SEO, o Yoast > Ajustes > Organización).'))
     if site.get('gtm_tags') is not None:
         types = {t.get('type') for t in site['gtm_tags']}
         if not types & {'gaawc', 'googtag', 'gaawe'}:
@@ -249,13 +249,13 @@ def page_rules(page):
     if 'noindex' in robots:
         where = 'cabecera X-Robots-Tag' if 'noindex' in (page.get('x_robots_tag') or '').lower() else 'meta robots'
         issues.append(_issue('noindex', 'high', 'Página en el sitemap con noindex (%s).' % where,
-                             'Quitar noindex en Yoast o sacar la URL del sitemap.'))
+                             'Quitar el noindex en el plugin SEO o sacar la URL del sitemap.'))
     if 'nosnippet' in robots:
         issues.append(_issue('nosnippet', 'medium', 'La página prohíbe el fragmento en resultados (nosnippet).',
                              'Quitarlo salvo que sea intencional: Google y Bing no mostrarán descripción.'))
     if page.get('title_count', 1) > 1 or page.get('description_count', 1) > 1:
         issues.append(_issue('meta_multiple', 'low', 'Varias etiquetas title o meta description en la página.',
-                             'Suele ser un tema o plugin duplicando la de Yoast: dejar solo una.'))
+                             'Suele ser el tema u otro plugin duplicando la del plugin SEO: dejar solo una.'))
     if page.get('og_title_count', 1) > 1 or page.get('og_desc_count', 1) > 1:
         theme = page.get('theme') or ''
         issues.append(_issue(
@@ -290,7 +290,7 @@ def page_rules(page):
     elif len(h1) > 1:
         issues.append(_issue('h1_multiple', 'low', '%s etiquetas H1.' % len(h1), 'Dejar un solo H1.'))
     if not page.get('canonical'):
-        issues.append(_issue('canonical_missing', 'medium', 'Sin canonical.', 'Revisar Yoast (lo añade por defecto).'))
+        issues.append(_issue('canonical_missing', 'medium', 'Sin canonical.', 'Revisar el plugin SEO (Rank Math y Yoast lo añaden por defecto).'))
     elif not page['canonical'].startswith(('http://', 'https://')):
         issues.append(_issue('canonical_relative', 'medium', 'Canonical relativo: %s' % page['canonical'],
                              'Usar la URL completa con https://.'))
@@ -307,7 +307,7 @@ def page_rules(page):
         issues.append(_issue('img_alt', 'medium', '%s imágenes sin texto alternativo.' % len(page['img_missing_alt']),
                              'Describir cada imagen en su atributo alt.', True))
     if not page.get('og_image'):
-        issues.append(_issue('og_image', 'low', 'Sin imagen Open Graph.', 'Definir imagen destacada / social en Yoast.'))
+        issues.append(_issue('og_image', 'low', 'Sin imagen Open Graph.', 'Poner una imagen destacada a la página, o una imagen para redes en la pestaña Social del plugin SEO.'))
     if page.get('response_ms', 0) > 2000:
         issues.append(_issue('slow_ttfb', 'medium', 'Respuesta lenta (%sms).' % page['response_ms'],
                              'Activar caché de página (LiteSpeed Cache / WP Rocket).'))
@@ -317,7 +317,7 @@ def page_rules(page):
                                  'Mostrar el autor con enlace a su biografía (E-E-A-T).'))
         if 'has_date' in page and not page.get('has_date'):
             issues.append(_issue('date_missing', 'low', 'Artículo sin fecha de publicación legible por Google.',
-                                 'Mostrar la fecha y mantener el schema Article de Yoast.'))
+                                 'Mostrar la fecha y mantener el schema Article del plugin SEO.'))
     if page.get('internal_links', 0) < 3:
         issues.append(_issue('few_internal_links', 'low', 'Pocos enlaces internos.', 'Enlazar a páginas relacionadas.'))
     return issues

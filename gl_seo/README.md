@@ -119,7 +119,7 @@ Abre un problema (Auditoría > Problemas) y pulsa **Pedir solución a la IA**. U
 - **Dónde** y **Pasos**: la ruta en WordPress según el tema, el constructor (WPBakery, Elementor, Divi,
   Gutenberg, detectado en el rastreo), el plugin SEO y si es producto de WooCommerce.
 
-Marca **Ya lo hice** al terminar. Con *Habilitar copiar prompts* también sale la pestaña de IA manual.
+Pulsa **Marcar como resuelto** al terminar (también sin pedir solución): la próxima auditoría lo comprueba; si sigue apareciendo, vuelve como pendiente con un aviso. Con *Habilitar copiar prompts* también sale la pestaña de IA manual.
 
 ## Oportunidades de Search Console
 Sin IA y con los datos que ya se descargan (búsquedas × páginas de los últimos 28 días y los 28 anteriores),
