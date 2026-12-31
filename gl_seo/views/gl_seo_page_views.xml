@@ -156,12 +156,15 @@
                                 <list no_open="1">
                                     <button name="action_open" type="object" string="Ver solución" class="btn-link"
                                             icon="open_in_new"/>
-                                    <field name="audit_id"/>
-                                    <field name="source" widget="badge" decoration-info="source == 'ai'" decoration-success="source == 'gsc'"/>
+                                    <field name="audit_id" optional="hide"/>
+                                    <field name="category" widget="badge"/>
                                     <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
                                            decoration-warning="severity == 'medium'"/>
+                                    <field name="source" widget="badge" decoration-info="source == 'ai'" decoration-success="source == 'gsc'"
+                                           optional="hide"/>
                                     <field name="message"/>
-                                    <field name="recommendation"/>
+                                    <field name="recommendation" optional="hide"/>
+                                    <field name="fix_type" string="Solución" widget="badge" optional="show"/>
                                 </list>
                             </field>
                         </page>

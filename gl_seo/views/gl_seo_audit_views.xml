@@ -54,20 +54,24 @@
                             <field name="summary" nolabel="1"/>
                         </page>
                         <page string="Problemas" name="issues">
+                            <button name="action_view_issues" type="object" class="btn-secondary mb-2"
+                                    icon="view_list" string="Ver agrupados por tipo"/>
                             <field name="issue_ids">
-                                <list no_open="1">
+                                <list no_open="1" default_order="category, severity_order">
                                     <button name="action_open" type="object" string="Ver solución" class="btn-link"
                                             icon="open_in_new"/>
-                                    <field name="source" widget="badge" decoration-info="source == 'ai'" decoration-success="source == 'gsc'"/>
+                                    <field name="category" widget="badge"/>
                                     <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
                                            decoration-warning="severity == 'medium'"/>
-                                    <field name="url" widget="url"/>
+                                    <field name="source" widget="badge" decoration-info="source == 'ai'" decoration-success="source == 'gsc'"
+                                           optional="hide"/>
+                                    <field name="url" widget="url" optional="show"/>
                                     <field name="message"/>
-                                    <field name="recommendation"/>
-                                    <field name="fixable"/>
+                                    <field name="recommendation" optional="hide"/>
+                                    <field name="fixable" optional="hide"/>
                                     <field name="fix_type" string="Solución" widget="badge" decoration-success="fix_done"
                                            optional="show"/>
-                                    <field name="fix_done" optional="show"/>
+                                    <field name="fix_done" optional="hide"/>
                                 </list>
                             </field>
                         </page>
@@ -175,15 +179,19 @@
         <field name="name">gl.seo.issue.list</field>
         <field name="model">gl.seo.issue</field>
         <field name="arch" type="xml">
-            <list create="false">
-                <field name="website_id"/>
+            <list create="false" default_order="category, severity_order">
+                <button name="action_open" type="object" string="Ver solución" class="btn-link" icon="open_in_new"/>
+                <field name="website_id" optional="hide"/>
+                <field name="category" widget="badge"/>
                 <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
                        decoration-warning="severity == 'medium'"/>
                 <field name="source" widget="badge" decoration-info="source == 'ai'" decoration-success="source == 'gsc'"/>
                 <field name="code" optional="hide"/>
-                <field name="url" widget="url"/>
+                <field name="url" widget="url" optional="show"/>
                 <field name="message"/>
-                <field name="recommendation"/>
+                <field name="recommendation" optional="hide"/>
+                <field name="fix_type" string="Solución" widget="badge" decoration-success="fix_done" optional="show"/>
+                <field name="fix_done" optional="hide"/>
             </list>
         </field>
     </record>
@@ -201,9 +209,14 @@
                 <filter name="filter_rules" string="Reglas" domain="[('source', '=', 'rules')]"/>
                 <filter name="filter_gsc" string="Search Console" domain="[('source', '=', 'gsc')]"/>
                 <filter name="filter_ai" string="IA" domain="[('source', '=', 'ai')]"/>
+                <separator/>
+                <filter name="filter_todo" string="Por hacer" domain="[('fix_done', '=', False)]"/>
+                <filter name="filter_with_fix" string="Con solución" domain="[('fix_date', '!=', False)]"/>
                 <group>
                     <filter name="group_website" string="Web" context="{'group_by': 'website_id'}"/>
-                    <filter name="group_code" string="Tipo" context="{'group_by': 'code'}"/>
+                    <filter name="group_category" string="Tipo" context="{'group_by': 'category'}"/>
+                    <filter name="group_code" string="Problema exacto" context="{'group_by': 'code'}"/>
+                    <filter name="group_page" string="Página" context="{'group_by': 'page_id'}"/>
                     <filter name="group_source" string="Origen" context="{'group_by': 'source'}"/>
                 </group>
             </search>

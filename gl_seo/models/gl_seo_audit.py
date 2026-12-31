@@ -51,6 +51,13 @@ class GlSeoAudit(models.Model):
             'state': 'cancel', 'error_message': self.env._('Cancelada por %s.', self.env.user.name)})
         return True
 
+    def action_view_issues(self):
+        """Problemas de esta auditoría en pantalla completa, agrupados por tipo (todos los alt juntos, etc.)."""
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'name': self.env._('Problemas: %s', self.name),
+                'res_model': 'gl.seo.issue', 'view_mode': 'list,form', 'domain': [('audit_id', '=', self.id)],
+                'context': {'search_default_group_category': 1}}
+
     def _add_issues(self, issues, page=None, source='rules'):
         self.ensure_one()
         self.env['gl.seo.issue'].create([{
@@ -63,6 +70,45 @@ class GlSeoAudit(models.Model):
             'fixable': i.get('fixable', False),
             'source': source,
         } for i in issues])
+
+
+# Grupo de cada código, para ver juntos los problemas del mismo tipo (todos los alt, todos los títulos...)
+ISSUE_CATEGORIES = [
+    ('meta', 'Títulos y descripciones'),
+    ('content', 'Contenido'),
+    ('headings', 'Encabezados (H1-H6)'),
+    ('images', 'Imágenes'),
+    ('links', 'Enlaces'),
+    ('google', 'Oportunidades en Google'),
+    ('index', 'Indexación y rastreo'),
+    ('speed', 'Velocidad'),
+    ('ai_bots', 'Buscadores de IA'),
+    ('social', 'Redes sociales'),
+    ('conversion', 'Conversión'),
+    ('other', 'Otros'),
+]
+CATEGORY_BY_CODE = {
+    'meta': ('title_', 'desc_', 'dup_title', 'dup_desc', 'meta_multiple', 'nosnippet', 'gsc_title_gap', 'gsc_low_ctr'),
+    'content': ('thin_content', 'ai_contenido', 'ai_intencion', 'ai_eeat', 'author_missing', 'date_missing',
+                'gsc_lead_gap', 'trust_pages_missing', 'hidden_ai_instructions', 'lang_missing'),
+    'headings': ('h1_', 'heading_', 'dup_h1', 'ai_estructura'),
+    'images': ('img_alt',),
+    'links': ('few_internal_links', 'ai_enlaces'),
+    'google': ('gsc_',),
+    'index': ('http_status', 'noindex', 'canonical_', 'soft_404', 'robots_', 'sitemap_', 'technical_', 'https_',
+              'viewport_', 'schema_'),
+    'speed': ('slow_ttfb', 'cwv_'),
+    'ai_bots': ('ai_policy', 'ai_search', 'ai_user', 'llms_'),
+    'social': ('og_',),
+    'conversion': ('ai_conversion', 'gtm_'),
+}
+
+
+def issue_category(code):
+    for cat, prefixes in CATEGORY_BY_CODE.items():
+        if any(code == p or code.startswith(p) for p in prefixes):
+            return cat
+    return 'other'
 
 
 class GlSeoIssue(models.Model):
@@ -82,6 +128,7 @@ class GlSeoIssue(models.Model):
     message = fields.Char(string='Problema', required=True)
     recommendation = fields.Char(string='Recomendación')
     fixable = fields.Boolean(string='Automatizable')
+    category = fields.Selection(ISSUE_CATEGORIES, string='Tipo', compute='_compute_category', store=True, index=True)
     source = fields.Selection([('rules', 'Reglas'), ('gsc', 'Search Console'), ('ai', 'IA')], string='Origen', default='rules',
                               required=True, index=True)
     # Solución lista para aplicar (IA): texto para copiar o pasos a seguir
@@ -201,6 +248,11 @@ class GlSeoIssue(models.Model):
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
             'type': 'success', 'message': self.env._('Listo. Mira la pestaña "Solución".'),
             'next': {'type': 'ir.actions.act_window_close'}}}
+
+    @api.depends('code')
+    def _compute_category(self):
+        for rec in self:
+            rec.category = issue_category(rec.code or '')
 
     @api.depends('severity')
     def _compute_severity_order(self):
