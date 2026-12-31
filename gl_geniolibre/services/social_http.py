@@ -51,6 +51,30 @@ def response_error_message(response):
     return sanitize_error_message(getattr(response, "text", "Respuesta HTTP sin detalle")[:500])
 
 
+def instagram_error_message(payload):
+    """Explica un error de Instagram con el paso a seguir."""
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(error, dict):
+        return sanitize_error_message(payload)
+    code, subcode = error.get("code"), error.get("error_subcode")
+    detail = error.get("error_user_msg") or error.get("message") or error.get("type") or "sin detalle"
+    codes = f"código {code}" + (f", subcódigo {subcode}" if subcode else "")
+    if code == 25 or subcode == 2207050:
+        advice = (
+            "Cuenta restringida: Instagram no deja publicar en ella. "
+            "Entra a Instagram con esa cuenta, resuelve el aviso y vuelve a publicar. "
+        )
+    elif code == 10 or (code == 100 and subcode == 33):
+        advice = (
+            "Instagram no está vinculado a la página de Facebook, o falta permiso sobre la cuenta. "
+            "Vincúlalo otra vez en la configuración de la página en Meta y pulsa "
+            "'Actualizar Datos' en la ficha del cliente. "
+        )
+    else:
+        advice = ""
+    return sanitize_error_message(f"{advice}Meta respondió: {detail} ({codes})")
+
+
 def request_with_retries(
     method,
     url,

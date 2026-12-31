@@ -70,6 +70,18 @@ class TestMetaPageToken(TransactionCase):
         self.assertEqual(self.partner.facebook_page_access_token, "PAGE-DIRECT")
         self.assertEqual(self.tokens, {"SYS-TOKEN"})
 
+    def test_lost_instagram_is_reported(self):
+        self.accounts = [self._page()]
+        self.partner.facebook_obtener_datos()
+        self.assertFalse(self.partner.facebook_page_token_error)
+        self.accounts = [{"id": "123", "access_token": "PAGE-2", "tasks": ["ANALYZE", "CREATE_CONTENT"]}]
+        self.partner.facebook_obtener_datos()
+        self.assertEqual(self.partner.facebook_page_access_token, "PAGE-2", "Facebook sigue funcionando")
+        self.assertIn("Instagram", self.partner.facebook_page_token_error)
+        self.accounts = [self._page()]
+        self.partner.facebook_obtener_datos()
+        self.assertFalse(self.partner.facebook_page_token_error)
+
     def _assert_fails(self, text):
         with self.assertRaises(ValidationError) as error:
             self.partner.facebook_obtener_datos()

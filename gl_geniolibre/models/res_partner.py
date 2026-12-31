@@ -178,10 +178,15 @@ class Partner(models.Model):
         instagram_id = (page.get('instagram_business_account') or {}).get('id')
         if instagram_id and instagram_id != self.instagram_page_id:
             self.write({'instagram_page_id': instagram_id})
+        # El token sirve para Facebook, así que se guarda igual y solo se avisa.
+        instagram_lost = self.instagram_page_id and not instagram_id
         self.sudo().write({
             'facebook_page_access_token': page['access_token'],
             'facebook_page_token_renewed_at': fields.Datetime.now(),
-            'facebook_page_token_error': False,
+            'facebook_page_token_error': instagram_lost and (
+                "La página de Facebook ya no tiene Instagram vinculado. "
+                "Vincúlalo otra vez en la configuración de la página en Meta y pulsa 'Actualizar Datos'."
+            ),
         })
 
     def facebook_obtener_datos(self):

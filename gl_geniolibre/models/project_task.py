@@ -22,6 +22,7 @@ from ..services.social_http import (
     INSTAGRAM_HTTP_TIMEOUT,
     PUBLICATION_STATUS_SELECTION,
     SOCIAL_HTTP_TIMEOUT,
+    instagram_error_message,
     request_with_retries as _request_with_retries,
     response_error_message,
     sanitize_error_message,
@@ -1493,6 +1494,8 @@ class project_task(models.Model):
                     result = record.with_context(from_cron=True).publicar_post()
                 if result is False and record.post_estado == 'Programado':
                     deferred += 1
+                elif record.post_estado == 'Error':
+                    failed += 1
                 else:
                     published += 1
             except Exception as error:  # noqa: BLE001 - un post no debe frenar a los demás
@@ -1982,6 +1985,8 @@ class project_task(models.Model):
                             "Se reintentara automaticamente."
                         )
                         return True
+                    if last_error_info:
+                        raise ValidationError(instagram_error_message({"error": last_error_info}))
                     if last_http_error:
                         raise last_http_error
                     raise ValidationError("Instagram no devolvió información del contenedor.")
@@ -1996,9 +2001,9 @@ class project_task(models.Model):
                 if status_code == "ERROR":
                     self.ig_estado = "Error"
                     self.ig_error = f"Container ERROR: {sdata}"
-                    self._send_admin_flow_failure_email("Instagram", self.ig_error, stage="revision del flow")
                     if from_cron:
                         raise ValidationError(self.ig_error)
+                    self._send_admin_flow_failure_email("Instagram", self.ig_error, stage="revision del flow")
                     return {
                         "type": "ir.actions.client",
                         "tag": "display_notification",
@@ -2078,16 +2083,20 @@ class project_task(models.Model):
                                 "Se reintentara automaticamente."
                             )
                             return True
-                        last_publish_error.raise_for_status()
+                        try:
+                            error_payload = last_publish_error.json()
+                        except ValueError:
+                            error_payload = f"HTTP {last_publish_error.status_code}"
+                        raise ValidationError(instagram_error_message(error_payload))
                     pdata = {}
 
                 ig_media_id = pdata.get("id")
                 if not ig_media_id:
                     self.ig_estado = "Error"
                     self.ig_error = f"media_publish sin id: {pdata}"
-                    self._send_admin_flow_failure_email("Instagram", self.ig_error, stage="publicacion del flow")
                     if from_cron:
                         raise ValidationError(self.ig_error)
+                    self._send_admin_flow_failure_email("Instagram", self.ig_error, stage="publicacion del flow")
                     return {
                         "type": "ir.actions.client",
                         "tag": "display_notification",
@@ -2207,9 +2216,9 @@ class project_task(models.Model):
                 if status in ("ERROR", "FAILED", "PUBLISH_FAILED"):
                     self.tt_estado = "Error"
                     self.tt_error = f"TikTok status error: {data}"
-                    self._send_admin_flow_failure_email("TikTok", self.tt_error, stage="revision del flow")
                     if from_cron:
                         raise ValidationError(self.tt_error)
+                    self._send_admin_flow_failure_email("TikTok", self.tt_error, stage="revision del flow")
                     return {
                         "type": "ir.actions.client",
                         "tag": "display_notification",
@@ -2505,7 +2514,7 @@ class project_task(models.Model):
                     last_container_error = data
                     data = None
                 if not data:
-                    raise ValidationError(f"Error al crear contenedor IG: {last_container_error}")
+                    raise ValidationError(f"Error al crear contenedor IG. {instagram_error_message(last_container_error)}")
                 container_id = data["id"]
 
             else:
@@ -2531,7 +2540,7 @@ class project_task(models.Model):
                         last_item_error = d
                         d = None
                     if not d:
-                        raise ValidationError(f"Error item carrusel IG: {last_item_error}")
+                        raise ValidationError(f"Error item carrusel IG. {instagram_error_message(last_item_error)}")
                     carousel_ids.append(d["id"])
 
                 carousel_params = {
@@ -2555,7 +2564,7 @@ class project_task(models.Model):
                     last_carousel_error = data
                     data = None
                 if not data:
-                    raise ValidationError(f"Error contenedor carrusel IG: {last_carousel_error}")
+                    raise ValidationError(f"Error contenedor carrusel IG. {instagram_error_message(last_carousel_error)}")
                 container_id = data["id"]
 
             self.write({
@@ -2959,7 +2968,7 @@ class project_task(models.Model):
                         }
 
             # Publicación en redes sociales con gestión de errores individual
-            errors = []
+            errors = {}
             success_messages = []
             published_on = []
 
@@ -2973,8 +2982,7 @@ class project_task(models.Model):
                     published_on.append("Facebook")
                 except (requests.exceptions.RequestException, ValidationError, ValueError, TypeError, KeyError) as e:
                     self.write({"fb_estado": "Error", "fb_error": sanitize_error_message(e)})
-                    self._send_admin_flow_failure_email("Facebook", str(e), stage="inicio de publicacion")
-                    errors.append(f"Facebook: {str(e)}")
+                    errors["Facebook"] = sanitize_error_message(e)
 
             # Instagram
             if 'Instagram' in self.red_social_ids.mapped('name'):
@@ -2986,8 +2994,7 @@ class project_task(models.Model):
                     published_on.append("Instagram")
                 except (requests.exceptions.RequestException, ValidationError, ValueError, TypeError, KeyError) as e:
                     self.write({"ig_estado": "Error", "ig_error": sanitize_error_message(e)})
-                    self._send_admin_flow_failure_email("Instagram", str(e), stage="inicio de publicacion")
-                    errors.append(f"Instagram: {str(e)}")
+                    errors["Instagram"] = sanitize_error_message(e)
 
             # TikTok
             if 'TikTok' in self.red_social_ids.mapped('name') and self.tipo == "video_reels":
@@ -3004,12 +3011,10 @@ class project_task(models.Model):
                         published_on.append("TikTok")
                     else:
                         self.write({"tt_estado": "Error", "tt_error": "No se recibió respuesta del servidor"})
-                        self._send_admin_flow_failure_email("TikTok", "No se recibió respuesta del servidor", stage="inicio de publicacion")
-                        errors.append("TikTok: No se recibió respuesta del servidor")
+                        errors["TikTok"] = "No se recibió respuesta del servidor"
                 except (requests.exceptions.RequestException, ValidationError, ValueError, TypeError, KeyError) as e:
                     self.write({"tt_estado": "Error", "tt_error": sanitize_error_message(e)})
-                    self._send_admin_flow_failure_email("TikTok", str(e), stage="inicio de publicacion")
-                    errors.append(f"TikTok: {str(e)}")
+                    errors["TikTok"] = sanitize_error_message(e)
 
             # LinkedIn
             if 'LinkedIn' in self.red_social_ids.mapped('name'):
@@ -3025,12 +3030,10 @@ class project_task(models.Model):
                         published_on.append("LinkedIn")
                     else:
                         self.write({"li_estado": "Error", "li_error": "No se recibió respuesta del servidor"})
-                        self._send_admin_flow_failure_email("LinkedIn", "No se recibió respuesta del servidor", stage="inicio de publicacion")
-                        errors.append("LinkedIn: No se recibió respuesta del servidor")
+                        errors["LinkedIn"] = "No se recibió respuesta del servidor"
                 except (requests.exceptions.RequestException, ValidationError, ValueError, TypeError, KeyError) as e:
                     self.write({"li_estado": "Error", "li_error": sanitize_error_message(e)})
-                    self._send_admin_flow_failure_email("LinkedIn", str(e), stage="inicio de publicacion")
-                    errors.append(f"LinkedIn: {str(e)}")
+                    errors["LinkedIn"] = sanitize_error_message(e)
 
             # Resultado final
             if published_on:
@@ -3039,8 +3042,10 @@ class project_task(models.Model):
 
                 if errors:
                     # Publicación parcialmente exitosa
-                    error_detalle = "\n".join(errors)
+                    error_lines = [f"{network}: {error}" for network, error in errors.items()]
+                    error_detalle = "\n".join(error_lines)
                     _logger.error("Error en publicar_post: %s", error_detalle)
+                    self._send_admin_flow_failure_email(", ".join(errors), error_detalle, stage="inicio de publicacion")
 
                     return {
                         "type": "ir.actions.client",
@@ -3049,7 +3054,7 @@ class project_task(models.Model):
                             "title": "Proceso con observaciones",
                             "message": '\n'.join(success_messages + [
                                 "Errores:"
-                            ] + errors),
+                            ] + error_lines),
                             "type": "danger",
                             "sticky": True,
                         },
@@ -3071,42 +3076,32 @@ class project_task(models.Model):
                         },
                     }
 
-            else:
-                # Todo falló
-                error_detalle = "\n".join(errors) if errors else "Error no especificado"
-                _logger.error("Error en publicar_post: %s", error_detalle)
-
-                self.write({'post_estado': 'Error'})
-                selected = set(self.red_social_ids.mapped('name'))
-                update_vals = {}
-                if 'Facebook' in selected:
-                    update_vals.update({"fb_estado": "Error", "fb_error": error_detalle})
-                if 'Instagram' in selected:
-                    update_vals.update({"ig_estado": "Error", "ig_error": error_detalle})
-                if 'TikTok' in selected:
-                    update_vals.update({"tt_estado": "Error", "tt_error": error_detalle})
-                if update_vals:
-                    self.write(update_vals)
-                self._send_admin_flow_failure_email("Multiples redes", error_detalle, stage="inicio de publicacion")
-
-                raise ValidationError("No se pudo iniciar el proceso en ninguna red social:\n" + error_detalle)
-
         except (requests.exceptions.RequestException, ValidationError, ValueError, TypeError, KeyError) as e:
-            _logger.error("Error en mi_funcion_critica: %s", e)
-            error_detalle = sanitize_error_message(e)
-            selected = set(self.red_social_ids.mapped('name'))
-            update_vals = {}
-            if 'Facebook' in selected:
-                update_vals.update({"fb_estado": "Error", "fb_error": error_detalle})
-            if 'Instagram' in selected:
-                update_vals.update({"ig_estado": "Error", "ig_error": error_detalle})
-            if 'TikTok' in selected:
-                update_vals.update({"tt_estado": "Error", "tt_error": error_detalle})
-            if update_vals:
-                self.write(update_vals)
-            self._send_admin_flow_failure_email("Multiples redes", error_detalle, stage="proceso de publicacion")
-            raise ValidationError(f"Error en el proceso de publicación: {str(e)}")
+            # Fallo previo a las redes (datos de acceso, S3...): afecta a todas.
+            errors = dict.fromkeys(self.red_social_ids.mapped('name'), sanitize_error_message(e))
 
+        return self._fail_publication(errors, from_cron)
+
+    def _fail_publication(self, errors, from_cron):
+        """Ninguna red empezó a publicar: un solo correo y cada red con su error.
+        En el cron no lanza el error, porque eso borraría lo guardado."""
+        self.ensure_one()
+        messages = set(errors.values())
+        if len(messages) == 1:
+            detail = f"{', '.join(errors)}: {messages.pop()}"
+        else:
+            detail = "\n".join(f"{network}: {error}" for network, error in errors.items())
+        self._send_admin_flow_failure_email(", ".join(errors), detail, stage="inicio de publicacion")
+        if not from_cron:
+            raise ValidationError(f"No se pudo publicar en ninguna red social:\n{detail}")
+        prefixes = {"Facebook": "fb", "Instagram": "ig", "TikTok": "tt", "LinkedIn": "li"}
+        vals = {}
+        for network, error in errors.items():
+            if network in prefixes:
+                vals.update({f"{prefixes[network]}_estado": "Error", f"{prefixes[network]}_error": error})
+        self.write(vals)
+        self._cron_mark_error("Error al publicar el post", detail)
+        return False
 
     def check_tiktok_creator_status(self):
         self.ensure_one()

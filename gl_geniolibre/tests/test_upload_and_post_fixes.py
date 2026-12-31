@@ -196,3 +196,69 @@ class TestPostFixes(TransactionCase):
         self.assertEqual(sent["name"], video._full_path(video.store_fname))
         self.assertTrue(re.fullmatch(r"https://bucket\.s3\.us-east-2\.amazonaws\.com/media_.+\.mp4", url))
         self.assertEqual(project_task._s3_custom_url(url, "https://cdn/"), f"https://cdn/{sent['key']}")
+
+    def _scheduled_task(self):
+        self.startPatcher(patch.object(project_task, "upload_files_to_s3", return_value=["https://s3/a.jpg"]))
+        self.startPatcher(patch.object(project_task, "verify_public_media_url", return_value=(True, None)))
+        photo = self.env["ir.attachment"].create({"name": "a.jpg", "raw": b"foto", "mimetype": "image/jpeg"})
+        task = self._task(
+            ["Facebook", "Instagram"], tipo="feed", post_estado="Programado", state="03_approved",
+            adjuntos_ids=[Command.set(photo.ids)],
+        )
+        self.mail = type(task)._send_admin_flow_failure_email
+        self.mail.reset_mock()
+        return task
+
+    def test_all_networks_fail_sends_one_mail_and_keeps_each_error(self):
+        task = self._scheduled_task()
+
+        def fail(url, **kw):
+            if url.endswith("/PAGE/photos"):
+                return _response({"error": {"message": "Foto rechazada", "code": 1}}, 400)
+            return _response({"error": {
+                "message": "User access is restricted", "code": 25, "error_subcode": 2207050}}, 400)
+
+        with patch.object(project_task.requests, "post", side_effect=fail), mute_logger(TASK_LOGGER):
+            with self.assertRaisesRegex(ValidationError, "Cuenta restringida"):
+                task.publicar_post()
+            self.assertEqual(self.mail.call_count, 1)
+            self.assertEqual(task.post_estado, "Programado")
+            self.mail.reset_mock()
+            self.env["project.task"]._cron_publish_scheduled_posts()
+        self.assertEqual(self.mail.call_count, 1)
+        self.assertEqual((task.post_estado, task.fb_estado, task.ig_estado), ("Error", "Error", "Error"))
+        self.assertIn("Foto rechazada", task.fb_error)
+        self.assertNotIn("restringida", task.fb_error)
+        self.assertIn("Cuenta restringida", task.ig_error)
+
+    def test_one_network_fails_sends_one_mail(self):
+        task = self._scheduled_task()
+
+        def answer(url, **kw):
+            if url.endswith("/PAGE/photos"):
+                return _response({"id": "F1"})
+            return _response({"error": {"message": "(#10) Application does not have permission", "code": 10}}, 400)
+
+        with patch.object(project_task.requests, "post", side_effect=answer), mute_logger(TASK_LOGGER):
+            self.env["project.task"]._cron_publish_scheduled_posts()
+        self.assertEqual(self.mail.call_count, 1)
+        self.assertEqual((task.post_estado, task.fb_estado, task.ig_estado), ("Procesando", "Procesando", "Error"))
+        self.assertIn("no está vinculado", task.ig_error)
+
+    def test_failure_before_networks_sends_one_mail(self):
+        task = self._scheduled_task()
+        with patch.object(project_task, "upload_files_to_s3", side_effect=ValidationError("S3 caído")), \
+                mute_logger(TASK_LOGGER):
+            self.env["project.task"]._cron_publish_scheduled_posts()
+        self.assertEqual(self.mail.call_count, 1)
+        self.assertEqual((task.post_estado, task.fb_error, task.ig_error), ("Error", "S3 caído", "S3 caído"))
+
+    def test_review_failure_sends_one_mail(self):
+        task = self._task(["Instagram"], tipo="feed", inst_post_id="222", ig_estado="Procesando")
+        mail = type(task)._send_admin_flow_failure_email
+        mail.reset_mock()
+        with patch.object(project_task, "_request_with_retries", return_value=_response({"status_code": "ERROR"})), \
+                mute_logger(TASK_LOGGER):
+            self.env["project.task"]._cron_check_processing_posts()
+        self.assertEqual(mail.call_count, 1)
+        self.assertEqual(task.post_estado, "Error")
