@@ -780,15 +780,14 @@ class GlSocialDaily(models.Model):
     def _cron_sync_social_metrics(self):
         """Cada noche, solo lo que no se puede pedir después: los seguidores de hoy.
 
-        Con el mes cerrado (desde el día 4), además arma el reporte mensual de cada cliente con proyecto
-        de marketing activo, una sola vez. Odoo la llama por turnos de unos dos minutos."""
+        Solo clientes que alguien agregó en Métricas Sociales y no están archivados: tener acceso a sus redes
+        no significa que se lleven sus cuentas. Con el mes cerrado (desde el día 4), además arma su reporte
+        mensual, una sola vez. Odoo la llama por turnos de unos dos minutos."""
         if not self._in_scan_window():
             _logger.info("Métricas sociales: fuera de su franja nocturna, no se escanea.")
             return
         tonight = fields.Datetime.now() - timedelta(hours=12)
-        partners = self.env["project.project"].sudo().search([
-            ("project_type", "=", "marketing"), ("partner_id", "!=", False),
-        ]).partner_id.filtered(
+        partners = self.env["gl.social.reports"].sudo().search([]).partner_id.filtered(
             lambda p: self._connected_networks(p) or self.env["gl.ads.daily"]._connected_platforms(p))
         scans = partners.filtered(
             lambda p: not p.social_metrics_scanned_at or p.social_metrics_scanned_at < tonight

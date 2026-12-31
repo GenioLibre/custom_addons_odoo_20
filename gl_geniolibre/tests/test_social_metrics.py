@@ -509,17 +509,18 @@ class TestSocialMetrics(TransactionCase):
         return progress
 
     def _cron_clients(self):
-        self.env["project.project"].search([("project_type", "=", "marketing")]).partner_id = False
+        self.env["gl.social.reports"].search([]).active = False
         clients = self.partner
         for number in range(2):
             clients |= self.partner.copy({"facebook_page_id": f"12{number}"})
         clients.sudo().facebook_page_access_token = "PAGE-TOKEN"
-        self.env["project.project"].create([
-            {"name": c.name, "partner_id": c.id, "project_type": "marketing"} for c in clients])
+        # Agregados a mano hace tiempo: un reporte viejo, sin mes.
+        self.env["gl.social.reports"].create([
+            {"partner_id": c.id, "date_start": "2026-01-01", "date_end": "2026-01-31"} for c in clients])
         return clients
 
     def _reports(self):
-        return self.env["gl.social.reports"].search([("partner_id", "in", self.clients.ids)])
+        return self.env["gl.social.reports"].search([("partner_id", "in", self.clients.ids), ("month", "!=", False)])
 
     def test_night_only_saves_followers(self):
         self._use_instagram()
@@ -589,11 +590,22 @@ class TestSocialMetrics(TransactionCase):
             report.auto_tries = 5
             self.assertFalse(Report._monthly_due(self.partner, tonight))
 
-    def test_cron_only_active_marketing_clients(self):
-        self.clients = self.partner.copy({"facebook_page_id": "123"})
-        self.clients.sudo().facebook_page_access_token = "PAGE-TOKEN"
+    def test_cron_only_clients_added_by_hand(self):
+        self.clients = added, archived, never = self._cron_clients()
+        Report = self.env["gl.social.reports"]
+        Report.search([("partner_id", "=", archived.id)]).action_archive()
+        Report.search([("partner_id", "=", never.id)]).unlink()
+        self.env["project.project"].create([
+            {"name": c.name, "partner_id": c.id, "project_type": "marketing"} for c in self.clients])
         self._night()
-        self.assertFalse(self.clients.social_metrics_scanned_at)
+        self.assertTrue(added.social_metrics_scanned_at)
+        self.assertFalse((archived | never).filtered("social_metrics_scanned_at"))
+        report = self._reports()
+        self.assertEqual(report.partner_id, added)
+        # Archivar solo ese mes no crea otro igual.
+        report.action_archive()
+        added.social_metrics_scanned_at = False
+        self._night()
         self.assertFalse(self._reports())
 
     def test_cron_continues_where_it_stopped(self):

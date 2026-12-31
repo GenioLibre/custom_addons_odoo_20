@@ -99,6 +99,7 @@ class gl_social_reports(models.Model):
         required=True
     )
 
+    active = fields.Boolean("Activo", default=True, copy=False)
     # Sin default: Odoo se lo pondría también a los resúmenes que ya existen. Va en default_get.
     month = fields.Selection('_month_options', string="Mes del reporte")
     compare_month = fields.Selection(
@@ -544,6 +545,8 @@ class gl_social_reports(models.Model):
 
         def due(partner):
             report = self._monthly_report(partner, month)
+            if report and not report.active:
+                return False
             if not report or not report.generated_at or closed_day(report.generated_at) < settled:
                 return True
             return report.incomplete and report.auto_tries < AUTO_TRIES and report.generated_at < tonight
@@ -551,7 +554,9 @@ class gl_social_reports(models.Model):
 
     @api.model
     def _monthly_report(self, partner, month):
-        return self.search([('partner_id', '=', partner.id), ('month', '=', month)], order='id desc', limit=1)
+        """El del mes, aunque esté archivado: si se archivó, no se crea otro."""
+        return self.with_context(active_test=False).search(
+            [('partner_id', '=', partner.id), ('month', '=', month)], order='active desc, id desc', limit=1)
 
     @api.model
     def _monthly_generate(self, partner, deadline):
