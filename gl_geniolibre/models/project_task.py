@@ -33,6 +33,7 @@ from ..services.social_http import (
 import mimetypes
 
 _logger = logging.getLogger(__name__)
+NETWORK_PREFIXES = {"Facebook": "fb", "Instagram": "ig", "TikTok": "tt", "LinkedIn": "li"}
 
 API_VERSION = None
 CHUNK_SIZE = 4 * 1024 * 1024  # 4 MB recomendado para vídeos
@@ -1561,7 +1562,7 @@ class project_task(models.Model):
 
     def programar_post(self):
         if (
-            'TikTok' in self.red_social_ids.mapped('name')
+            'TikTok' in self._networks_to_publish()
             and not self.env.context.get("skip_tiktok_confirmation")
         ):
             return self.action_open_tiktok_confirmation(action_type="schedule")
@@ -1575,8 +1576,14 @@ class project_task(models.Model):
             if not self.red_social_ids:
                 raise ValidationError("Debe seleccionar al menos una red social para poder programar el post.")
 
-            # Eliminar la siguiente línea: Odoo manejará el commit de la transacción.
-            self.post_estado = "Programado"  # Opcional: Si este metodo se llama desde un botón y quieres dar feedback  # podrías devolver una acción de notificación, pero para la lógica del modelo  # simplemente cambiar el estado es suficiente.  # Mensaje simple
+            networks = self._networks_to_publish()
+            if not networks:
+                return self._already_sent_notice()
+            skipped = [name for name in self.red_social_ids.mapped('name') if name not in networks]
+            self.write(self._scheduled_network_vals())
+            if skipped:
+                return self._publication_notice(
+                    f"Programado en: {', '.join(networks)}. Ya enviado, no se repite: {', '.join(skipped)}.")
 
         except ValidationError:
             raise
@@ -1657,21 +1664,32 @@ class project_task(models.Model):
         combined_text = f"{formatted_description}\n\n{plain_hashtags}"
         return combined_text.replace('\u200b', '').replace('\t', '').strip()
 
+    def _networks_to_publish(self):
+        """Redes que faltan. Donde el post ya salió o se está revisando no se repite."""
+        self.ensure_one()
+        sent = ("Publicado", "Revisando", "Procesando")
+        return [
+            name for name in self.red_social_ids.mapped('name')
+            if name not in NETWORK_PREFIXES or self[f"{NETWORK_PREFIXES[name]}_estado"] not in sent
+        ]
+
+    def _already_sent_notice(self):
+        """Nada que enviar: la revisión automática pondrá el estado final."""
+        self.post_estado = "Procesando"
+        return self._publication_notice(
+            "El post ya salió o se está revisando en todas las redes elegidas. No se envía otra vez.")
+
+    def _scheduled_network_vals(self):
+        vals = {'post_estado': 'Programado'}
+        for name in self._networks_to_publish():
+            if name in NETWORK_PREFIXES:
+                prefix = NETWORK_PREFIXES[name]
+                vals.update({f'{prefix}_estado': 'Programado', f'{prefix}_error': False})
+        return vals
+
     def _defer_publication_until_next_attempt(self, reason):
         self.ensure_one()
-        active = set((self.red_social_ids.mapped('name') or []))
-        vals = {'post_estado': 'Programado'}
-
-        if 'Facebook' in active and self.fb_estado != 'Publicado':
-            vals.update({'fb_estado': 'Programado', 'fb_error': False})
-        if 'Instagram' in active and self.ig_estado != 'Publicado':
-            vals.update({'ig_estado': 'Programado', 'ig_error': False})
-        if 'TikTok' in active and self.tt_estado != 'Publicado':
-            vals.update({'tt_estado': 'Programado', 'tt_error': False})
-        if 'LinkedIn' in active and self.li_estado != 'Publicado':
-            vals.update({'li_estado': 'Programado', 'li_error': False})
-
-        self.write(vals)
+        self.write(self._scheduled_network_vals())
         _logger.warning(
             "Post %s aplazado para el siguiente intento automatico: %s",
             self.id,
@@ -1753,7 +1771,9 @@ class project_task(models.Model):
                         data = resp.json()
                     except requests.exceptions.RequestException as e:
                         self.fb_estado = "Error"
-                        raise ValidationError(f"Facebook Feed: error de comunicación con la API. Detalle: {e}")
+                        raise ValidationError(
+                            "Facebook Feed: no hubo respuesta clara. Mira si el post ya salió en Facebook "
+                            f"antes de volver a publicar. Detalle: {e}")
 
                     if data.get("id"):
                         self.fb_post_id = data["id"]
@@ -1897,10 +1917,14 @@ class project_task(models.Model):
                             "is_preferred": "true",
                         }
 
-                        resp_thumb = requests.post(thumb_url, files=files, data=data, timeout=20)
-                        if resp_thumb.status_code >= 400:
-                            raise ValidationError(
-                                f"FB thumbnails error: {meta_error_message(resp_thumb)}")
+                        # El reel ya salió: si falla la portada no es un error de publicación.
+                        try:
+                            resp_thumb = requests.post(thumb_url, files=files, data=data, timeout=20)
+                            thumb_error = meta_error_message(resp_thumb) if resp_thumb.status_code >= 400 else False
+                        except requests.exceptions.RequestException as err:
+                            thumb_error = sanitize_error_message(err)
+                        if thumb_error:
+                            self.message_post(body=f"El reel salió en Facebook, pero sin la portada: {thumb_error}")
 
                 # REVISANDO → URL REEL
                 if self.fb_estado == "Revisando" and self.fb_post_id and not self.fb_post_url:
@@ -2243,8 +2267,11 @@ class project_task(models.Model):
                         timeout=20,
                         safe_to_retry=True,
                     )
+                    if resp.status_code == 429 or resp.status_code >= 500:
+                        raise requests.exceptions.ConnectionError(f"HTTP {resp.status_code}")
                     resp.raise_for_status()
-                except requests.exceptions.Timeout:
+                except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+                    # El video ya se envió: no saber su estado no es un fallo.
                     self.tt_estado = "Revisando"
                     self.tt_error = "TikTok no respondió al consultar el estado. Se reintentará automáticamente."
                     return True
@@ -2283,7 +2310,7 @@ class project_task(models.Model):
                         video_id = data.get("data", {}).get("post_id")
                     try:
                         share_url = self._fetch_tiktok_video_share_url(self.sudo().partner_tiktok_access_token, video_id)
-                    except requests.exceptions.RequestException as err:
+                    except (requests.exceptions.RequestException, ValidationError, ValueError, TypeError, KeyError) as err:
                         _logger.warning("TikTok no devolvio share_url aun para task %s: %s", self.id, err)
                         share_url = False
                     if share_url:
@@ -2913,7 +2940,7 @@ class project_task(models.Model):
         self.ensure_one()
 
         if (
-            'TikTok' in self.red_social_ids.mapped('name')
+            'TikTok' in self._networks_to_publish()
             and not self.env.context.get("from_cron")
             and not self.env.context.get("skip_tiktok_confirmation")
         ):
@@ -2939,7 +2966,12 @@ class project_task(models.Model):
         if not self.red_social_ids:
             raise ValidationError("Debe seleccionar al menos una red social")
 
-        if 'TikTok' in self.red_social_ids.mapped('name') and self.tipo != "video_reels":
+        # Se calcula una vez: durante el envío cambian los estados de cada red.
+        networks = self._networks_to_publish()
+        if not networks:
+            return self._already_sent_notice()
+
+        if 'TikTok' in networks and self.tipo != "video_reels":
             raise ValidationError("TikTok solo admite publicaciones tipo Reel en este flujo.")
 
         try:
@@ -2954,13 +2986,13 @@ class project_task(models.Model):
 
             # Validación de credenciales por red social
             credential_errors = []
-            if 'Facebook' in self.red_social_ids.mapped('name') and not self.partner_facebook_page_id:
+            if 'Facebook' in networks and not self.partner_facebook_page_id:
                 credential_errors.append("Facebook")
-            if 'Instagram' in self.red_social_ids.mapped('name') and not self.partner_instagram_page_id:
+            if 'Instagram' in networks and not self.partner_instagram_page_id:
                 credential_errors.append("Instagram")
-            if 'TikTok' in self.red_social_ids.mapped('name') and not self.sudo().partner_tiktok_access_token:
+            if 'TikTok' in networks and not self.sudo().partner_tiktok_access_token:
                 credential_errors.append("TikTok")
-            if 'LinkedIn' in self.red_social_ids.mapped('name') and not self.partner_linkedin_page_id:
+            if 'LinkedIn' in networks and not self.partner_linkedin_page_id:
                 credential_errors.append("LinkedIn")
 
             if credential_errors:
@@ -2986,7 +3018,7 @@ class project_task(models.Model):
                 )[0]
                 cover_url_custom = _s3_custom_url(cover_url_native, aws_public_domain)
 
-            active_networks = set(self.red_social_ids.mapped('name') or [])
+            active_networks = set(networks)
             meta_networks = {'Facebook', 'Instagram', 'LinkedIn'}
             if active_networks & meta_networks:
                 urls_to_verify = list(media_urls_native)
@@ -3017,11 +3049,12 @@ class project_task(models.Model):
 
             # Publicación en redes sociales con gestión de errores individual
             errors = {}
-            success_messages = []
+            skipped = [name for name in self.red_social_ids.mapped('name') if name not in networks]
+            success_messages = [f"Ya enviado, no se repite: {', '.join(skipped)}"] if skipped else []
             published_on = []
 
             # Facebook
-            if 'Facebook' in self.red_social_ids.mapped('name'):
+            if 'Facebook' in networks:
                 try:
                     # marcar inicio
                     self.write({"fb_estado": "Procesando", "fb_error": False})
@@ -3033,7 +3066,7 @@ class project_task(models.Model):
                     errors["Facebook"] = sanitize_error_message(e)
 
             # Instagram
-            if 'Instagram' in self.red_social_ids.mapped('name'):
+            if 'Instagram' in networks:
                 try:
                     # marcar inicio
                     self.write({"ig_estado": "Procesando", "ig_error": False})
@@ -3045,7 +3078,7 @@ class project_task(models.Model):
                     errors["Instagram"] = sanitize_error_message(e)
 
             # TikTok
-            if 'TikTok' in self.red_social_ids.mapped('name') and self.tipo == "video_reels":
+            if 'TikTok' in networks and self.tipo == "video_reels":
                 try:
                     self._refresh_tiktok_guideline_fields()
                     self._validate_tiktok_business_rules()
@@ -3065,7 +3098,7 @@ class project_task(models.Model):
                     errors["TikTok"] = sanitize_error_message(e)
 
             # LinkedIn
-            if 'LinkedIn' in self.red_social_ids.mapped('name'):
+            if 'LinkedIn' in networks:
                 try:
                     self.write({"li_estado": "Procesando", "li_error": False})
                     linkedin_response = self.publish_on_linkedin(media_urls_native, combined_text, cover_url_native)
@@ -3114,7 +3147,9 @@ class project_task(models.Model):
                         "tag": "display_notification",
                         "params": {
                             "title": "Proceso en curso",
-                            "message": f"Contenido enviado a procesamiento en: {', '.join(published_on)}",
+                            "message": '\n'.join(
+                                [f"Contenido enviado a procesamiento en: {', '.join(published_on)}"]
+                                + success_messages[:1 if skipped else 0]),
                             "type": "success",
                             "sticky": False,
                             "next": {
@@ -3126,7 +3161,7 @@ class project_task(models.Model):
 
         except (requests.exceptions.RequestException, ValidationError, ValueError, TypeError, KeyError) as e:
             # Fallo previo a las redes (datos de acceso, S3...): afecta a todas.
-            errors = dict.fromkeys(self.red_social_ids.mapped('name'), sanitize_error_message(e))
+            errors = dict.fromkeys(networks, sanitize_error_message(e))
 
         return self._fail_publication(errors, from_cron)
 
@@ -3142,11 +3177,10 @@ class project_task(models.Model):
         self._send_admin_flow_failure_email(", ".join(errors), detail, stage="inicio de publicacion")
         if not from_cron:
             raise ValidationError(f"No se pudo publicar en ninguna red social:\n{detail}")
-        prefixes = {"Facebook": "fb", "Instagram": "ig", "TikTok": "tt", "LinkedIn": "li"}
         vals = {}
         for network, error in errors.items():
-            if network in prefixes:
-                vals.update({f"{prefixes[network]}_estado": "Error", f"{prefixes[network]}_error": error})
+            if network in NETWORK_PREFIXES:
+                vals.update({f"{NETWORK_PREFIXES[network]}_estado": "Error", f"{NETWORK_PREFIXES[network]}_error": error})
         self.write(vals)
         self._cron_mark_error("Error al publicar el post", detail)
         return False

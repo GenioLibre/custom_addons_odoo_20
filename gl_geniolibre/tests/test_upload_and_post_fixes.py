@@ -15,6 +15,7 @@ from odoo.addons.gl_geniolibre.models import project_task
 
 TASK_LOGGER = "odoo.addons.gl_geniolibre.models.project_task"
 UPLOAD_ID = "0123456789abcdef"
+PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
 
 def _response(payload, status=200):
@@ -311,3 +312,68 @@ class TestPostFixes(TransactionCase):
         for text in ("Photo already posted", "código 100", "subcódigo 1234", "HTTP 400"):
             self.assertIn(text, task.fb_error)
         self.assertNotIn("SECRETO", task.fb_error)
+
+    def test_retry_only_publishes_missing_networks(self):
+        task = self._scheduled_task()
+        task.write({
+            "post_estado": "Error", "fb_estado": "Publicado", "fb_post_id": "PAGE_1", "fb_post_url": "https://fb/1",
+            "ig_estado": "Error", "ig_error": "Cuenta restringida",
+        })
+        notice = task.programar_post()
+        self.assertIn("no se repite: Facebook", notice["params"]["message"])
+        self.assertEqual((task.post_estado, task.fb_estado, task.ig_estado, task.ig_error),
+                         ("Programado", "Publicado", "Programado", False))
+        with patch.object(project_task.requests, "post", return_value=_response({"id": "IG9"})) as post:
+            self.env["project.task"]._cron_publish_scheduled_posts()
+        self.assertEqual([c.args[0].rsplit("/", 2)[1:] for c in post.call_args_list], [["IG", "media"]])
+        self.assertEqual((task.post_estado, task.fb_estado, task.fb_post_id), ("Procesando", "Publicado", "PAGE_1"))
+        self.assertEqual((task.ig_estado, task.inst_post_id), ("Procesando", "IG9"))
+
+    def test_retry_failure_keeps_published_network(self):
+        task = self._scheduled_task()
+        task.write({"fb_estado": "Revisando", "ig_estado": "Error"})
+        with patch.object(project_task, "upload_files_to_s3", side_effect=ValidationError("S3 caído")), \
+                mute_logger(TASK_LOGGER):
+            self.env["project.task"]._cron_publish_scheduled_posts()
+        self.assertEqual((task.post_estado, task.fb_estado, task.ig_estado), ("Error", "Revisando", "Error"))
+        self.assertFalse(task.fb_error)
+
+    def test_nothing_left_to_publish(self):
+        task = self._scheduled_task()
+        task.write({"post_estado": "Pendiente", "fb_estado": "Publicado", "ig_estado": "Publicado"})
+        with patch.object(project_task.requests, "post") as post:
+            self.assertIn("No se envía otra vez", task.publicar_post()["params"]["message"])
+            self.env["project.task"]._cron_check_processing_posts()
+        post.assert_not_called()
+        self.assertEqual(task.post_estado, "Publicado")
+
+    def test_copy_publishes_everywhere(self):
+        task = self._scheduled_task()
+        task.write({"fb_estado": "Publicado", "ig_estado": "Publicado"})
+        self.assertEqual(set(task.copy()._networks_to_publish()), {"Facebook", "Instagram"})
+
+    def test_tiktok_unknown_status_is_not_an_error(self):
+        task = self._task(["TikTok"], tipo="video_reels", tiktok_post_id="T1", tt_estado="Revisando")
+        with patch.object(type(self.partner), "_tiktok_fresh_token", return_value="x"), \
+                patch.object(project_task, "_request_with_retries", return_value=_response({}, 503)):
+            task.revisar_post()
+        self.assertEqual((task.tt_estado, task.post_estado), ("Revisando", "Procesando"))
+
+    def test_reel_cover_failure_keeps_reel_published(self):
+        task = self._task(
+            ["Facebook"], tipo="video_reels", fb_video_id="V1", fb_estado="Revisando",
+            imagen_portada=PIXEL)
+
+        def answer(url, **kw):
+            if url.endswith("/thumbnails"):
+                return _response({"error": {"message": "Portada mala", "code": 1}}, 400)
+            return _response({"post_id": "R1"})
+
+        with patch.object(project_task.requests, "post", side_effect=answer), \
+                patch.object(project_task.requests, "get", return_value=_response({"permalink_url": "https://fb/r"})), \
+                patch.object(project_task, "_request_with_retries", return_value=_response(
+                    {"status": {"uploading_phase": {"status": "complete"}}})):
+            task.revisar_post()
+        self.assertEqual((task.fb_estado, task.post_estado, task.fb_post_url),
+                         ("Publicado", "Publicado", "https://fb/r"))
+        self.assertIn("Portada mala", "".join(task.message_ids.mapped("body")))

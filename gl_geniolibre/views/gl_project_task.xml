@@ -166,18 +166,18 @@
                 <!---  Requisitos TIKTOK-->
 
                 <xpath expr="//group/group[2]" position="inside">
-                    <field name="tipo" widget="selection" readonly="post_estado != 'Pendiente'"/>
-                    <field name="fecha_publicacion" readonly="post_estado != 'Pendiente'" invisible="tipo == 'otro' "/>
-                    <field name="red_social_ids" readonly="post_estado != 'Pendiente'" widget="many2many_tags"
+                    <field name="tipo" widget="selection" readonly="post_estado not in ('Pendiente', 'Error')"/>
+                    <field name="fecha_publicacion" readonly="post_estado not in ('Pendiente', 'Error')" invisible="tipo == 'otro' "/>
+                    <field name="red_social_ids" readonly="post_estado not in ('Pendiente', 'Error')" widget="many2many_tags"
                            options="{'no_create_edit': True}" invisible="tipo == 'otro' "/>
                     <div class="row container">
                         <div class="col-12 p-0 me-3 mt-3">
                             <button string="Programar" icon="calendar_today" type="object" name="programar_post"
                                     class="btn-primary mr4"
-                                    invisible="post_estado != 'Pendiente' or tipo =='otro' or state!= '03_approved'"/>
+                                    invisible="post_estado not in ('Pendiente', 'Error') or tipo =='otro' or state!= '03_approved'"/>
                             <button string="Publicar" icon="check" type="object" name="publicar_post"
                                     class="btn-success mr4"
-                                    invisible="post_estado != 'Pendiente' or tipo =='otro' or state!= '03_approved'"/>
+                                    invisible="post_estado not in ('Pendiente', 'Error') or tipo =='otro' or state!= '03_approved'"/>
                             <button string="Cancelar" icon="delete" type="object" name="cancelar_post"
                                     class="btn-danger mr4"
                                     invisible="post_estado == 'Pendiente' or post_estado == 'Publicado' or post_estado == 'Procesando' or post_estado == 'Cancelado' or tipo =='otro'"/>
