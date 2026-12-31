@@ -51,6 +51,21 @@ def response_error_message(response):
     return sanitize_error_message(getattr(response, "text", "Respuesta HTTP sin detalle")[:500])
 
 
+def meta_error_message(response):
+    """Motivo que da Meta, con sus códigos, en vez de solo '400 Client Error'."""
+    try:
+        error = (response.json() or {}).get("error")
+    except (ValueError, TypeError, AttributeError):
+        error = None
+    if not isinstance(error, dict):
+        return f"HTTP {response.status_code}. {response_error_message(response)}"
+    codes = [f"HTTP {response.status_code}", f"código {error.get('code')}"]
+    if error.get("error_subcode"):
+        codes.append(f"subcódigo {error['error_subcode']}")
+    parts = [error.get("message") or error.get("type") or "sin detalle", error.get("error_user_msg")]
+    return sanitize_error_message(f"{' - '.join(p for p in parts if p)} ({', '.join(codes)})")
+
+
 def instagram_error_message(payload):
     """Explica un error de Instagram con el paso a seguir."""
     error = payload.get("error") if isinstance(payload, dict) else None

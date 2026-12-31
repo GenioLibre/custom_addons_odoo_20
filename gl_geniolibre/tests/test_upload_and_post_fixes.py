@@ -262,3 +262,52 @@ class TestPostFixes(TransactionCase):
             self.env["project.task"]._cron_check_processing_posts()
         self.assertEqual(mail.call_count, 1)
         self.assertEqual(task.post_estado, "Error")
+
+    def test_busy_task_never_calls_the_networks(self):
+        task = self._task(["Facebook"], tipo="feed", fb_post_id='["111"]', fb_estado="Procesando")
+        waiting = self._scheduled_task()
+        with patch.object(type(task), "_lock_publication", return_value=False), \
+                patch.object(project_task.requests, "post") as post:
+            self.assertIn("Ya se está revisando", task.revisar_post()["params"]["message"])
+            self.assertIn("Ya se está publicando", waiting.publicar_post()["params"]["message"])
+            self.env["project.task"]._cron_check_processing_posts()
+            self.env["project.task"]._cron_publish_scheduled_posts()
+        post.assert_not_called()
+        self.assertEqual((task.fb_estado, waiting.post_estado), ("Procesando", "Programado"))
+
+    def test_cron_skips_task_that_changed_meanwhile(self):
+        first, second = [
+            self._task(["Facebook"], tipo="feed", fb_post_id='["111"]', fb_estado="Procesando") for _ in range(2)]
+        reviewed = []
+
+        def review(task, from_cron=False):
+            # Mientras el cron revisa una, el botón termina la otra.
+            reviewed.append(task)
+            (first + second - task).post_estado = "Publicado"
+
+        with patch.object(type(first), "revisar_post", review):
+            self.env["project.task"]._cron_check_processing_posts()
+        self.assertEqual(len([t for t in reviewed if t in first + second]), 1)
+
+    def test_published_post_is_not_sent_again(self):
+        task = self._task(
+            ["Facebook"], tipo="feed", fb_post_id="PAGE_1", fb_estado="Publicado", fb_post_url="https://fb/1")
+        sent = self._scheduled_task()
+        sent.post_estado = "Procesando"
+        with patch.object(project_task.requests, "post") as post:
+            task.revisar_post()
+            self.assertIn("ya se envió", sent.publicar_post()["params"]["message"])
+        post.assert_not_called()
+        self.assertEqual(task.post_estado, "Publicado")
+
+    def test_facebook_400_shows_the_reason(self):
+        task = self._task(["Facebook"], tipo="feed", fb_post_id='["111"]', fb_estado="Procesando")
+        answer = _response({"error": {
+            "message": "Photo already posted access_token=x&access_token=SECRETO", "code": 100,
+            "error_subcode": 1234}}, 400)
+        with patch.object(project_task.requests, "post", return_value=answer), mute_logger(TASK_LOGGER):
+            task.revisar_post()
+        self.assertEqual((task.post_estado, task.fb_estado), ("Error", "Error"))
+        for text in ("Photo already posted", "código 100", "subcódigo 1234", "HTTP 400"):
+            self.assertIn(text, task.fb_error)
+        self.assertNotIn("SECRETO", task.fb_error)

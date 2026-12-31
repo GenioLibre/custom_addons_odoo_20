@@ -12,6 +12,7 @@ from boto3.s3.transfer import TransferConfig
 from PIL import Image, ImageOps
 
 from io import BytesIO
+from psycopg2.errors import SerializationFailure
 from odoo.tools import html2plaintext
 from odoo.tools.binary import BinaryBytes, BinaryValue
 from odoo import models, fields, api
@@ -23,6 +24,7 @@ from ..services.social_http import (
     PUBLICATION_STATUS_SELECTION,
     SOCIAL_HTTP_TIMEOUT,
     instagram_error_message,
+    meta_error_message,
     request_with_retries as _request_with_retries,
     response_error_message,
     sanitize_error_message,
@@ -1463,16 +1465,45 @@ class project_task(models.Model):
             if record.activar_publicidad_paga and record.post_estado != "Publicado":
                 raise ValidationError("Solo puedes activar Publicidad Paga cuando el post ya está Publicado.")
 
-    def _cron_lock_tasks(self, domain):
-        """Reserva las tareas para que dos procesos no trabajen la misma a la vez."""
-        records = self.search(domain)
-        if not records:
-            return records
+    def _lock_publication(self):
+        """Reserva las tareas para que dos procesos no publiquen la misma a la vez.
+        False si otro proceso ya las tiene. Si alguna cambió desde que empezó la
+        transacción, PostgreSQL lanza SerializationFailure: por eso se llama antes
+        de hablar con ninguna red, y así repetir la petición no duplica nada."""
+        ids = self._origin.ids
+        if not ids:
+            return True
         self.env.cr.execute(
             "SELECT id FROM project_task WHERE id IN %s FOR UPDATE SKIP LOCKED",
-            [tuple(records.ids)],
+            [tuple(ids)], log_exceptions=False,
         )
-        return self.browse([row[0] for row in self.env.cr.fetchall()]).exists()
+        return self.env.cr.rowcount == len(ids)
+
+    def _cron_lock_task(self, domain):
+        """Reserva una tarea del cron y comprueba que aún le toca. Va tarea por
+        tarea porque guardar cada una suelta todas las reservas."""
+        self.ensure_one()
+        try:
+            with self.env.cr.savepoint():
+                if not self._lock_publication():
+                    return False
+        except SerializationFailure:
+            return False
+        self.invalidate_recordset()
+        return bool(self.filtered_domain(domain))
+
+    def _publication_notice(self, message):
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": "Publicación en curso",
+                "message": message,
+                "type": "warning",
+                "sticky": False,
+                "next": {"type": "ir.actions.act_window_close"},
+            },
+        }
 
     def _cron_mark_error(self, prefix, error):
         detail = sanitize_error_message(error)
@@ -1483,12 +1514,16 @@ class project_task(models.Model):
 
     @api.model
     def _cron_publish_scheduled_posts(self):
-        records = self._cron_lock_tasks([
+        domain = [
             ('post_estado', '=', 'Programado'),
             ('fecha_publicacion', '<=', fields.Datetime.now()),
-        ])
+        ]
+        records = self.search(domain)
         published = deferred = failed = 0
         for index, record in enumerate(records, start=1):
+            if not record._cron_lock_task(domain):
+                self.env['ir.cron']._commit_progress(1, remaining=len(records) - index)
+                continue
             try:
                 with self.env.cr.savepoint():
                     result = record.with_context(from_cron=True).publicar_post()
@@ -1511,8 +1546,12 @@ class project_task(models.Model):
 
     @api.model
     def _cron_check_processing_posts(self):
-        records = self._cron_lock_tasks([('post_estado', '=', 'Procesando')])
+        domain = [('post_estado', '=', 'Procesando')]
+        records = self.search(domain)
         for index, record in enumerate(records, start=1):
+            if not record._cron_lock_task(domain):
+                self.env['ir.cron']._commit_progress(1, remaining=len(records) - index)
+                continue
             try:
                 with self.env.cr.savepoint():
                     record.revisar_post(from_cron=True)
@@ -1550,6 +1589,8 @@ class project_task(models.Model):
         self.post_estado = "Cancelado"
 
     def revisar_post(self, from_cron=False):
+        if not from_cron and not self._lock_publication():
+            return self._publication_notice("Ya se está revisando, espera un momento.")
         for rec in self:
             rec._prepare_text()
 
@@ -1671,7 +1712,7 @@ class project_task(models.Model):
             self.fb_error = "Facebook no respondió al consultar la historia. Se reintentará automáticamente."
             return False
         if resp.status_code >= 400:
-            raise ValidationError(f"Facebook Story: {response_error_message(resp)}")
+            raise ValidationError(f"Facebook Story: {meta_error_message(resp)}")
         status = resp.json().get("status") or {}
         phases = [status.get(key) or {} for key in ("uploading_phase", "processing_phase", "publishing_phase")]
         if status.get("video_status") == "error" or any(phase.get("status") == "error" for phase in phases):
@@ -1706,7 +1747,9 @@ class project_task(models.Model):
 
                     try:
                         resp = requests.post(fb_feed_url, data=payload, timeout=20)
-                        resp.raise_for_status()
+                        if resp.status_code >= 400:
+                            self.fb_estado = "Error"
+                            raise ValidationError(f"Facebook Feed: {meta_error_message(resp)}")
                         data = resp.json()
                     except requests.exceptions.RequestException as e:
                         self.fb_estado = "Error"
@@ -1798,7 +1841,8 @@ class project_task(models.Model):
                             params=status_params,
                             timeout=20,
                         )
-                        resp.raise_for_status()
+                        if resp.status_code >= 400:
+                            raise ValidationError(f"Facebook Reel: {meta_error_message(resp)}")
                     except requests.exceptions.Timeout:
                         self.fb_estado = "Revisando"
                         self.fb_error = "Facebook no respondió al consultar el video. Se reintentará automáticamente."
@@ -1823,7 +1867,7 @@ class project_task(models.Model):
                     resp = requests.post(publish_url, params=publish_params, timeout=20)
                     if resp.status_code >= 400:
                         raise ValidationError(
-                            f"Facebook Reel finish error: {resp.status_code} {resp.text}"
+                            f"Facebook Reel finish error: {meta_error_message(resp)}"
                         )
                     pdata = resp.json()
 
@@ -1856,7 +1900,7 @@ class project_task(models.Model):
                         resp_thumb = requests.post(thumb_url, files=files, data=data, timeout=20)
                         if resp_thumb.status_code >= 400:
                             raise ValidationError(
-                                f"FB thumbnails error: {resp_thumb.status_code} {resp_thumb.text}")
+                                f"FB thumbnails error: {meta_error_message(resp_thumb)}")
 
                 # REVISANDO → URL REEL
                 if self.fb_estado == "Revisando" and self.fb_post_id and not self.fb_post_url:
@@ -2875,8 +2919,12 @@ class project_task(models.Model):
         ):
             return self.action_open_tiktok_confirmation(action_type="publish")
 
-        API_VERSION = self.env['ir.config_parameter'].sudo().get_str('gl_facebook.api_version')
         from_cron = bool(self.env.context.get("from_cron"))
+        if not from_cron:
+            if not self._lock_publication():
+                return self._publication_notice("Ya se está publicando, espera un momento.")
+            if self.post_estado in ("Procesando", "Publicado"):
+                return self._publication_notice("Este post ya se envió. Recarga la página para ver su estado.")
 
         # Validaciones iniciales (detienen todo el proceso si fallan)
         if not self.imagen_portada and self.tipo == "video_reels":
