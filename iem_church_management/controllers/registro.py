@@ -25,6 +25,9 @@ _failed_attempts_lock = threading.Lock()
 # may report from the same church network at the same time.
 _MAX_SUBMISSIONS_PER_IP = 300
 _SUBMISSIONS_WINDOW = 600
+# Seconds between two submissions from the same browser: stops double clicks,
+# short enough to register a whole family from one phone.
+_SECONDS_BETWEEN_SUBMISSIONS = 10
 _submissions = defaultdict(deque)
 
 # The lowest level each position chooses on the public form; every other position goes down to a cell.
@@ -56,7 +59,6 @@ class IemChurchWebsite(http.Controller):
         params = request.env["ir.config_parameter"].sudo()
         return {
             "access_password": (params.get_str("iem.public_member_form_password") or "").strip(),
-            "rate_limit_seconds": (params.get_int("iem.public_member_form_rate_limit", 60) or 60),
         }
 
     def _client_address(self):
@@ -79,11 +81,11 @@ class IemChurchWebsite(http.Controller):
             attempts.popleft()
         return attempts
 
-    def _submit_too_soon(self, session_key, rate_limit_seconds):
+    def _submit_too_soon(self, session_key):
         """True when this session, or this IP address, has been submitting too often."""
         now = time.time()
         last_submit = request.session.get(session_key)
-        if last_submit and now - last_submit < rate_limit_seconds:
+        if last_submit and now - last_submit < _SECONDS_BETWEEN_SUBMISSIONS:
             return True
         with _failed_attempts_lock:
             submissions = _submissions[session_key, self._client_address()]
@@ -512,14 +514,13 @@ class IemChurchWebsite(http.Controller):
     )
     def church_member_form_submit(self, **kwargs):
         form_values = dict(kwargs)
-        settings = self._get_public_form_settings()
 
         # Honeypot: silently ignore spam submissions.
         if (kwargs.get("website") or "").strip():
             return request.redirect("/church/registro?submitted=1")
 
         # Simple rate limit per session.
-        if self._submit_too_soon(self._rate_limit_key(), settings["rate_limit_seconds"]):
+        if self._submit_too_soon(self._rate_limit_key()):
             return self._render_public_form(
                 form=form_values,
                 error=_("Por favor espera un momento antes de volver a enviar el formulario."),
@@ -741,12 +742,11 @@ class IemChurchWebsite(http.Controller):
     )
     def church_member_list_form_submit(self, **kwargs):
         form_values = dict(kwargs)
-        settings = self._get_public_form_settings()
 
         if (kwargs.get("website") or "").strip():
             return request.redirect("/church/lista/registro?submitted=1")
 
-        if self._submit_too_soon(self._list_rate_limit_key(), settings["rate_limit_seconds"]):
+        if self._submit_too_soon(self._list_rate_limit_key()):
             return self._render_public_member_list_form(
                 form=form_values,
                 error=_("Por favor espera un momento antes de volver a enviar el formulario."),
@@ -1034,12 +1034,11 @@ class IemChurchWebsite(http.Controller):
     )
     def church_weekly_attendance_submit(self, **kwargs):
         form_values = dict(kwargs)
-        settings = self._get_public_form_settings()
 
         if (kwargs.get("website") or "").strip():
             return request.redirect("/church/asistencia/registro?submitted=1")
 
-        if self._submit_too_soon(self._weekly_attendance_rate_limit_key(), settings["rate_limit_seconds"]):
+        if self._submit_too_soon(self._weekly_attendance_rate_limit_key()):
             return self._render_weekly_attendance_form(
                 form=form_values,
                 error=_("Por favor espera un momento antes de volver a enviar el formulario."),

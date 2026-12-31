@@ -15,11 +15,6 @@ class ResConfigSettings(models.TransientModel):
         string="Clave formulario publico",
         config_parameter="iem.public_member_form_password",
     )
-    public_member_form_rate_limit = fields.Integer(
-        string="Limite de envios (segundos)",
-        default=60,
-        config_parameter="iem.public_member_form_rate_limit",
-    )
 
     @property
     def _church_logo_attachment_name(self):
