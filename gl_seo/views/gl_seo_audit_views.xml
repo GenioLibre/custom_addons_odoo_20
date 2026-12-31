@@ -60,17 +60,18 @@
                                 <list no_open="1" default_order="category, severity_order">
                                     <button name="action_open" type="object" string="Ver solución" class="btn-link"
                                             icon="open_in_new"/>
-                                    <field name="category" widget="badge"/>
-                                    <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
+                                    <field name="severity_order" column_invisible="1"/>
+                                    <field name="category" widget="badge" width="150px"/>
+                                    <field name="severity" widget="badge" width="100px" decoration-danger="severity in ('critical', 'high')"
                                            decoration-warning="severity == 'medium'"/>
                                     <field name="source" widget="badge" decoration-info="source == 'ai'" decoration-success="source == 'gsc'"
                                            optional="hide"/>
-                                    <field name="url" widget="url" optional="show"/>
+                                    <field name="url" widget="url" optional="show" width="360px"/>
                                     <field name="message"/>
                                     <field name="recommendation" optional="hide"/>
                                     <field name="fixable" optional="hide"/>
                                     <field name="fix_type" string="Solución" widget="badge" decoration-success="fix_done"
-                                           optional="show"/>
+                                           optional="show" width="160px"/>
                                     <field name="fix_done" optional="hide"/>
                                 </list>
                             </field>
@@ -182,15 +183,16 @@
             <list create="false" default_order="category, severity_order">
                 <button name="action_open" type="object" string="Ver solución" class="btn-link" icon="open_in_new"/>
                 <field name="website_id" optional="hide"/>
-                <field name="category" widget="badge"/>
-                <field name="severity" widget="badge" decoration-danger="severity in ('critical', 'high')"
+                <field name="severity_order" column_invisible="1"/>
+                <field name="category" widget="badge" width="150px"/>
+                <field name="severity" widget="badge" width="100px" decoration-danger="severity in ('critical', 'high')"
                        decoration-warning="severity == 'medium'"/>
                 <field name="source" widget="badge" decoration-info="source == 'ai'" decoration-success="source == 'gsc'"/>
                 <field name="code" optional="hide"/>
-                <field name="url" widget="url" optional="show"/>
+                <field name="url" widget="url" optional="show" width="360px"/>
                 <field name="message"/>
                 <field name="recommendation" optional="hide"/>
-                <field name="fix_type" string="Solución" widget="badge" decoration-success="fix_done" optional="show"/>
+                <field name="fix_type" string="Solución" widget="badge" decoration-success="fix_done" optional="show" width="160px"/>
                 <field name="fix_done" optional="hide"/>
             </list>
         </field>
