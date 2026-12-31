@@ -445,6 +445,7 @@ class GlSeoWebsite(models.Model):
             self._auto_apply(audit)
             if ai and self.ai_page_audit:
                 self._ai_audit_pages(self._ai_audit_candidates(audit), audit=audit, ai=ai)
+            self._carry_over_issues(audit)
             if ai:
                 try:
                     audit.summary = self._make_summary(audit, ai)
@@ -791,6 +792,38 @@ class GlSeoWebsite(models.Model):
         return reason.strip()
 
     # ------------------------------------------------------ análisis IA
+    FIX_FIELDS = ('fix_type', 'fix_summary', 'fix_where', 'fix_steps', 'fix_content', 'fix_code', 'fix_missing',
+                  'fix_date')
+
+    def _carry_over_issues(self, audit):
+        """Lo de la auditoría anterior que sigue valiendo pasa a la nueva:
+        - hallazgos IA de páginas que esta vez no se volvieron a analizar (sin cambios o en espera);
+        - soluciones ya pedidas a la IA, si el mismo problema sigue en la misma página."""
+        prev = self.audit_ids.filtered(lambda a: a.state == 'done' and a.id != audit.id and a.date <= audit.date)
+        prev = prev.sorted('date', reverse=True)[:1]
+        if not prev:
+            return
+        Issue = self.env['gl.seo.issue']
+        fix_fields = self.FIX_FIELDS
+        analyzed = set(audit.issue_ids.filtered(lambda i: i.source == 'ai').page_id.ids)
+        alive = set(self.page_ids.filtered(lambda p: p.last_audit_id == audit).ids)
+        vals = []
+        for old in prev.issue_ids.filtered(lambda i: i.source == 'ai' and i.page_id):
+            page = old.page_id
+            if page.id in analyzed or page.id not in alive or (page.ai_audit_date and page.ai_audit_date >= audit.date):
+                continue
+            v = {f: old[f] for f in ('page_id', 'code', 'severity', 'message', 'recommendation', 'fixable', 'source')}
+            v.update({f: old[f] for f in fix_fields}, audit_id=audit.id, page_id=page.id)
+            vals.append(v)
+        if vals:
+            Issue.create(vals)
+        # Soluciones: mismo código y misma página (o ambos sin página)
+        solved = {(i.page_id.id, i.code): i for i in prev.issue_ids if i.fix_date}
+        for new in audit.issue_ids.filtered(lambda i: not i.fix_date):
+            old = solved.get((new.page_id.id, new.code))
+            if old and (old.source != 'ai' or old.message == new.message):
+                new.write({f: old[f] for f in fix_fields})
+
     def _ai_audit_candidates(self, audit):
         """Páginas principales de contenido que toca analizar con IA en esta auditoría."""
         limit = fields.Datetime.now() - timedelta(days=self.cooldown_days or 30)
