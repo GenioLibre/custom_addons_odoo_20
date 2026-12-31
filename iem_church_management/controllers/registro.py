@@ -1,4 +1,5 @@
 import hmac
+import ipaddress
 import threading
 import time
 from collections import defaultdict, deque
@@ -13,16 +14,16 @@ from odoo.tools.image import image_process
 
 from ..models.church_member import PUBLIC_FORM_EXCLUDED_POSITIONS
 
-# Wrong access passwords allowed per IP address before it has to wait.
-# Kept in memory, so each worker process counts on its own. Behind a reverse proxy,
-# Odoo needs proxy_mode for the real client address; otherwise all visitors share one.
-_MAX_FAILED_ATTEMPTS = 10
+# Wrong access passwords allowed per IP address before it has to wait. Generous: a whole
+# church shares one address, and the right password is refused too while it waits.
+# Kept in memory, so each worker process counts on its own.
+_MAX_FAILED_ATTEMPTS = 100
 _FAILED_ATTEMPTS_WINDOW = 600
 _failed_attempts = defaultdict(deque)
 _failed_attempts_lock = threading.Lock()
 # Submissions allowed per IP address and form. Generous, because several leaders
 # may report from the same church network at the same time.
-_MAX_SUBMISSIONS_PER_IP = 30
+_MAX_SUBMISSIONS_PER_IP = 300
 _SUBMISSIONS_WINDOW = 600
 _submissions = defaultdict(deque)
 
@@ -59,7 +60,18 @@ class IemChurchWebsite(http.Controller):
         }
 
     def _client_address(self):
-        return request.httprequest.remote_addr or ""
+        """The visitor's address, also when the site is published through Cloudflare.
+
+        Its tunnel connects from the local network, so every visitor would look like the same one.
+        The header is not trusted from a public address: anybody could write it.
+        """
+        address = request.httprequest.remote_addr or ""
+        try:
+            if ipaddress.ip_address(address).is_private:
+                return str(ipaddress.ip_address(request.httprequest.headers.get("CF-Connecting-IP", "")))
+        except ValueError:
+            pass
+        return address
 
     def _recent_failed_attempts(self, address, now):
         attempts = _failed_attempts[address]

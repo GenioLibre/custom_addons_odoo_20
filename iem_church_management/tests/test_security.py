@@ -438,6 +438,23 @@ class TestPublicForms(IemScopeMixin, HttpCase):
             self.assertEqual(member.discipulado_id, discipulado or self.env["iem.church.discipulado"])
             self.assertEqual(member.celula_id, celula or self.env["iem.church.celula"])
 
+    def test_wrong_passwords_block_only_that_visitor(self):
+        registro = "odoo.addons.iem_church_management.controllers.registro"
+
+        def validate(password, address):
+            data = {"csrf_token": csrf, "access_password": password}
+            headers = {"CF-Connecting-IP": address} if address else {}
+            return self.url_open("/church/registro/validate_access", data=data, headers=headers).json()["ok"]
+
+        csrf = self._csrf()
+        with patch(f"{registro}._MAX_FAILED_ATTEMPTS", 2), patch(f"{registro}._failed_attempts", defaultdict(deque)):
+            for _attempt in range(2):
+                self.assertFalse(validate("mala", "203.0.113.1"))
+            self.assertFalse(validate("secreta", "203.0.113.1"))
+            self.assertTrue(validate("secreta", "203.0.113.2"))
+            self.assertTrue(validate("secreta", None))
+            self.assertTrue(validate("secreta", "no es una direccion"))
+
     def test_submissions_limited_per_ip(self):
         registro = "odoo.addons.iem_church_management.controllers.registro"
         with patch(f"{registro}._MAX_SUBMISSIONS_PER_IP", 1), patch(f"{registro}._submissions", defaultdict(deque)):
