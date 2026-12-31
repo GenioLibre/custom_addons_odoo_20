@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'GenioLibre - Odoo SEO',
-    'version': '20.0.1.8.4',
+    'version': '20.0.1.8.5',
     'author': 'GenioLibre',
     'website': 'https://geniolibre.com',
     'summary': 'Auditoría SEO con IA local para webs WordPress.',
@@ -38,6 +38,7 @@ Odoo SEO
             'gl_seo/static/src/form_layout.js',
             'gl_seo/static/src/form_layout.scss',
             'gl_seo/static/src/copy_html.js',
+            'gl_seo/static/src/issue_open.js',
         ],
     },
     'installable': True,

@@ -153,7 +153,7 @@
                         </page>
                         <page string="Problemas">
                             <field name="issue_ids" readonly="1">
-                                <list no_open="1">
+                                <list>
                                     <button name="action_open" type="object" string="Ver solución" class="btn-link"
                                             icon="open_in_new"/>
                                     <field name="audit_id" optional="hide"/>

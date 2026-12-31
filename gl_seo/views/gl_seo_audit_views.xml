@@ -57,7 +57,7 @@
                             <button name="action_view_issues" type="object" class="btn-secondary mb-2"
                                     icon="view_list" string="Ver agrupados por tipo"/>
                             <field name="issue_ids">
-                                <list no_open="1" default_order="category, severity_order">
+                                <list default_order="category, severity_order">
                                     <button name="action_open" type="object" string="Ver solución" class="btn-link"
                                             icon="open_in_new"/>
                                     <field name="severity_order" column_invisible="1"/>
