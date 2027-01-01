@@ -475,6 +475,7 @@ class TestSocialMetrics(TransactionCase):
         self.assertIn("Noviembre 2026, comparado con Octubre 2026", html)
         self.assertRegex(str(html), r"300<br/?><small[^>]*>antes 310</small>")
         self.assertIn("▼ 3.2 %", html)
+        self.assertLess(str(html).index("Gris: cambió"), str(html).index("<table"), "La nota va arriba")
         self.calls.clear()
         # Otro mes: se rehace al guardar, con lo guardado.
         report.month = "2026-10"
@@ -484,6 +485,7 @@ class TestSocialMetrics(TransactionCase):
         self.assertNotIn("antes", report.summary_html)
         report.compare_month = False
         self.assertNotIn("comparado", report.summary_html)
+        self.assertNotIn("Gris", report.summary_html)
         self.assertFalse(self.calls)
 
     def test_current_month_is_compared_with_the_same_days(self):

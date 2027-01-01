@@ -245,6 +245,11 @@ class gl_social_reports(models.Model):
         rows.append(row('td', "Días con datos", [
             f"{d.get('dias_con_datos', 0)} de {d.get('dias_del_periodo', 0)}" for _name, d in networks]))
         title = Markup("<h4>%s</h4>") % self._period_title() if self.month else Markup()
+        if compare:
+            title += Markup(
+                "<p class='text-muted mb-2'><span class='text-success'>Verde</span>: mejoró. "
+                "<span class='text-danger'>Rojo</span>: empeoró. Gris: cambió, pero no es bueno ni malo; "
+                "las visualizaciones pagadas dependen de lo que se invierte en anuncios.</p>")
         return title + Markup(
             "<table class='table table-sm'><thead>%s</thead><tbody>%s</tbody></table>"
             "<p class='text-muted'>— : la red no entrega ese dato o no se pudo guardar. No es cero. "
