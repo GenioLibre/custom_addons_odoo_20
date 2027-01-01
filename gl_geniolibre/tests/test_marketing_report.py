@@ -292,7 +292,8 @@ class TestMarketingReport(TransactionCase):
         old = json.loads(report.report_json)
         old["instagram_data"]["summary_by_type"] = {
             "REEL": {"posts": 7, "views": 1, "reach": 98765, "total_interactions": 1, "video_views": 1}}
-        copy = report.copy({"report_json": json.dumps(old)})
+        report.active = False
+        copy = report.copy({"report_json": json.dumps(old), "partner_id": self.partner.copy().id})
         html = self.env["ir.actions.report"]._render_qweb_html(action["report_name"], copy.ids)[0].decode()
         self.assertIn("98765", html)
         self.assertNotIn("Alcance promedio por post", html)

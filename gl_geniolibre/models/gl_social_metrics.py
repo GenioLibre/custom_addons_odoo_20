@@ -781,8 +781,8 @@ class GlSocialDaily(models.Model):
         """Cada noche, solo lo que no se puede pedir después: los seguidores de hoy.
 
         Solo clientes que alguien agregó en Métricas Sociales y no están archivados: tener acceso a sus redes
-        no significa que se lleven sus cuentas. Con el mes cerrado (desde el día 4), además arma su reporte
-        mensual, una sola vez. Odoo la llama por turnos de unos dos minutos."""
+        no significa que se lleven sus cuentas. Con el mes cerrado (desde el día 4), además completa su
+        registro con ese mes, una sola vez. Odoo la llama por turnos de unos dos minutos."""
         if not self._in_scan_window():
             _logger.info("Métricas sociales: fuera de su franja nocturna, no se escanea.")
             return

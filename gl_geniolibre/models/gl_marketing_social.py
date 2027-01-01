@@ -149,7 +149,8 @@ class GlMarketingIntelligenceSocial(models.Model):
             domain += ["|", ("date_end", "=", False), ("date_end", ">=", self.date_start)]
         if self.date_end:
             domain += ["|", ("date_start", "=", False), ("date_start", "<=", self.date_end)]
-        reports = self.env["gl.social.reports"].search(domain, order="date_end desc, id desc", limit=24)
+        # Los de meses viejos quedaron archivados al pasar a un registro por cliente.
+        reports = self.env["gl.social.reports"].with_context(active_test=False).search(domain, order="date_end desc, id desc", limit=24)
         for report in reports:
             try:
                 payload = json.loads(report.data_json)

@@ -155,7 +155,7 @@
         <field name="name">gl.social.reports.list</field>
         <field name="model">gl.social.reports</field>
         <field name="arch" type="xml">
-            <list>
+            <list duplicate="0">
                 <field name="active" column_invisible="1"/>
                 <field name="partner_id"/>
                 <field name="month"/>
@@ -172,16 +172,18 @@
         <field name="name">gl.social.reports.form</field>
         <field name="model">gl.social.reports</field>
         <field name="arch" type="xml">
-            <form class="gl_form_ancho">
+            <form class="gl_form_ancho" duplicate="0">
                 <header>
                     <button name="action_generate" type="object" string="Obtener Datos" class="btn-primary"
+                            invisible="not needs_data"
                             groups="gl_geniolibre.group_project_task_user,gl_geniolibre.group_project_task_admin"/>
                     <button name="action_print_report" type="object" string="PDF" class="btn-secondary"
                             invisible="not report_json"/>
                     <button name="action_open_research" type="object" string="Analizar con IA" class="btn-secondary"
                             invisible="not report_json"
                             groups="gl_geniolibre.group_project_task_user,gl_geniolibre.group_project_task_admin"/>
-                    <field name="report_json" invisible="1"/>
+                    <field name="report_json" readonly="1" invisible="1"/>
+                    <field name="needs_data" invisible="1"/>
                 </header>
                 <sheet>
                     <field name="active" invisible="1"/>
@@ -210,7 +212,7 @@
                         </group>
                     </group>
                     <div class="alert alert-warning" role="status" invisible="not notes">
-                        <field name="notes"/>
+                        <field name="notes" readonly="1"/>
                     </div>
                     <field name="summary_html" readonly="1" invisible="not data_json and not report_json"/>
                     <group string="Datos técnicos (JSON)" groups="base.group_no_one" invisible="not data_json">
@@ -238,13 +240,13 @@
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Agrega un cliente</p>
             <p>Odoo solo revisa cada noche a los clientes que están en esta lista. Para dejar de llevar a uno,
-                archiva todos sus reportes.</p>
+                archívalo.</p>
         </field>
     </record>
 
     <menuitem id="menu_gl_social_root" name="Métricas Sociales" parent="menu_gl_marketing_root" sequence="47"
               groups="base.group_user"/>
-    <menuitem id="menu_gl_social_reports" name="Resúmenes" parent="menu_gl_social_root" sequence="1"
+    <menuitem id="menu_gl_social_reports" name="Clientes" parent="menu_gl_social_root" sequence="1"
               action="action_gl_social_reports"/>
     <menuitem id="menu_gl_social_daily" name="Por día" parent="menu_gl_social_root" sequence="2"
               action="action_gl_social_daily"/>

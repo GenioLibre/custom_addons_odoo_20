@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Histórico diario: pedir solo lo que falta y no convertir fallos en ceros."""
+import importlib.util
 import json
 import re
 import time
@@ -11,9 +12,10 @@ import requests
 from freezegun import freeze_time
 
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 from odoo.tests.common import TransactionCase, new_test_user
 from odoo.tools import mute_logger
+from odoo.tools.misc import file_path
 
 from ..models.gl_social_metrics import META_TZ
 from ..models.gl_social_reports import change
@@ -520,14 +522,15 @@ class TestSocialMetrics(TransactionCase):
         return clients
 
     def _reports(self):
-        return self.env["gl.social.reports"].search([("partner_id", "in", self.clients.ids), ("month", "!=", False)])
+        return self.env["gl.social.reports"].search([("partner_id", "in", self.clients.ids)])
 
     def test_night_only_saves_followers(self):
         self._use_instagram()
         self.clients = self._cron_clients()
         self.startPatcher(freeze_time("2027-01-02 03:10:00"))
-        self.env["gl.social.reports"].create([
-            {"partner_id": c.id, "month": "2026-11", "generated_at": "2026-12-10"} for c in self.clients])
+        for report in self._reports():
+            report.write({"month": "2026-11", "extras_json": json.dumps({
+                "2026-11-01_2026-11-30": {"obtained_at": "2026-12-10 03:00:00", "problems": []}})})
         self.calls.clear()
         self._night()
         row = self._rows("instagram")
@@ -570,6 +573,7 @@ class TestSocialMetrics(TransactionCase):
             report = self.env["gl.social.reports"].create({"partner_id": self.partner.id, "month": "2026-12"})
             report.action_generate()
         with freeze_time("2027-01-05 03:10:00"):
+            self.assertTrue(report.needs_data)
             self.env["gl.social.reports"]._monthly_generate(self.partner, time.monotonic() + 60)
         self.assertEqual(self._reports(), report)
         self.assertNotIn("Preliminar", report.notes or "")
@@ -579,16 +583,76 @@ class TestSocialMetrics(TransactionCase):
         self.clients = self.partner
         Report = self.env["gl.social.reports"]
         with freeze_time("2027-01-05 03:10:00"):
+            report = Report.create({"partner_id": self.partner.id, "month": "2026-10"})
             Report._monthly_generate(self.partner, time.monotonic() - 1)
-            report = self._reports()
-            self.assertTrue(report.incomplete)
+            self.assertEqual(report.month, "2026-12", "El mes nuevo se muestra solo")
+            self.assertTrue(report._month_state("2026-12")["problems"])
             tonight = datetime.now() - timedelta(hours=12)
             self.assertFalse(Report._monthly_due(self.partner, tonight), "No insiste la misma noche")
         with freeze_time("2027-01-06 03:10:00"):
             tonight = datetime.now() - timedelta(hours=12)
             self.assertTrue(Report._monthly_due(self.partner, tonight))
-            report.auto_tries = 5
+            report.month = "2026-11"
+            Report._monthly_generate(self.partner, time.monotonic() - 1)
+            self.assertEqual(report.month, "2026-11", "Un reintento no cambia el mes elegido")
+            self.assertEqual(report._month_state("2026-12")["tries"], 2)
+            extras = report._extras()
+            extras["2026-12-01_2026-12-31"].update(tries=5, obtained_at="2027-01-05 03:00:00")
+            report.extras_json = json.dumps(extras)
             self.assertFalse(Report._monthly_due(self.partner, tonight))
+        self.assertEqual(self._reports(), report)
+
+    def test_one_record_shows_any_month(self):
+        report = self._month_report("2026-12-28 15:00:00")
+        self.assertTrue(report.needs_data)
+        report.action_generate()
+        self.assertFalse(report.needs_data, "Mes completo: no hace falta pedir nada")
+        november = report.data_json
+        report.month = "2026-12"
+        self.assertTrue(report.needs_data)
+        self.assertFalse(report.generated_at)
+        report.action_generate()
+        self.assertTrue(report.needs_data, "Mes en curso: se puede pedir otra vez")
+        self.startPatcher(freeze_time("2026-12-30 15:00:00"))
+        self.calls.clear()
+        with Form(report) as form:
+            form.month = "2026-11"
+            self.assertEqual(form.compare_month, "2026-10")
+            self.assertEqual(form.data_json, november, "Se ve antes de guardar")
+            form.month = "2026-12"
+            self.assertIn("Datos hasta el 27/12/2026", form.notes, "Lo de la última vez")
+            form.month = "2026-11"
+        self.assertFalse(self.calls, "Cambiar de mes no consulta a las redes")
+        self.assertEqual((report.data_json, report.needs_data), (november, False))
+        self.assertEqual(str(report.generated_at), "2026-12-28 15:00:00")
+        with self.assertRaisesRegex(ValidationError, "ya está en Métricas Sociales"):
+            report.copy()
+        report.active = False
+        with self.assertRaisesRegex(ValidationError, "archivado"):
+            self.env["gl.social.reports"].create({"partner_id": self.partner.id})
+
+    def test_migration_joins_the_months(self):
+        self.startPatcher(freeze_time("2026-12-28 15:00:00"))
+        Report = self.env["gl.social.reports"]
+        first = Report.create({"partner_id": self.partner.id, "month": "2026-10"})
+        first.action_generate()
+        partner = self.partner.copy({"facebook_page_id": "123"})
+        partner.sudo().facebook_page_access_token = "PAGE-TOKEN"
+        other = Report.create({"partner_id": partner.id, "month": "2026-11"})
+        other.action_generate()
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE gl_social_reports SET partner_id = %s WHERE id = %s", [self.partner.id, other.id])
+        self.env.invalidate_all()
+        path = file_path("gl_geniolibre/migrations/20.0.1.12.0/post-migration.py")
+        spec = importlib.util.spec_from_file_location("gl_one_report", path)
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        script.migrate(self.env.cr, "20.0.1.11.9")
+        self.env.invalidate_all()
+        self.assertEqual((first.active, other.active), (False, True))
+        self.assertTrue(other._month_state("2026-10")["obtained_at"])
+        other.month = "2026-10"
+        self.assertTrue(other.generated_at)
 
     def test_cron_only_clients_added_by_hand(self):
         self.clients = added, archived, never = self._cron_clients()
@@ -600,25 +664,23 @@ class TestSocialMetrics(TransactionCase):
         self._night()
         self.assertTrue(added.social_metrics_scanned_at)
         self.assertFalse((archived | never).filtered("social_metrics_scanned_at"))
-        report = self._reports()
-        self.assertEqual(report.partner_id, added)
-        # Archivar solo ese mes no crea otro igual.
-        report.action_archive()
-        added.social_metrics_scanned_at = False
-        self._night()
-        self.assertFalse(self._reports())
+        self.assertEqual(self._reports().partner_id, added)
+        self.assertEqual(len(self._reports()), 1)
 
     def test_cron_continues_where_it_stopped(self):
         self.clients = self._cron_clients()
+
+        def done():
+            return len(self._reports().filtered("month"))
         progress = self._night([60.0, 60.0, 0])
         self.assertEqual(progress.call_args_list[0].kwargs["remaining"], 6, "3 revisiones y 3 reportes")
         self.assertEqual(len(self.clients.filtered("social_metrics_scanned_at")), 2)
         # Con poco tiempo no empieza un reporte: abre otro turno.
         self._night([60.0, 10.0])
         self.assertEqual(len(self.clients.filtered("social_metrics_scanned_at")), 3)
-        self.assertFalse(self._reports())
+        self.assertEqual(done(), 0)
         self._night([60.0, 60.0, 60.0, 0])
-        self.assertEqual(len(self._reports()), 3)
+        self.assertEqual((done(), len(self._reports())), (3, 3))
         self.assertEqual(self._night().call_args_list[0].kwargs["remaining"], 0, "Nada más hasta mañana")
 
     def test_cron_stops_when_window_closes(self):
